@@ -19,11 +19,21 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      # The ubuntu-latest image ships an Android SDK, so this points at it
+      # instead of bootstrapping a second one. android-actions/setup-android
+      # failed here with "Failed to find package 'tools'", which is its own
+      # bootstrap step rather than anything this repository needs.
+      - name: Locate the Android SDK
+        run: |
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          test -d "$SDK" || { echo "no Android SDK at $SDK"; exit 1; }
 
       - name: Install SDK packages
-        run: sdkmanager --install "platforms;android-34" "build-tools;34.0.0"
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "platforms;android-34" "build-tools;34.0.0" > /dev/null
 
       - name: Fetch the pinned gateway
         run: bash scripts/fetch-gateway.sh
