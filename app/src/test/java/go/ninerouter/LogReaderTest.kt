@@ -17,8 +17,20 @@ import org.junit.Test
  */
 class LogReaderTest {
 
+    /**
+     * A fresh files dir, with the `data/` child [LogReader.logFile] writes into.
+     *
+     * The extra mkdirs is not defensive: `logFile` resolves the gateway's log
+     * under `data/` because that is where the gateway's own `DATA_DIR` points on
+     * Android (see its doc comment), and a `filesDir` without that child leaves
+     * `writeText` writing to a path whose parent does not exist - every test
+     * that writes a log failed there with a FileNotFoundException instead of
+     * testing the reader.
+     */
     private fun dir(tag: String): File =
-        File(System.getProperty("java.io.tmpdir"), "logreader-$tag-${System.nanoTime()}").apply { mkdirs() }
+        File(System.getProperty("java.io.tmpdir"), "logreader-$tag-${System.nanoTime()}").apply {
+            File(this, "data").mkdirs()
+        }
 
     @Test
     fun `a missing log reads as empty rather than failing`() {

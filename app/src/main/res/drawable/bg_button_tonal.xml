@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?><!--
+  Tonal secondary button base, light side.
+
+  The frequent non-destructive verb, in the tonal-accent form: a soft
+  terracotta fill, a fully rounded pill. The style sets `backgroundTint` to
+  `?attr/colorPrimaryContainer`, so this drawable is a neutral white shape the
+  tint colours - the shape declares the radius and the ripple, the theme
+  declares the colour, and neither hard-codes a value the other has to match.
+
+  A `<ripple>` rather than a plain selector so the pressed state is visible: a
+  tonal button that does not respond to a press reads as a broken one. The
+  ripple mask is the same rounded pill the style's `cornerRadius` draws.
+-->
+<ripple xmlns:android="http://schemas.android.com/apk/res/android"
+    android:color="#33000000">
+    <item>
+        <shape android:shape="rectangle">
+            <corners android:radius="28dp" />
+            <solid android:color="#FFFFFF" />
+        </shape>
+    </item>
+</ripple>

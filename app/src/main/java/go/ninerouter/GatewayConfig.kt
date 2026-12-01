@@ -66,6 +66,10 @@ class GatewayConfig(context: Context) {
         get() = prefs.getBoolean(KEY_START_ON_BOOT, false)
         set(value) = prefs.edit().putBoolean(KEY_START_ON_BOOT, value).apply()
 
+    /** Which tunnel daemon to run alongside the gateway, if any. */
+    var tunnel: String
+        get() = prefs.getString(KEY_TUNNEL, TUNNEL_NONE) ?: TUNNEL_NONE
+        set(value) = prefs.edit().putString(KEY_TUNNEL, value).apply()
 
     /**
      * The port as an integer, falling back to [DEFAULT_PORT] for anything that
@@ -138,13 +142,21 @@ class GatewayConfig(context: Context) {
 
     companion object {
         const val DEFAULT_HOST = "127.0.0.1"
+        /**
+         * The wildcard bind. Named rather than inlined at the switch, because
+         * "anything that is not loopback" is what the stored value means and
+         * the two constants have to agree for that reading to hold.
+         */
+        const val LAN_HOST = "0.0.0.0"
         const val DEFAULT_PORT = 20130
 
-
+        const val TUNNEL_NONE = "none"
+        const val TUNNEL_CLOUDFLARE = "cloudflare"
 
         private const val KEY_HOST = "host"
         private const val KEY_PORT = "port"
         private const val KEY_START_ON_OPEN = "start_on_open"
         private const val KEY_START_ON_BOOT = "start_on_boot"
+        private const val KEY_TUNNEL = "tunnel"
     }
 }

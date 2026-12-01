@@ -1,15 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  About destination. A circled "i", the convention for a screen that answers
-  "what is this and who built it" rather than one that changes anything.
+  About destination: Material Symbols "info" (outlined, FILL 0), extracted from the
+  vendored woff2 the dashboard renders, so the app and the dashboard show one
+  and the same glyph.
+
+  Coordinates are pre-flipped into the SVG grid (y = 960 - fontY) and written
+  as one flat path, with no <group>: a translateY(960) group is how the
+  960-grid files that carry the font's own negative y values are written (see
+  ic_info.xml), and applying that group to already-positive y values pushes
+  every point below the canvas, where nothing is drawn.
 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
-    android:viewportWidth="24"
-    android:viewportHeight="24"
-    android:tint="?attr/colorControlNormal">
+    android:viewportWidth="960"
+    android:viewportHeight="960">
     <path
-        android:fillColor="@android:color/white"
-        android:pathData="M12,2C6.48,2 2,6.48 2,12s4.48,10 10,10s10,-4.48 10,-10S17.52,2 12,2z M13,17h-2v-6h2V17z M13,9h-2V7h2V9z" />
+        android:fillColor="#FFFFFF"
+        android:pathData="M440 680H520V440H440ZM520 320Q520 303 508.5 291.5Q497 280 480 280Q463 280 451.5 291.5Q440 303 440 320Q440 337 451.5 348.5Q463 360 480.0 360.0Q497 360 508.5 348.5Q520 337 520 320ZM480 880Q397 880 324.0 848.5Q251 817 197.0 763.0Q143 709 111.5 636.0Q80 563 80 480Q80 397 111.5 324.0Q143 251 197.0 197.0Q251 143 324.0 111.5Q397 80 480 80Q563 80 636.0 111.5Q709 143 763.0 197.0Q817 251 848.5 324.0Q880 397 880 480Q880 563 848.5 636.0Q817 709 763.0 763.0Q709 817 636.0 848.5Q563 880 480 880ZM480 800Q614 800 707.0 707.0Q800 614 800 480Q800 346 707.0 253.0Q614 160 480 160Q346 160 253.0 253.0Q160 346 160 480Q160 614 253.0 707.0Q346 800 480 800ZM480 480Q480 480 480.0 480.0Q480 480 480 480Q480 480 480.0 480.0Q480 480 480 480Q480 480 480.0 480.0Q480 480 480 480Q480 480 480.0 480.0Q480 480 480 480Z" />
 </vector>

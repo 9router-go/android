@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?><!--
+  The Off pill of the Active Configuration card's value column.
+
+  The neutral counterpart of `bg_config_pill_on.xml`: the same shape at the same
+  radii, filled and outlined in the muted surface-variant colour rather than the
+  success green. Off is not a failure, so it does not borrow the danger colour -
+  it reads as "this setting is off", which is a neutral fact about a preference.
+
+  A tinted grey rather than a transparent outline, so the pill keeps the same
+  weight on screen as its On twin and the two states differ by colour and
+  nothing else.
+-->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <corners android:radius="8dp" />
+    <solid android:color="#1F6B5D54" />
+    <stroke
+        android:width="1dp"
+        android:color="#4D6B5D54" />
+</shape>

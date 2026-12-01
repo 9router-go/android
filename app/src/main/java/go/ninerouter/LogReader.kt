@@ -21,8 +21,17 @@ object LogReader {
     /** How much of the tail to read. */
     internal const val TAIL_BYTES = 128 * 1024
 
-    /** The file the gateway appends to. */
-    fun logFile(filesDir: File): File = File(filesDir, "gateway.log")
+    /**
+     * The file the gateway appends to.
+     *
+     * Under `data/`, not beside `app.log`: the gateway resolves its log and its
+     * SQLite database from `DATA_DIR`, which is `<filesDir>/data` on Android
+     * (see `GatewayLaunch.logFile` / `GatewayLaunch.dataDir`). Reading
+     * `<filesDir>/gateway.log` found nothing, so the page showed "No log yet"
+     * for a gateway that had written 500 KiB - measured on device with
+     * `run-as ... ls -l files/data/gateway.log`.
+     */
+    fun logFile(dataDir: File): File = File(dataDir, "gateway.log")
 
     /** The file the app itself appends to. */
     fun appLogFile(filesDir: File): File = File(filesDir, "app.log")
@@ -87,6 +96,20 @@ object LogReader {
             LogLine(level, message.ifBlank { line })
         }
 
-    /** One row of the log view. */
-    data class LogLine(val level: String, val message: String)
+    /**
+     * One row of the log view.
+     *
+     * [rendered] and [searchable] are computed once per line and reused: the
+     * screen renders every line on each filter change and the search lowercases
+     * each one on every keystroke. Rebuilding both from [level] and [message]
+     * at those rates allocates a string per line per keystroke, which on a
+     * 128 KiB tail is the only real cost the search has.
+     */
+    data class LogLine(val level: String, val message: String) {
+        /** The line as the screen draws it, level prefix included. */
+        val rendered: String get() = if (level.isEmpty()) message else "[$level] $message"
+
+        /** [rendered] lowercased, cached for the search's per-keystroke pass. */
+        val searchable: String by lazy { rendered.lowercase() }
+    }
 }

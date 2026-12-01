@@ -6,32 +6,59 @@
   one more class and one more place for rows to be recycled wrong.
   `textIsSelectable` is what makes a line copyable - a log line is something an
   operator pastes into a report, not just reads.
-  The empty state is a sibling rather than an overlay: a log that has never
-  been written says something different from an empty frame, and each tab has
-  its own message for that (the gateway is not running yet, against the app has
-  not logged anything yet).
-  The refresh button is a sibling of the scroll, not an overlay: a thumb
+  Every state is a row in one vertical stack, not a sibling painting over
+  another. As a FrameLayout the empty message came out from under the Refresh
+  button (the button had bottom gravity while the message had top, so they
+  overlapped in the middle) and, with the scroll GONE, the weighted scroll
+  gave its space to nothing and the button rose into the message. A stack has
+  exactly one owner of each band: count, message, log, action.
+  The refresh button is the last row rather than a floating overlay: a thumb
   reaches the bottom of the screen while the log is being read, and a floating
   button would cover the line it was pressed to re-read.
 -->
-<FrameLayout
+<LinearLayout
     xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
-    android:layout_height="match_parent">
+    android:layout_height="match_parent"
+    android:orientation="vertical">
+    <!--
+      The filter's own state: how many lines are showing out of how many were
+      read. It sits above the log rather than replacing it, because an operator
+      who narrowed to Error and found nothing needs to see that the filter is
+      the reason - a blank list reads as an empty log, and they would restart
+      the gateway for nothing.
+    -->
+    <TextView
+        android:id="@+id/log_filter_count"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingHorizontal="16dp"
+        android:paddingTop="4dp"
+        android:textAppearance="?attr/textAppearanceLabelSmall" />
     <TextView
         android:id="@+id/log_empty"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_gravity="top|center_horizontal"
-        android:layout_margin="16dp"
+        android:paddingHorizontal="16dp"
+        android:paddingTop="12dp"
         android:text="@string/log_empty"
+        android:textAppearance="?attr/textAppearanceBodyMedium"
+        android:visibility="gone" />
+    <TextView
+        android:id="@+id/log_filter_empty"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingHorizontal="16dp"
+        android:paddingTop="12dp"
+        android:text="@string/log_filter_empty"
         android:textAppearance="?attr/textAppearanceBodyMedium"
         android:visibility="gone" />
     <ScrollView
         android:id="@+id/log_scroll"
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:padding="16dp">
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:paddingHorizontal="16dp">
         <TextView
             android:id="@+id/log_text"
             android:layout_width="match_parent"
@@ -42,10 +69,8 @@
     </ScrollView>
     <Button
         android:id="@+id/log_refresh"
-        style="?attr/borderlessButtonStyle"
+        style="@style/Widget.App.Button.Compact.Secondary"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_gravity="bottom"
-        android:layout_margin="8dp"
         android:text="@string/log_refresh" />
-</FrameLayout>
+</LinearLayout>

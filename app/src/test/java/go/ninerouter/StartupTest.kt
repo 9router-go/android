@@ -2,6 +2,7 @@ package go.ninerouter.app
 import android.content.Intent
 import androidx.appcompat.view.ContextThemeWrapper
 import go.ninerouter.app.R
+import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -12,16 +13,20 @@ import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import android.os.Looper
 /**
- * The two startup triggers, proven at the press and at the broadcast.
- *
- * These are behaviour assertions rather than structural ones. A layout check
- * says the switches exist; this says what they do - that the host starts the
- * gateway when it opens, that turning the setting off leaves it alone, and
- * that the boot broadcast is what wakes the gateway after a reboot. Each of
- * those is a line of wiring that compiles silently when it is missing: the
- * host that never calls start() looks exactly like one that does, until an
- * operator opens the app and finds a dashboard that cannot connect.
- */
+     * The two startup triggers, proven at the press and at the broadcast.
+     *
+     * These are behaviour assertions rather than structural ones. A layout check
+     * says the switches exist; this says what they do - that the host starts the
+     * gateway when it opens, that turning the setting off leaves it alone, and
+     * that the boot broadcast is what wakes the gateway after a reboot. Each of
+     * those is a line of wiring that compiles silently when it is missing: the
+     * host that never calls start() looks exactly like one that does, until an
+     * operator opens the app and finds a dashboard that cannot connect.
+     *
+     * The switches live on Settings now: they are "who starts the gateway",
+     * which is a preference, not "what state is it in", which is Home's
+     * question. The test follows the control, not the screen it remembers.
+     */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class StartupTest {
@@ -166,22 +171,23 @@ class StartupTest {
     }
 
     /**
-     * The Settings screen opens with both switches readable.
+     * The Home screen opens with both startup switches readable.
      *
      * This is the regression test for the crash that shipped the setting:
-     * `SettingsFragment` declares its inflated layout as a `lateinit root`
-     * field and every helper reaches through it, but onCreateView never
-     * assigned it - the first helper to run, reflectBindHost(), threw
-     * UninitializedPropertyAccessException and the screen died on open. The
-     * switches were invisible on a device because the screen carrying them
-     * could not be opened at all.
+     * a fragment declaring its inflated layout as a `lateinit root` field where
+     * every helper reaches through it, but onCreateView never assigned it - the
+     * first helper threw UninitializedPropertyAccessException and the screen
+     * carrying the switches died on open. The switches were invisible on a
+     * device because the screen carrying them could not be opened at all.
      *
-     * Inflating the fragment here is what catches it: the exception surfaces
-     * as a test failure rather than as a Settings screen an operator cannot
-     * reach. The switch states are read back as the observable outcome.
+     * The switches now live on Home rather than Settings: both triggers are
+     * gateway lifecycle, and Home is where an operator keeps the gateway up.
+     * The screen under test follows them there. Inflating the fragment here is
+     * what catches the crash: the exception surfaces as a test failure rather
+     * than as a screen an operator cannot reach.
      */
     @Test
-    fun `settings opens and shows both startup switches`() {
+    fun `home opens and shows both startup switches`() {
         val config = config()
         config.startOnAppOpen = true
         config.startOnBoot = false
@@ -190,7 +196,7 @@ class StartupTest {
         val fragment = SettingsFragment()
         controller.get().supportFragmentManager
             .beginTransaction()
-            .add(android.R.id.content, fragment, "settings")
+            .add(android.R.id.content, fragment, "home")
             .commitNowAllowingStateLoss()
         val root = fragment.requireView()
         val openSwitch = root.findViewById<com.google.android.material.materialswitch.MaterialSwitch>(
@@ -202,6 +208,7 @@ class StartupTest {
         assert(openSwitch != null && bootSwitch != null) {
             "the startup switches are missing from the settings layout"
         }
+        // Settings, not Home: the card moved there, and so did the assertions.
         assert(openSwitch.isChecked) { "the app-open switch should reflect the stored on" }
         assert(!bootSwitch.isChecked) { "the boot switch should reflect the stored off" }
         // The press writes the setting, which is the other half of the

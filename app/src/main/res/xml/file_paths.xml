@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?><!--
+  What the FileProvider may hand out.
+
+  Only the log-export directory under the app's cache. A provider rooted at the
+  cache or at filesDir would let a receiving app read the gateway's SQLite
+  database, its JWT secret and its machine id through a path it guessed, so the
+  grant is narrowed to the one directory this app writes report files into.
+  `path` is relative to the cache dir FileProvider is declared with, so the
+  files land in <cacheDir>/log-export.
+-->
+<paths>
+    <cache-path
+        name="log-export"
+        path="log-export/" />
+</paths>

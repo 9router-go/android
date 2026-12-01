@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?><!--
+  The drawer's sticky footer: the Dashboard shortcut, pinned below the
+  scrollable menu rather than listed with it.
+
+  The dashboard is a full-screen surface (WebView + browser bar), not one of
+  the native screens, so it does not belong in either menu group; a pinned
+  footer keeps it one tap away without competing with the day-to-day
+  navigation above. It is separated by the drawer's own rule rather than by
+  whitespace, because a gap alone read as a scroll tail.
+
+  Geometry now matches the rows above it, which it did not before: the icon
+  sat at x=32dp against the rows' 26dp, and the label at 63dp against their
+  56dp, so the footer looked like a different list. The padding chain below
+  (16dp drawer edge + 10dp row padding + 1dp stroke + 6dp gap) puts the icon
+  at the same optical position as a menu item's, and `minHeight` 48dp meets
+  the touch-target floor the rows now use.
+
+  It carries the same pill and the same checked-state selectors as a menu
+  row, because from the operator's side it is the same kind of thing: a place
+  the drawer can take them. AppHostActivity sets it checked when the
+  dashboard is showing and clears it when a native screen returns.
+-->
+<LinearLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/drawer_footer_dashboard"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="?attr/colorSurface"
+    android:clickable="true"
+    android:focusable="true"
+    android:gravity="center_vertical"
+    android:minHeight="48dp"
+    android:orientation="horizontal"
+    android:paddingHorizontal="19dp"
+    android:paddingVertical="4dp"
+    android:foreground="?attr/selectableItemBackground">
+
+    <ImageView
+        android:id="@+id/drawer_footer_icon"
+        android:layout_width="24dp"
+        android:layout_height="24dp"
+        android:contentDescription="@null"
+        android:src="@drawable/ic_nav_dashboard"
+        app:tint="?attr/colorOnSurfaceVariant" />
+
+    <TextView
+        android:id="@+id/drawer_footer_label"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="14dp"
+        android:fontFamily="@font/plus_jakarta_sans_medium"
+        android:text="@string/nav_dashboard"
+        android:textColor="?attr/colorOnSurfaceVariant"
+        android:textSize="14sp" />
+</LinearLayout>

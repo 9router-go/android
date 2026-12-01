@@ -17,6 +17,13 @@
 <resources>
     <attr name="colorSuccess" format="color" />
     <attr name="colorWarning" format="color" />
+    <!-- The accent as text/icon ink, for surfaces tinted with the accent
+         itself. `colorPrimary` is a fill colour; on the drawer's selected pill
+         it measures 2.75:1 (light) and 4.14:1 (dark), under the 4.5:1 floor.
+         This token is the same hue driven until it clears that floor on that
+         surface, in each theme's own direction (darker on light, lighter on
+         dark), so the two cannot drift. -->
+    <attr name="colorAccentText" format="color" />
     <attr name="colorTertiary" format="color" />
     <attr name="colorOnTertiary" format="color" />
     <attr name="brandContainer" format="color" />

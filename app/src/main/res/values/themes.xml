@@ -51,7 +51,27 @@
              interactive accent: active gateway state, filled action buttons,
              active tab indicators. -->
         <item name="colorPrimary">#E56A4A</item>
+        <!--
+             The controls Material resolves from `colorSecondary` rather than
+             `colorPrimary`: a plain CheckBox, a RadioButton, and a Switch's
+             unchecked track. Left unset, Material3 substitutes its own default,
+             which is a lavender (#CCC2DC measured on device) that belongs to no
+             palette here - a checked box read as another product's accent next
+             to terracotta buttons. Pointing it at the accent makes every
+             selected control on the app say the same thing.
+          -->
+        <item name="colorSecondary">#E56A4A</item>
+        <item name="colorOnSecondary">#FFFFFF</item>
         <item name="colorOnPrimary">#FFFFFF</item>
+        <!--
+             The accent as *text and icon ink*, for a surface that is itself
+             tinted with the accent. `colorPrimary` (#E56A4A) is a fill
+             colour: on the drawer's selected pill it measures 2.75:1 against
+             the light pill (#FBE9E4) and 4.14:1 against the dark one, both
+             under the 4.5:1 floor for body text. This is the same hue driven
+             darker until it clears that floor on its own pill: 4.75:1 light.
+          -->
+        <item name="colorAccentText">#B3441F</item>
         <item name="colorPrimaryContainer">#FFDBD2</item>
         <item name="colorOnPrimaryContainer">#3C0800</item>
         <!-- Semantic status signals, per the design system: running/loopback
@@ -104,6 +124,144 @@
         <item name="android:statusBarColor">#F8F9FA</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:navigationBarColor">#FFFFFF</item>
+    </style>
+    <!--
+      Overlay for the drawer's NavigationView only. Material 1.11's presenter
+      draws each group boundary with a real 1dp separator item whose colour
+      comes from `?android:attr/listDivider`; `app:groupDivider` (the proper
+      knob) only exists from 1.12. Making that attribute transparent here lets
+      the drawer's own 2dp inset lines (AppHostActivity.installGroupSeparators)
+      be the only rule, instead of two nearly-touching lines per boundary.
+    -->
+    <style name="AppTheme.DrawerMenu" parent="AppTheme">
+        <item name="android:listDivider">@android:color/transparent</item>
+        <!--
+          NavigationMenuPresenter renders a group label with
+          `?android:listPreferredItemHeightSmall` as a fixed height (see
+          design_navigation_item_subheader.xml), which Material sets to 48dp:
+          the same height as a row it is supposed to introduce, so "Workspace"
+          and "System" read as items rather than as headings. 32dp is the
+          label height the rest of the app uses and is what turns them back
+          into headings. 24dp is the tightest that still clears the 14dp
+          capital height with air: at 32dp the measured gap from a label to
+          the row beneath it was 21dp, near the 25dp group break, so a heading
+          read as far from its own rows as the groups read from each other.
+
+          The rows do not inherit this: their height comes from
+          `itemVerticalPadding` in AppTheme.DrawerNavigation, so lowering the
+          label floor does not lower the touch target with it.
+        -->
+        <item name="android:listPreferredItemHeightSmall">32dp</item>
+    </style>
+    <!--
+      The drawer's NavigationView styling: active pill, group subheaders, and
+      the row rhythm the rest of the app already uses.
+
+      Every value here answers a measured defect rather than a preference:
+
+      - `itemBackground`/`itemTextColor`/`itemIconTint` give the drawer the
+        active state it did not have. All five rows rendered #DEC0B8 whether
+        checked or not, so the operator had no way to tell which screen was
+        open (nav-state-active).
+      - `itemHorizontalPadding` 10dp is what insets the pill from the drawer's
+        16dp edge: the row's own background starts at the padding, so a
+        full-bleed band becomes an inset tab indicator.
+      - `itemMinHeight` 48dp meets the 48dp Android touch-target floor. The
+        default rows measured ~46dp, under it.
+      - `itemIconSize` 24dp matches the app bar and the footer, which were
+        already 24dp; the drawer's icons were the same 24dp vectors but the
+        rows carried their own default.
+      - `subheaderTextAppearance` is the only way to style the group labels,
+        since NavigationMenuPresenter renders them itself.
+    -->
+    <style name="AppTheme.DrawerNavigation" parent="Widget.Material3.NavigationView">
+        <item name="itemBackground">@drawable/bg_drawer_item</item>
+        <item name="itemTextColor">@color/drawer_item_text</item>
+        <item name="itemIconTint">@color/drawer_item_icon</item>
+        <item name="itemIconSize">24dp</item>
+        <!--
+          20dp, not 10dp: the rows are inset from the drawer's edge so the
+          grouped list reads as content inside the drawer rather than as bands
+          flush to it. The pill (bg_drawer_item) insets a further 8dp inside
+          the row, so its left edge lands at 28dp - the same line the group
+          labels' side rule starts from, which is what makes the rule look like
+          it belongs to the list instead of floating.
+        -->
+        <item name="itemHorizontalPadding">20dp</item>
+
+        <!--
+          Row height is `itemVerticalPadding`, NOT a minimum height: the row
+          layout (design_navigation_item.xml) is `wrap_content` with
+          `android:minHeight="?attr/listPreferredItemHeightSmall"`, so its
+          height is max(24dp icon, 32dp list height) + 2 x this padding.
+
+          The earlier `<item name="itemMinHeight">48dp</item>` was silently
+          ignored — `itemMinHeight` is an attribute of NavigationRailView, not
+          NavigationView, so the resource linker accepted it as an unknown
+          style item and the rows stayed at the measured 32dp pitch. Worse,
+          overriding `listPreferredItemHeightSmall` to 32dp (done for the group
+          labels) had lowered the floor for the rows too, and the result was a
+          32dp row: measured pitch 56px / 1.75 = 32dp on device, well under the
+          48dp touch floor.
+
+          12dp here gives 24 + 24 = 48dp rows, and leaves the labels at their
+          own 32dp because they are laid out by the presenter, not by this
+          padding.
+        -->
+        <item name="itemVerticalPadding">12dp</item>
+
+        <item name="itemTextAppearanceActiveBoldEnabled">true</item>
+        <item name="subheaderTextAppearance">@style/TextAppearance.App.DrawerGroup</item>
+        <item name="subheaderInsetStart">20dp</item>
+        <item name="subheaderInsetEnd">16dp</item>
+    </style>
+    <!--
+      The drawer's group labels: 11sp semibold, tracked out, muted. Small caps
+      spacing rather than a larger size, because a label louder than the rows
+      it introduces inverts the hierarchy it exists to create.
+    -->
+    <style name="TextAppearance.App.DrawerGroup" parent="TextAppearance.Material3.LabelSmall">
+        <item name="android:textSize">11sp</item>
+        <item name="android:fontFamily">@font/plus_jakarta_sans_semibold</item>
+        <item name="android:letterSpacing">0.09</item>
+        <item name="android:textAllCaps">true</item>
+        <item name="android:textColor">?attr/colorOnSurfaceVariant</item>
+        <!--
+          No padding here. The presenter inflates the label into a TextView of
+          FIXED height (`?attr/listPreferredItemHeightSmall`, see
+          design_navigation_item_subheader.xml), so padding inside it eats the
+          text's own space instead of adding air around the box — measured: the
+          values written here changed nothing on screen. The label's breathing
+          room comes from that height, below.
+        -->
+    </style>
+    <!--
+      Theme for the in-app modals (Change Log, Donate). The default dialog
+      theme is `windowIsFloating=true`, which makes the window wrap its
+      content: a root with a weighted child (the Change Log's WebView is
+      `layout_weight=1`) then measures at the height of its fixed rows, and
+      the WebView collapses to a sliver (measured: 181px of a 2225px screen).
+      `windowIsFloating=false` turns the window into a plain full-size frame,
+      so `match_parent` + weight resolve against the screen; the card's size
+      and margins come from the code that sets the window dimensions.
+    -->
+    <style name="AppTheme.Modal" parent="AppTheme">
+        <item name="android:windowIsFloating">false</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowContentOverlay">@null</item>
+    </style>
+    <!-- The proxy pool row's badge: the dashboard's `Badge size="sm"` — 11sp,
+         tight horizontal padding, a neutral fill the fragment recolours per
+         variant. Tone is applied in code (see ProxyPoolsFragment.applyBadge)
+         because the tone comes from the pool's own state, not from the
+         layout. -->
+    <style name="ProxyBadge" parent="TextAppearance.Material3.LabelSmall">
+        <item name="android:background">@drawable/bg_chip_mono</item>
+        <item name="android:fontFamily">@font/plus_jakarta_sans_medium</item>
+        <item name="android:paddingHorizontal">6dp</item>
+        <item name="android:paddingVertical">1dp</item>
+        <item name="android:textColor">?attr/colorOnSurfaceVariant</item>
+        <item name="android:textSize">11sp</item>
     </style>
     <!-- headline-sm: 24/32, weight 600, tracking -0.01em. -->
     <style name="TextAppearance.App.HeadlineSmall" parent="TextAppearance.Material3.HeadlineSmall">
@@ -198,23 +356,109 @@
         <item name="android:focusable">true</item>
     </style>
     <!--
-      Terracotta Operator button styles, from the design system's Components
-      section. Height 56dp, radius 10dp. The filled primary carries the
-      terracotta fill and a white bold label for the single high-stakes
-      state action (Start/Stop gateway); the outlined secondary carries a 1.5dp
-      border and a transparent background for frequent non-destructive tasks
-      (Restart).
+      The compact form of the button: 48dp tall, 14sp text. Used where the
+      action is present but not the screen's primary verb - the Home gateway
+      controls, whose real work happens in the instance list.
+      48dp is the floor, not a compromise: it is the touch target a thumb
+      needs, and a 36dp button beside a 48dp one is a mis-tap that lands on
+      the card below. `HomeLayoutTest` asserts the height, so shaving it
+      further fails there rather than on a device.
     -->
-    <style name="Widget.App.Button.Primary" parent="Widget.Material3.Button">
-        <item name="android:background">@drawable/bg_button_primary</item>
+    <style name="Widget.App.Button.Compact" parent="Widget.Material3.Button">
+        <!--
+          No `android:background` here, on purpose. A shape drawable set there
+          pins its own corners, so `cornerRadius` below never reaches the
+          widget - which is why Run/Restart/Set still read as 10dp rectangles
+          next to the rounded Secondary. Using `backgroundTint` instead lets
+          MaterialButton build the pill itself from that corner radius.
+
+          The tint is the darker terracotta #C24E2F rather than the raw accent
+          #E56A4A: a white label on #E56A4A measures 3.23:1, under the 4.5:1
+          floor for a 14sp bold label (WCAG 2.2 SC 1.4.3), while #C24E2F
+          measures 4.75:1 and stays clear of the stop button's error red.
+        -->
+        <item name="backgroundTint">@color/button_primary</item>
         <item name="android:textColor">#FFFFFF</item>
-        <item name="android:textSize">16sp</item>
+        <!--
+          The leading icon has to follow the label's colour so the button
+          reads as one object rather than a label pasted over an icon.
+        -->
+        <item name="android:drawableTint">#FFFFFF</item>
+        <item name="android:textSize">14sp</item>
         <item name="android:textStyle">bold</item>
-        <item name="android:letterSpacing">0.01</item>
         <item name="android:fontFamily">@font/plus_jakarta_sans_regular</item>
-        <item name="android:minHeight">56dp</item>
-        <item name="android:paddingHorizontal">20dp</item>
-        <item name="cornerRadius">10dp</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:paddingHorizontal">16dp</item>
+        <!--
+          Fully rounded, the Create-key button's shape. Half the 48dp height
+          reads as a pill, matching the Secondary action set.
+        -->
+        <item name="cornerRadius">24dp</item>
+        <item name="android:stateListAnimator">@null</item>
+    </style>
+    <!--
+      Stop, the destructive half of the pair. Same compact shape as
+      [Widget.App.Button.Compact] but filled with the theme's error colour so
+      the one action that takes the gateway offline is never confused with the
+      terracotta Run next to it.
+    -->
+    <style name="Widget.App.Button.Compact.Stop" parent="Widget.App.Button.Compact">
+        <!--
+          Inherits the pill shape from [Widget.App.Button.Compact]; only the
+          fill changes, to the theme's error colour, so the one action that
+          takes the gateway offline is never confused with the terracotta Run
+          beside it. No `android:background` — a shape drawable there would
+          pin its own corners and defeat the inherited pill, the same trap
+          that kept Run/Restart/Set rectangular.
+        -->
+        <item name="backgroundTint">@color/button_stop</item>
+    </style>
+    <!--
+      The compact outlined form of [Widget.App.Button.Secondary], for the
+      frequent non-destructive verbs that share a card with a primary action
+      (Stop tunnel, Stop Tailscale, Repair origin, Import, Export). Carries the
+      1.5dp border and the terracotta label so it reads as the same object as
+      the filled Compact beside it, and the same 48dp touch target. The tint
+      and colour-button clears match the parent style for the same reason: a
+      plain `<Button>` otherwise tints its background with `colorPrimary` and
+      renders as a solid block rather than an outline.
+    -->
+    <style name="Widget.App.Button.Compact.Secondary" parent="Widget.Material3.Button">
+        <!--
+          The frequent non-destructive verb, in the tonal-accent form the
+          Create-key button always wore: a soft terracotta fill, a fully
+          rounded pill, a slot for a leading icon, and a terracotta label.
+          This replaces the earlier outlined version - the operator asked for
+          the tonal look to be the standard, and it still separates cleanly
+          from the filled primary verb (a filled terracotta block with a white
+          label) by weight rather than by a border.
+        -->
+        <item name="backgroundTint">?attr/colorPrimaryContainer</item>
+        <item name="colorButtonNormal">?attr/colorPrimaryContainer</item>
+        <!--
+          Both the label and the leading icon read from the theme's
+          on-container colour, so one attribute keeps them the same colour on
+          every button and both stay theme-aware. Measured: light #3C0800 on
+          #FFDBD2 is 13.30:1, night #FFDBD2 on #A53B1F is 5.03:1 - both clear
+          the 4.5:1 floor for a 14sp bold label (WCAG 2.2 SC 1.4.3). The
+          earlier outlined style's literal #E56A4A label measured 3.23:1 on a
+          white card and failed it; this pair passes on both sides.
+        -->
+        <item name="android:textColor">?attr/colorOnPrimaryContainer</item>
+        <item name="android:drawableTint">?attr/colorOnPrimaryContainer</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:fontFamily">@font/plus_jakarta_sans_regular</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:paddingHorizontal">16dp</item>
+        <!--
+          Fully rounded, the Create-key button's shape: `cornerRadius` at the
+          style level is what the Material button applies over its own default
+          20dp pill, and a value at half the 48dp height reads as the same
+          pill either way. Kept explicit so the pill is a decision, not an
+          inheritance.
+        -->
+        <item name="cornerRadius">24dp</item>
         <item name="android:stateListAnimator">@null</item>
     </style>
     <style name="Widget.App.Button.Secondary" parent="Widget.Material3.Button">
@@ -228,32 +472,56 @@
           it to a transparent tint lets the drawable's own stroke and fill
           reach the screen.
         -->
-        <item name="backgroundTint">@android:color/transparent</item>
+        <item name="backgroundTint">?attr/colorPrimaryContainer</item>
         <!--
-          `colorButtonNormal` too. The layout uses a plain `<Button>`, which
-          androidx inflates as `AppCompatButton`, and that widget tints its
-          background with the theme's `colorButtonNormal` - which this theme
-          leaves unset, so it inherits Material's own default of `colorPrimary`,
-          the terracotta. Clearing both attributes is what lets the outlined
-          drawable's own stroke and transparent fill reach the screen; setting
-          only `backgroundTint` left the widget's own tint in place and the
-          button still drew as a solid terracotta block.
+          `colorButtonNormal` too. A plain `<Button>` (AppCompatButton) tints
+          its background with the theme's `colorButtonNormal` - which this
+          theme leaves unset, so it inherits Material's own `colorPrimary`. Pin
+          both to the tonal container so the soft-accent fill reaches the
+          screen on every widget and stays theme-aware.
         -->
-        <item name="colorButtonNormal">@android:color/transparent</item>
-        <item name="android:background">@drawable/bg_button_secondary</item>
-        <item name="android:textColor">#E56A4A</item>
+        <item name="colorButtonNormal">?attr/colorPrimaryContainer</item>
+        <item name="android:background">@drawable/bg_button_tonal</item>
+        <!--
+          `?attr/colorOnPrimaryContainer`, not a literal: the tonal pair is
+          theme-aware and clears 4.5:1 on both sides - light #3C0800 on
+          #FFDBD2 is 13.30:1, night #FFDBD2 on #A53B1F is 5.03:1. The earlier
+          outlined style's `#E56A4A` label measured 3.23:1 on white and failed
+          SC 1.4.3 for this 16sp bold label.
+        -->
+        <item name="android:textColor">?attr/colorOnPrimaryContainer</item>
+        <item name="android:drawableTint">?attr/colorOnPrimaryContainer</item>
         <item name="android:textSize">16sp</item>
         <item name="android:textStyle">bold</item>
         <item name="android:letterSpacing">0.01</item>
         <item name="android:fontFamily">@font/plus_jakarta_sans_regular</item>
         <item name="android:minHeight">56dp</item>
         <item name="android:paddingHorizontal">20dp</item>
-        <item name="cornerRadius">10dp</item>
+        <!--
+          Fully rounded, matching the compact secondary and the Create-key
+          button's original shape. Half the 56dp height reads as the same pill.
+        -->
+        <item name="cornerRadius">28dp</item>
         <item name="android:stateListAnimator">@null</item>
     </style>
     <!-- Cards: 14dp radius, the design system's `rounded-lg`. -->
     <style name="Widget.App.Card" parent="">
         <item name="android:background">@drawable/bg_card</item>
         <item name="android:padding">16dp</item>
+    </style>
+    <!--
+      Usage period selector chips: a pill-shaped radio button for the
+      24h / 7d / 30d / All period filter on the Usage page.
+    -->
+    <style name="UsagePeriodChip" parent="Widget.Material3.CompoundButton.RadioButton">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_marginEnd">8dp</item>
+        <item name="android:minHeight">0dp</item>
+        <item name="android:paddingHorizontal">14dp</item>
+        <item name="android:paddingVertical">8dp</item>
+        <item name="android:background">@drawable/bg_pill_status</item>
+        <item name="android:textSize">13sp</item>
+        <item name="android:fontFamily">@font/plus_jakarta_sans_semibold</item>
     </style>
 </resources>

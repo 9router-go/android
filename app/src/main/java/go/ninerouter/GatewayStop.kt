@@ -49,21 +49,7 @@ object GatewayStop {
 
         var conn: HttpURLConnection? = null
         return try {
-            // `host` is the address the gateway *binds*, and the default bind is
-            // 0.0.0.0 — a wildcard, not a destination. Connecting to it is
-            // refused twice over: the socket has no route to it, and the
-            // network security config permits cleartext only to loopback, so
-            // the request fails with "Cleartext HTTP traffic to 0.0.0.0 not
-            // permitted". Every stop then fell back to destroy(), cutting a
-            // SQLite write mid-transaction — the exact outcome the shutdown
-            // endpoint exists to avoid. A wildcard bind is reachable on loopback,
-            // which is where this request belongs anyway: it never leaves the
-            // device.
-            val target = when (host.trim()) {
-                "", "0.0.0.0", "::", "[::]", "*" -> "127.0.0.1"
-                else -> host.trim()
-            }
-            val url = URL("http://$target:$port$SHUTDOWN_PATH")
+            val url = URL("http://$host:$port$SHUTDOWN_PATH")
             conn = (url.openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 connectTimeout = 3000

@@ -31,7 +31,26 @@
              #282a2c / #333537 for the three raised layers, on-surface
              #e2e2e5 and on-surface-variant #dec0b8 for text. -->
         <item name="colorPrimary">#E56A4A</item>
+        <!--
+             The controls Material resolves from `colorSecondary` rather than
+             `colorPrimary`: a plain CheckBox, a RadioButton, and a Switch's
+             unchecked track. Left unset, Material3 substitutes its own default,
+             which is a lavender (#CCC2DC measured on device) that belongs to no
+             palette here - a checked box read as another product's accent next
+             to terracotta buttons. Pointing it at the accent makes every
+             selected control on the app say the same thing.
+          -->
+        <item name="colorSecondary">#E56A4A</item>
+        <item name="colorOnSecondary">#2A1208</item>
         <item name="colorOnPrimary">#FFFFFF</item>
+        <!--
+             The accent as *text and icon ink*. `colorPrimary` (#E56A4A)
+             measures 4.14:1 on the selected pill, under the 4.5:1 floor;
+             this lighter tint reaches 6.97:1 on the same pill. Dark-side ink
+             goes lighter, not darker - the inverse of the light theme, which
+             is why this is a per-theme token rather than one value.
+          -->
+        <item name="colorAccentText">#FFA48A</item>
         <item name="colorPrimaryContainer">#A53B1F</item>
         <item name="colorOnPrimaryContainer">#FFDBD2</item>
         <!-- Semantic status signals from the design system's dark set. -->

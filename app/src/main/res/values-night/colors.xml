@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?><!--
+  Night-only colour overrides.
+
+  `icon_muted` is the tint on the address row's leading icon and its copy
+  affordance. The light value (#6B5D54) is a warm brown that measures 6.33:1
+  on white, which is fine on the light theme; on the night card (#1E2022) the
+  same hex measures 2.58:1, under the 3:1 floor for a meaningful graphic
+  (WCAG 2.2 SC 1.4.11), so the icons read as smudges. #A68C7E keeps the warm
+  hue and measures 5.29:1 on the night card and 6.02:1 on the night canvas.
+-->
+<resources>
+    <color name="icon_muted">#A68C7E</color>
+    <!-- The dark card flips which direction a colour has to move to keep its
+         contrast: the light theme's dark green measures 8.4:1 here but the
+         night card already is dark, so the On pill takes the lighter green and
+         Off takes the night surface-variant rather than the light brown. -->
+    <color name="config_pill_on_text">#8BD6A0</color>
+    <color name="config_pill_off_text">#DEC0B8</color>
+</resources>

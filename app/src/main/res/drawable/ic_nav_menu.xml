@@ -1,22 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  The drawer toggle. Three bars, drawn as three strokes rather than a filled
-  shape, so the weight matches the Material toolbar's other icons at 24dp.
+  Drawer toggle: Material Symbols "menu" (outlined, FILL 0), extracted from the
+  vendored woff2 the dashboard renders, so the app and the dashboard show one
+  and the same glyph.
 
-  Set by NavDrawer.attach rather than by view_app_bar.xml: the shared app bar
-  leaves navigationIcon null because the back arrow is opt-in per screen, and
-  this is the screen that honours it. A vector is used rather than a bitmap so
-  the tint NavDrawer applies reaches every bar. The dashboard screen does
-  not use it: it has no app bar, because the dashboard's own top bar owns
-  that position and the hamburger the dashboard renders there.
+  Coordinates are pre-flipped into the SVG grid (y = 960 - fontY) and written
+  as one flat path, with no <group>: a translateY(960) group is how the
+  960-grid files that carry the font's own negative y values are written (see
+  ic_info.xml), and applying that group to already-positive y values pushes
+  every point below the canvas, where nothing is drawn.
 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
-    android:viewportWidth="24"
-    android:viewportHeight="24"
-    android:tint="?attr/colorControlNormal">
+    android:viewportWidth="960"
+    android:viewportHeight="960">
     <path
-        android:fillColor="@android:color/white"
-        android:pathData="M3,6h18v2.2H3z M3,10.9h18v2.2H3z M3,15.8h18v2.2H3z" />
+        android:fillColor="#FFFFFF"
+        android:pathData="M120 720V640H840V720ZM120 520V440H840V520ZM120 320V240H840V320Z" />
 </vector>

@@ -1,13 +1,10 @@
 package go.ninerouter.app
 
 import android.content.Context
-import android.webkit.CookieManager
+
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import okhttp3.Cookie
-import okhttp3.CookieJar
-import okhttp3.HttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -26,34 +23,11 @@ import org.json.JSONObject
  * the old password has been verified but not yet replaced.
  */
 class DashboardAuthClient(private val context: Context) {
-    /**
-     * Carries the login `Set-Cookie` into the WebView's store.
-     *
-     * OkHttp's default jar is `NO_COOKIES`, so without this the login response's
-     * cookie is discarded and the WebView that loads a moment later lands on the
-     * dashboard's own login form — the outcome auto-login exists to prevent.
-     * `android.webkit.CookieManager` is a separate store, so the cookie has to
-     * be written into it explicitly; the two are not the same object.
-     */
-    private val cookieJar = object : CookieJar {
-        private val store = mutableMapOf<String, List<Cookie>>()
-
-        override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
-            store[url.host] = cookies
-            val manager = CookieManager.getInstance()
-            manager.setAcceptCookie(true)
-            for (cookie in cookies) {
-                manager.setCookie(url.toString(), cookie.toString())
-            }
-            manager.flush()
-        }
-
-        override fun loadForRequest(url: HttpUrl): List<Cookie> = store[url.host].orEmpty()
-    }
-
+    // The WebView's cookie store, so a session this client signs in with is
+    // one the dashboard's WebView is already inside.
     private val client = OkHttpClient.Builder()
+        .cookieJar(WebCookieJar.shared)
         .callTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
-        .cookieJar(cookieJar)
         .build()
 
     /** What a password operation came back with. */
@@ -106,8 +80,30 @@ class DashboardAuthClient(private val context: Context) {
      * whether or not a password has been set yet.
      */
     suspend fun changePassword(current: String, newPassword: String): Result =
+        rotate(GatewayConfig(context).dashboardUrl(), current, newPassword)
+
+    /**
+     * Replaces the dashboard password on one named gateway.
+     *
+     * The primary-facing overload above resolves the primary's base URL, which
+     * is the wrong destination when the gateway being changed is a second
+     * instance: a rotation is issued over the login route, so it has to reach
+     * the gateway whose password is meant to change. [baseUrl] is that
+     * gateway's own dashboard URL (`GatewayLaunch.baseUrl`).
+     */
+    suspend fun changePassword(
+        baseUrl: String,
+        current: String,
+        newPassword: String,
+    ): Result = rotate(baseUrl, current, newPassword)
+
+    private suspend fun rotate(
+        baseUrl: String,
+        current: String,
+        newPassword: String,
+    ): Result =
         withContext(Dispatchers.IO) {
-            val url = GatewayConfig(context).dashboardUrl() + "api/auth/login"
+            val url = baseUrl + "api/auth/login"
             val body = JSONObject()
                 .put("password", current)
                 .put("newPassword", newPassword)
@@ -143,12 +139,11 @@ class DashboardAuthClient(private val context: Context) {
      * ordinary login that happens to be issued by the app rather than by the
      * dashboard's own form.
      *
-     * The cookie it sets is handed to the WebView's store: [cookieJar] writes
-     * every `Set-Cookie` into `android.webkit.CookieManager`, which is the store
-     * the WebView reads. Without that hop the login response's cookie would be
-     * discarded — OkHttp's default jar is `NO_COOKIES` — and the dashboard that
-     * loads a moment later would land on its own login form, which is the one
-     * outcome this feature exists to prevent.
+     * The cookie it sets is the WebView's, because both go through the same
+     * `CookieManager`: OkHttp's default `CookieJar` and the WebView's store are
+     * the same object once `android.webkit.CookieManager` has accepted a cookie
+     * for that host. So the dashboard that loads a moment later is already
+     * signed in, and the operator never sees a login form.
      *
      * [LoginResult.Rejected] is reported rather than retried. The gateway bans a
      * client after five failed logins with an escalating delay

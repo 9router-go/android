@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?><!--
+  The Dashboard footer's active plate: the surface, then an inset terracotta
+  pill drawn inside it.
+
+  A layer-list rather than a bare shape because the footer is a plain
+  LinearLayout sitting on the drawer's surface, not a menu row with a
+  foreground — painting only the pill would leave the area around it
+  transparent and show whatever is behind the drawer.
+
+  The inset (8dp horizontal, matching the menu rows' pill inset) is what makes
+  the pill line up with the menu rows above it instead of making the footer
+  look wider than the list.
+-->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="?attr/colorSurface" />
+        </shape>
+    </item>
+    <item
+        android:left="8dp"
+        android:right="8dp"
+        android:top="2dp"
+        android:bottom="2dp">
+        <shape android:shape="rectangle">
+            <corners android:radius="12dp" />
+            <solid android:color="#26E56A4A" />
+            <stroke
+                android:width="1dp"
+                android:color="#4DE56A4A" />
+        </shape>
+    </item>
+</layer-list>

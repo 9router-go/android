@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?><!--
+  The drawer's hairline separators, in both themes.
+
+  One colour, referenced from three places (the two rules around the header's
+  state row and the ruler beside the group labels), so the drawer cannot end
+  up with three slightly different greys. It is a plain colour rather than a
+  theme attribute because it is drawn by hand in an ItemDecoration as well as
+  by the layouts, and a decoration has no view to resolve an attribute
+  against.
+
+  Alpha rather than a flat grey: the same 25% ink reads as a rule on the light
+  surface (#FFFFFF) and on the dark one (#1E2022) without a values-night
+  counterpart that could drift. This is the value the previous decoration used
+  (#40757575), kept so the existing rules do not change weight.
+-->
+<resources>
+    <color name="drawer_separator">#40757575</color>
+</resources>

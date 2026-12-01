@@ -19,16 +19,6 @@ import java.io.File
  * execute. [nativeLibraryDir] is where it lands.
  *
  * There is nothing to extract or chmod here: the installer did both.
- *
- * ## Why there is no writable copy any more
- *
- * An earlier revision staged a downloaded gateway at `<filesDir>/bin/lib9router.so`
- * and preferred it here, so a newer gateway could arrive without a new APK. That
- * cannot work: the same API 29 rule that made this class necessary applies to
- * that path too, so after one such update the gateway failed to start with
- * EACCES and there was no fallback. The gateway binary now only ever comes from
- * the installer, and a newer gateway arrives as a newer APK through
- * [InAppUpdater] — the path Android actually supports for app-shipped code.
  */
 object GatewayBinary {
     private const val TAG = "GatewayBinary"
@@ -43,6 +33,23 @@ object GatewayBinary {
      *   only turn that into a blank WebView with no explanation.
      */
     fun resolve(context: Context): File {
+        // Only the installer-extracted copy. A staged copy under filesDir/bin
+        // used to be preferred here, and it cannot work: since API 29 the
+        // kernel refuses exec() of any file under the app home directory, so
+        // after one such update the gateway failed to start with EACCES and
+        // there was no fallback. A newer gateway arrives as a newer APK.
+        return bundled(context)
+    }
+
+    /**
+     * The copy the installer placed in `nativeLibraryDir`.
+     *
+     * Also the fallback [resolve] returns, and the one a start path retries with
+     * when the writable copy cannot be executed. That cannot be predicted from
+     * the file's mode: whether `exec()` is permitted is decided by SELinux for
+     * the whole directory, so the only way to find out is to try.
+     */
+    fun bundled(context: Context): File {
         val dir = context.applicationInfo.nativeLibraryDir
         val file = File(dir, LIB_NAME)
 
@@ -57,5 +64,32 @@ object GatewayBinary {
 
         AppLog.i(TAG, "gateway library: ${file.absolutePath} (${file.length()} bytes)")
         return file
+    }
+
+    /**
+     * The Android ABI this install can run, as the release assets are named.
+     *
+     * `arm64-v8a` → `arm64`, `x86_64` → `amd64`. Read from the first supported
+     * ABI the device reports rather than from `Build.SUPPORTED_ABIS[0]` alone,
+     * because a device lists the ABIs it can run in preference order and the
+     * APK's own primary ABI is the one the installer chose.
+     *
+     * Returns null for an ABI with no published gateway build: the assets are
+     * built by `make cross`, which has no 32-bit ARM target because the gateway
+     * needs cgo there. A caller must treat null as "this device cannot take a
+     * gateway update" rather than pick a neighbouring architecture.
+     */
+    fun assetArch(): String? {
+        // `Build.SUPPORTED_ABIS` is the ordered list of ABIs this device can
+        // run, best first. The first entry with a published gateway build is the
+        // one the APK's own library was extracted for, because the installer
+        // picks from the same list.
+        for (abi in android.os.Build.SUPPORTED_ABIS.orEmpty()) {
+            when (abi.lowercase()) {
+                "arm64-v8a", "arm64" -> return "arm64"
+                "x86_64", "amd64" -> return "amd64"
+            }
+        }
+        return null
     }
 }

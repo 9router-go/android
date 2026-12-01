@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?><!--
+  Drawer row label colour: the accent on the selected row, muted otherwise.
+
+  This is the second half of the active state. The pill (bg_drawer_item)
+  marks the row; this drives the text so the row reads as selected even at a
+  glance, without relying on the fill alone — which matters because colour is
+  the only thing distinguishing the rows once they share a weight, and a
+  colour-only signal fails for a colourblind operator. The icon tint selector
+  carries the same two states, so the glyph and the label move together.
+
+  Measured against the dark canvas before the change: every row rendered
+  #DEC0B8, the same value, checked or not.
+
+  `colorAccentText`, not `colorPrimary`: the accent is a fill colour and
+  measures 2.75:1 (light) and 4.14:1 (dark) on its own tinted pill, under the
+  4.5:1 floor. The token is the same hue driven until it clears that floor on
+  that surface, per theme.
+-->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_checked="true" android:color="?attr/colorAccentText" />
+    <item android:color="?attr/colorOnSurfaceVariant" />
+</selector>

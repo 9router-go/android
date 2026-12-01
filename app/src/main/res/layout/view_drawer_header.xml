@@ -1,0 +1,158 @@
+<?xml version="1.0" encoding="utf-8"?><!--
+  The drawer's header: brand block plus a version chip and a live gateway
+  state dot.
+
+  Three things here, in reading order, because that is the order the operator
+  asks them:
+
+  1. What am I looking at — the mark and the product name.
+  2. What build is this — a version chip in the mono face, the same
+     information About shows, moved to where it is seen on every open instead
+     of one screen deeper.
+  3. Is the thing actually running — a status dot with a word, not a colour
+     alone (a dot with no label is colour-only meaning, and colour is exactly
+     what a colourblind operator cannot read). AppHostActivity sets both from
+     the gateway's own state, so this is a mirror of Home's hero card, not a
+     second source of truth.
+
+  The state row is inside the header rather than in the menu because it is
+  not a destination: nothing happens when it is tapped. A menu row that does
+  nothing is the worse lie.
+
+  The operator-console cards that used to live here (endpoint/TCP, telemetry)
+  stay removed — they live on Home, where the operator works, and a second
+  copy is a second place for the two to drift.
+-->
+<LinearLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/drawer_header"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:paddingHorizontal="16dp"
+    android:paddingTop="16dp"
+    android:paddingBottom="0dp">
+
+    <!-- Brand block. -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <!--
+          The product's own icon file, drawn as-is. No tile behind it and no
+          tint: ic_brand_logo is the finished artwork (orange rounded square
+          plus the wordmark, from web/public/icons/icon-512.png), so a
+          bg_tile_primary behind it drew one rounded orange square on another
+          and the white tint threw away the colour the file carries. The
+          corners are the file's own.
+        -->
+        <ImageView
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:contentDescription="@null"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_brand_logo" />
+
+        <!--
+          Name and subtitle take the full remaining width, and the version
+          chip sits on the state row below rather than beside them. Beside
+          them it reserved ~110dp and "9router-go" wrapped onto a second line
+          ("9router-g" / "o") on a 720px-wide drawer: the title is the one
+          string that must never be broken.
+        -->
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="12dp"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:fontFamily="@font/plus_jakarta_sans_semibold"
+                android:letterSpacing="-0.01"
+                android:text="@string/app_name"
+                android:textColor="?attr/colorOnSurface"
+                android:textSize="18sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:fontFamily="@font/plus_jakarta_sans_regular"
+                android:text="@string/drawer_subtitle"
+                android:textColor="?attr/colorOnSurfaceVariant"
+                android:textSize="12sp" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!--
+      The state row is pinched between two rules, above and below.
+
+      They are what separates the two things this header is: the identity
+      block (mark, name, subtitle) and the live status line. Without them the
+      dot sat in the same visual run as the subtitle and read as a third line
+      of the brand copy rather than as a status; with them the eye gets a stop
+      before and after the one row that changes while the drawer is open.
+
+      Drawn here rather than by the menu's ItemDecoration because the header
+      is a separate view from the menu list, and a decoration cannot reach
+      into it.
+    -->
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:layout_marginTop="12dp"
+        android:background="@color/drawer_separator" />
+
+    <!-- Gateway state: dot + word. Set by AppHostActivity from the same
+         source Home's hero card uses. -->
+    <LinearLayout
+        android:id="@+id/drawer_state_row"
+        android:layout_width="match_parent"
+        android:layout_height="20dp"
+        android:layout_marginTop="12dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <View
+            android:id="@+id/drawer_state_dot"
+            android:layout_width="8dp"
+            android:layout_height="8dp"
+            android:background="@drawable/bg_status_dot_idle" />
+
+        <TextView
+            android:id="@+id/drawer_state_label"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:layout_weight="1"
+            android:fontFamily="@font/plus_jakarta_sans_medium"
+            android:textColor="?attr/colorOnSurfaceVariant"
+            android:textSize="12sp" />
+
+        <!-- Version chip. Mono, because a version is a number to compare, not
+             prose to read; monospaced digits keep it from shifting as the
+             value changes. Text is set from BuildConfig.GATEWAY_VERSION. -->
+        <TextView
+            android:id="@+id/drawer_version"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bg_drawer_version_chip"
+            android:fontFamily="@font/jetbrains_mono_regular"
+            android:paddingHorizontal="8dp"
+            android:paddingVertical="3dp"
+            android:textColor="?attr/colorOnSurfaceVariant"
+            android:textSize="10sp" />
+    </LinearLayout>
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:layout_marginTop="12dp"
+        android:background="@color/drawer_separator" />
+</LinearLayout>

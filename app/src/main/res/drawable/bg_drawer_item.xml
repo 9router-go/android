@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?><!--
+  Drawer row background: a terracotta pill on the selected row, nothing on
+  the rest.
+
+  NavigationMenuItemView puts this drawable on the row's foreground and
+  reports `state_checked` through onCreateDrawableState, so a selector is the
+  only mechanism the widget offers for an active state — `itemShapeFillColor`
+  and `itemShapeAppearance` exist as attributes but the presenter in Material
+  1.11 never reads them (verified against material-1.11.0.aar: the only
+  background knob the presenter passes down is `itemBackground`).
+
+  Without this the drawer had no active state at all: `setCheckedItem` marked
+  the row checked and drew exactly the same pixels as every other row, so the
+  operator could not tell which screen they were on. Measured on device, all
+  five rows reported the identical text colour #DEC0B8.
+
+  The pill is drawn inside a layer-list rather than as a bare shape because
+  `itemHorizontalPadding` sizes the row's *content*, not its background: a
+  bare shape filled the whole 500px drawer width and read as a full-bleed
+  band. The 10dp inset below is what makes it a tab indicator, and it matches
+  the rows' own content padding so the pill's edge sits just outside the icon.
+-->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_checked="true">
+        <layer-list>
+            <!--
+              A 6dp vertical inset inside a 48dp row leaves a 36dp pill, which
+              is what makes the active row read as a pill rather than as a
+              band filling the whole row: at 2dp inset it measured 44dp tall
+              against the 48dp row and touched the neighbouring rows'
+              breathing space.
+            -->
+            <item
+                android:left="8dp"
+                android:right="8dp"
+                android:top="6dp"
+                android:bottom="6dp">
+                <shape android:shape="rectangle">
+                    <corners android:radius="12dp" />
+                    <solid android:color="#26E56A4A" />
+                    <stroke
+                        android:width="1dp"
+                        android:color="#4DE56A4A" />
+                </shape>
+            </item>
+        </layer-list>
+    </item>
+    <!-- Unselected: no fill. A transparent shape is still declared so the
+         selector resolves for every state without a null drawable, which
+         clears the previous row's pill when the selection moves. -->
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="@android:color/transparent" />
+        </shape>
+    </item>
+</selector>

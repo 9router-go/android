@@ -31,6 +31,18 @@ data class DataDirEntry(
     val isContentUri: Boolean,
     /** The entry the gateway starts with. Exactly one is expected to be active. */
     val active: Boolean,
+    /**
+     * When this entry was last the active one, in epoch milliseconds, or 0 when
+     * it never has been.
+     *
+     * Separately from [active] because "is in use" and "was last used" answer
+     * different questions: the rows are listed most-recently-used second, so an
+     * operator thinning a long list can see which folders went stale rather than
+     * having to remember - and removing a stale location is the safer of two
+     * removals. A default of 0 rather than "now" keeps an entry added but never
+     * selected at the bottom, which is where it belongs.
+     */
+    val lastUsedAt: Long = 0L,
 ) {
     /**
      * A name for the list row, shortened so a long SAF id does not push the
@@ -80,6 +92,10 @@ class DataDirStore(context: Context) {
                     path = obj.optString("path"),
                     isContentUri = obj.optBoolean("contentUri"),
                     active = obj.optBoolean("active"),
+                    // Absent for every entry saved before this field existed, and
+                    // `optLong` reports 0 rather than failing, so an old list
+                    // reads back whole instead of dropping its rows.
+                    lastUsedAt = obj.optLong("lastUsedAt"),
                 )
             }
         }.getOrDefault(emptyList())
@@ -102,33 +118,113 @@ class DataDirStore(context: Context) {
     fun effectiveDir(context: Context): File =
         active()?.resolveDir(context) ?: fallbackDir(context.filesDir)
 
-    fun add(label: String, path: String, isContentUri: Boolean): DataDirEntry {
+    fun add(
+        label: String,
+        path: String,
+        isContentUri: Boolean,
+        activate: Boolean = true,
+    ): DataDirEntry {
+        // Picking a folder that is already listed returns the existing entry
+        // instead of adding a second row for it. Both rows resolve through
+        // [resolveDir] to the same directory, so the list would show two
+        // locations that are one database, and tapping either would move the
+        // same data - a screen that cannot tell the operator which is real.
+        // The returned entry is also made active: a re-pick is the operator
+        // saying "use this one", and returning the stored row with its old
+        // active flag would make tapping an already-listed folder do nothing
+        // at all - which is how it read when the row was de-selected before.
+        entries().firstOrNull { it.path == path }?.let { existing ->
+            // `activate=false` is the one caller that must not re-point the
+            // gateway: restoring a saved location re-reads the row that is
+            // already there, and taking the active mark off the operator's
+            // current choice is the opposite of what that gesture means.
+            if (activate && !existing.active) setActive(existing.id)
+            return existing.copy(active = existing.active || activate)
+        }
+
+        // A duplicate label is suffixed, not rejected. Two entries with the same
+        // name are legal - the same folder name on two volumes, or the same
+        // app-storage label reached twice through different paths - and the list
+        // shows labels, so identical rows cannot be told apart when there are
+        // twenty of them. The suffix makes them distinct on screen while the
+        // stored label keeps the name the operator recognises.
+        val entriesNow = entries()
+        val distinctLabel = nextFreeLabel(entriesNow, label)
+
         // A new entry becomes the active one: an operator who just picked a
         // folder means to use it. Exactly one active is maintained here so a
-        // later read cannot find two and have to guess.
+        // later read cannot find two and have to guess. The restored list is
+        // the exception - there the caller has named the row to keep active,
+        // and every entry around it must stay as it was.
         val entry = DataDirEntry(
             // A random id, not a timestamp: two folders picked in the same
             // millisecond would otherwise collide, and every entry that resolves
             // by name would then have to share one directory.
             id = java.util.UUID.randomUUID().toString(),
-            label = label,
+            label = distinctLabel,
             path = path,
             isContentUri = isContentUri,
-            active = true,
+            active = activate,
         )
-        write(entries().map { it.copy(active = false) } + entry)
+        val others = entriesNow.map { it.copy(active = it.active && !activate) }
+        write(others + entry)
         return entry
     }
 
     /**
-     * Makes [id] the active entry.
+     * The first `label`, `label #2`, `label #3`… that no existing entry uses.
+     *
+     * The suffix is what keeps a long list readable: [DataDirEntry.displayLabel]
+     * reads the stored label first, so two rows labelled "Documents" are
+     * indistinguishable even though they point at different directories.
+     *
+     * The number is not durable identity - it is a label like any other, so when
+     * an entry is removed the name it held becomes available and the next arrival
+     * takes it. That is deliberate: holding suffixes back would leave permanent
+     * gaps in the list for a numbering nobody asked to remember, and the entry's
+     * stored id, not its label, is what a click actually resolves through.
+     */
+    private fun nextFreeLabel(existing: List<DataDirEntry>, label: String): String {
+        if (existing.none { it.label == label }) return label
+        var n = 2
+        while (existing.any { it.label == "$label #$n" }) n++
+        return "$label #$n"
+    }
+
+    /**
+     * Makes [id] the active entry, stamping it as used now.
      *
      * The previous entry is kept, not replaced: switching back to the folder the
      * gateway used before has to be one tap, and re-picking a folder the app
      * already holds a grant for is a round trip through the system picker.
+     *
+     * The stamp is what makes "most recently used" readable in the list, and it
+     * is taken here rather than at the gesture so a restore that deliberately
+     * does not change the active mark also does not claim the row was used.
      */
-    fun setActive(id: String) {
-        write(entries().map { if (it.id == id) it.copy(active = true) else it.copy(active = false) })
+    fun setActive(id: String, now: Long = System.currentTimeMillis()) {
+        write(
+            entries().map { entry ->
+                when (entry.id == id) {
+                    true -> entry.copy(active = true, lastUsedAt = now)
+                    false -> entry.copy(active = false)
+                }
+            },
+        )
+    }
+
+    /**
+     * Clears the active mark on every entry, restoring the app-private default.
+     *
+     * [effectiveDir] falls back to the default folder when nothing is active,
+     * so this is how "use only the app's own storage" is expressed: the entries
+     * stay listed and can be switched back to, and no folder is deleted.
+     * Selecting the default used to be unreachable — [setActive] needs an id, and
+     * the default has no entry — which left an operator who wanted one location
+     * with no way to get back to it.
+     */
+    fun clearActive() {
+        write(entries().map { it.copy(active = false) })
     }
 
     fun remove(id: String) {
@@ -154,6 +250,7 @@ class DataDirStore(context: Context) {
                     put("path", entry.path)
                     put("contentUri", entry.isContentUri)
                     put("active", entry.active)
+                    put("lastUsedAt", entry.lastUsedAt)
                 },
             )
         }

@@ -2,20 +2,13 @@ package go.ninerouter.app
 
 import android.content.Context
 import android.text.InputType
+import android.view.Gravity
 import android.view.View
-import android.view.ViewGroup
 import android.widget.ArrayAdapter
-import android.widget.AutoCompleteTextView
 import android.widget.Button
-import android.widget.CheckBox
-import android.widget.CompoundButton
-import android.widget.EditText
 import android.widget.LinearLayout
-import android.widget.RadioButton
-import android.widget.RadioGroup
-import android.widget.ScrollView
-import android.widget.Space
 import android.widget.TextView
+import androidx.appcompat.app.AlertDialog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -40,7 +33,28 @@ class DashboardSettingsSection(
     private val activity: Context,
     private val scope: CoroutineScope,
     private val store: DashboardSettingsStore,
-    private val onChange: () -> Unit,
+    /**
+     * Where the Save/Discard bar goes.
+     *
+     * A slot outside the ScrollView rather than a sibling of the rows: the
+     * rows are 69 of them inside a scrolling column, and a bar at the end of
+     * that column is only reachable after scrolling past all of them. The
+     * operator changes a field at the top and the one control that commits it
+     * has to be on screen without hunting.
+     */
+    private val barHost: LinearLayout?,
+    /**
+     * Where the security rows go.
+     *
+     * A slot at the top of the Settings screen, inside the password card,
+     * rather than at the end of this form. Security is what the operator
+     * reaches for first; the tail of a 60-row form is where a require-login
+     * switch goes to be forgotten. The rows still write through the same
+     * [editors]/[initials] delta and the same save bar, so there is exactly
+     * one way a change reaches the gateway and one bar that says a change is
+     * pending — only the drawing surface moves.
+     */
+    private val securityHost: LinearLayout?,
 ) {
     private val container = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL
@@ -56,13 +70,50 @@ class DashboardSettingsSection(
     /** True while [reload] is in flight, so a second tap cannot double-write. */
     private var busy = false
 
-    /** Views that must be rebuilt when the model changes, keyed by field name. */
+    /** The sticky Save/Discard bar, built with the form. */
+    private lateinit var saveBar: View
+    private lateinit var saveButton: Button
+    private lateinit var discardButton: Button
     private val editors = mutableMapOf<String, Editor>()
+    /** What each row was showing when it was built, keyed like [editors]. */
+    private val initials = mutableMapOf<String, Any?>()
 
     val view: View get() = container
 
     /**
-     * Loads the stored settings and builds the screen.
+     * Whether the Save/Discard bar is showing.
+     *
+     * The only signal on this screen that something differs from the gateway,
+     * and the thing a test can read without reaching into the rows: the
+     * toggles are built in code rather than a layout, so they carry no ids
+     * to look up.
+     */
+    fun saveBarVisibility(): Int = saveBar.visibility
+
+    /**
+     * The form's boolean rows, in the order they were added.
+     *
+     * Exposed for the save-bar test: a switch built in code has no id to look
+     * up, and the bar is what the test reads the change through.
+     */
+    val checkboxes: List<com.google.android.material.materialswitch.MaterialSwitch>
+        get() {
+            val found = mutableListOf<com.google.android.material.materialswitch.MaterialSwitch>()
+            fun scan(view: android.view.View) {
+                when (view) {
+                    is com.google.android.material.materialswitch.MaterialSwitch -> found += view
+                    is android.view.ViewGroup -> for (i in 0 until view.childCount) scan(view.getChildAt(i))
+                }
+            }
+            // The rows may be drawn into the security slot at the top of the
+            // screen rather than into the form's own container; read both.
+            scan(container)
+            scan(securityTarget())
+            return found
+        }
+
+    /**
+     * Re-reads the stored settings and builds the screen.
      *
      * On failure the screen is not built: an empty form saved back would send
      * every field as unset, which the server would read as "clear these". The
@@ -71,14 +122,17 @@ class DashboardSettingsSection(
     fun start() {
         scope.launch {
             busy = true
-            // The status line is attached before the load resolves, so the
-            // failure path has somewhere to write. Adding it only in [build]
-            // left a failed load with no visible reason at all: the form was
-            // never built, and the toast that used to carry the message was
-            // gone before it could be read. The guard is for [reload]: the
-            // view is already attached from the previous pass, and
-            // addView on a child with a parent throws.
-            if (statusView.parent == null) container.addView(statusView)
+            // The status line is attached to the security slot before the load
+            // resolves, so the failure path has somewhere to write. Adding it
+            // only in [build] left a failed load with no visible reason at all.
+            // It goes to the security slot and not to this class's own
+            // container: the rows the message describes are the ones on the
+            // Settings screen, and the container holds nothing but the rows
+            // [build] would have added - so a line left there is a line beside
+            // an empty gap. The guard is for [reload]: the view is already
+            // attached from the previous pass, and addView on a child with a
+            // parent throws.
+            if (statusView.parent == null) securityTarget().addView(statusView)
             val loaded = withContext(Dispatchers.IO) { store.load() }
             busy = false
             if (loaded == null) {
@@ -97,21 +151,35 @@ class DashboardSettingsSection(
     }
 
     /**
-     * Saves every field whose value differs from the loaded copy.
+     * Builds the form from a known baseline, synchronously.
      *
-     * A field edited back to its stored value is not sent: the PUT body is the
-     * delta, and a write that carries nothing changed is a round trip that can
-     * only fail. Values are read back from the editors rather than from
-     * [settings], so the comparison is against what the operator actually sees.
+     * Test-only: [start] loads over IO inside a coroutine, so a Robolectric test
+     * cannot observe the rows without either a looper pump or this. The save bar
+     * under test is a pure function of the delta, so running the build once with
+     * a baseline the test chose exercises the same code the operator's load hits
+     * without the round trip.
+     */
+    internal fun showForTest(baseline: DashboardSettings) {
+        settings = baseline
+        build()
+    }
+
+    /**
+     * Saves every field the operator changed.
+     *
+     * A field left as it was built is not sent: the PUT body is the delta, and
+     * a write that carries nothing changed is a round trip that can only fail.
+     * Values are read back from the editors rather than from [settings], so
+     * the comparison is against what the operator actually sees.
      */
     fun save() {
         if (busy) return
         scope.launch {
             busy = true
-            val changes = editors.mapNotNull { (key, editor) ->
-                val value = editor.read()
-                if (value != settings.valueOf(key)) key to value else null
-            }.toMap()
+            val changes = deltaOf(
+                editors.map { (key, editor) -> key to editor.read() },
+                initials,
+            )
             busy = false
             if (changes.isEmpty()) {
                 status(activity.getString(R.string.ds_save_nothing))
@@ -123,8 +191,11 @@ class DashboardSettingsSection(
             when {
                 result.isSuccess -> {
                     settings = result.getOrThrow()
-                    onChange()
                     status(activity.getString(R.string.ds_save_done))
+                    // The gateway is now the baseline, so nothing is dirty and
+                    // the bar has to go away - otherwise it stays up offering
+                    // to save a delta that was just written.
+                    refreshSaveBar()
                 }
                 else -> status(
                     activity.getString(R.string.ds_save_failed, result.exceptionOrNull()?.message ?: ""),
@@ -139,6 +210,22 @@ class DashboardSettingsSection(
         fun read(): Any?
         /** The control itself, added to the row by the caller. */
         fun view(): View
+        /**
+         * What the control was showing when the screen was built.
+         *
+         * Not the same as the stored setting: a dropdown whose value is unset
+         * falls back to its first option so the operator sees a concrete value
+         * rather than an empty field, and that fallback is a display default
+         * rather than something to save. Comparing against [initial] is what
+         * keeps such a row out of the save bar until the operator actually
+         * picks something.
+         */
+        fun initial(): Any? = read()
+        // There is no `onChange` here on purpose. Each control calls
+        // `refreshSaveBar()` from its own change listener, at the point where
+        // the change happens; an interface-level callback was declared once
+        // and never invoked by the row, which is what made the whole form
+        // unsaveable.
     }
 
     /**
@@ -154,7 +241,11 @@ class DashboardSettingsSection(
         textSize = 13f
         setTextColor(attrColor(android.R.attr.textColorSecondary))
         visibility = View.GONE
-        setPadding(4.dp, 8.dp, 4.dp, 8.dp)
+        // GONE must measure as nothing: a hidden line that still carries its
+        // padding leaves a gap above the first row it precedes, and on the
+        // security slot that gap sits between the password card's last control
+        // and "Require login" - the row the operator came to the card to read.
+        setPadding(4.dp, 4.dp, 4.dp, 4.dp)
     }
     private fun status(message: String?) {
         statusView.text = message.orEmpty()
@@ -164,7 +255,8 @@ class DashboardSettingsSection(
     // --- Layout helpers -------------------------------------------------
 
     private fun category(title: String, subtitle: String? = null) {
-        container.addView(header(title, subtitle))
+        val headerView = header(title, subtitle)
+        container.addView(headerView)
     }
 
     private fun header(title: String, subtitle: String?): View {
@@ -197,26 +289,75 @@ class DashboardSettingsSection(
         editor: Editor
     ): View {
         val box = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            // Only the two Require login / Require API key rows go through here,
+            // so this spacing is theirs. The gap between them is 12dp, half of
+            // what it was: the two rows' padding (6dp each) meets in the middle
+            // with no outer margin in between. The first row's top gap comes
+            // from its own margin, and the last row's bottom gap from the
+            // 12dp margin the security slot already carries in the layout, so
+            // this pair reads as one stack rather than two loose groups.
+            layoutParams = securityRowParams()
+            setPadding(0.dp, 6.dp, 0.dp, 6.dp)
+        }
+        // Title and subtitle stack in the left column; the toggle sits level
+        // with them in the right column, so the row reads title/subtitle on one
+        // side and its control beside it rather than a control stacked below.
+        val textColumn = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            layoutParams = cardParams()
-            setPadding(16.dp, 14.dp, 16.dp, 14.dp)
+            layoutParams = LinearLayout.LayoutParams(
+                0,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { weight = 1f }
         }
-        box.addView(TextView(activity).apply {
+        box.addView(textColumn)
+        val titleView = TextView(activity).apply {
             text = title
+            // 14sp regular, matching `textAppearanceBodyMedium` on the
+            // auto-login label above this row on the same card. This title
+            // was BOLD while the auto-login label beside it was regular, so
+            // two rows of the same reading level printed at different weights
+            // and the security pair looked like headings for something below.
             textSize = 14f
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTypeface(typeface, android.graphics.Typeface.NORMAL)
             setTextColor(attrColor(android.R.attr.textColorPrimary))
-        })
-        if (description != null) {
-            box.addView(TextView(activity).apply {
-                text = description
-                textSize = 11f
-                setTextColor(attrColor(android.R.attr.textColorSecondary))
-            })
         }
-        box.addView(Space(activity).apply { minimumHeight = 8.dp })
+        textColumn.addView(titleView)
+        if (description != null) {
+            // A TextView, not a bare View, so the 4dp gap below the title goes
+            // on the TextView's own layout params — setting `topMargin` on the
+            // view itself does not compile, and the gap would silently vanish
+            // otherwise.
+            val hintView = TextView(activity).apply {
+                text = description
+                // 12sp and a 4dp gap below the title, both matching the
+                // auto-login hint two rows up on the same card
+                // (`auto_login_hint` in fragment_settings.xml uses
+                // `textAppearanceBodySmall` and `layout_marginTop="4dp"`).
+                // This row's hint used to be an ad-hoc 11f with no gap, so the
+                // pair read as one cramped line next to the switch, and the four
+                // controls on this card did not share a type scale.
+                textSize = 12f
+                setTextColor(attrColor(android.R.attr.textColorSecondary))
+            }
+            textColumn.addView(
+                hintView,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply { topMargin = 4.dp },
+            )
+        }
+        // The toggle is the row's own control, placed beside the text. No
+        // spacer between: the row is one compact line, not a stacked form.
         box.addView(editor.view())
         editors[key] = editor
+        // Snapshot of what the row was showing, taken once: the save bar
+        // compares against this rather than against the stored setting, because
+        // a dropdown whose value is unset shows its first option as a display
+        // default and that is not a change to write.
+        initials[key] = editor.initial()
         return box
     }
 
@@ -224,6 +365,19 @@ class DashboardSettingsSection(
         LinearLayout.LayoutParams.MATCH_PARENT,
         LinearLayout.LayoutParams.WRAP_CONTENT
     ).apply { topMargin = 12.dp; bottomMargin = 12.dp }
+
+    /**
+     * Row spacing for the Require login / Require API key rows. These two are a
+     * single group with the auto-login switch on this card — the operator reads
+     * all three together — so they take the same gap the card's other controls
+     * take rather than the 12dp/12dp card gap that separates distinct cards.
+     * The bottom margin is zero: it is the padding of the row *below* that closes
+     * the gap, and stacking both doubled it.
+     */
+    private fun securityRowParams() = LinearLayout.LayoutParams(
+        LinearLayout.LayoutParams.MATCH_PARENT,
+        LinearLayout.LayoutParams.WRAP_CONTENT
+    ).apply { topMargin = 6.dp; bottomMargin = 0.dp }
 
     private fun attrColor(attr: Int): Int {
         val typed = activity.obtainStyledAttributes(intArrayOf(attr))
@@ -240,313 +394,167 @@ class DashboardSettingsSection(
         initial: Boolean?,
         onChange: (Boolean) -> Unit
     ): Editor {
-        val cb = CheckBox(activity)
-        cb.isChecked = initial == true
-        cb.setOnCheckedChangeListener { _, checked -> onChange(checked) }
-        return object : Editor {
-            override fun read() = cb.isChecked
-            override fun view() = cb
+        // A switch, not a checkbox: the dashboard's own Display preference row
+        // on the same screen is a MaterialSwitch, and a row that flips the same
+        // kind of value with a different widget read as a second design system.
+        // The 48dp minHeight is the thumb's touch target.
+        val sw = com.google.android.material.materialswitch.MaterialSwitch(activity).apply {
+            isChecked = initial == true
+            minHeight = 48.dp
         }
-    }
-
-    private fun text(
-        key: String,
-        initial: String?,
-        hint: String? = null,
-        numeric: Boolean = false,
-        multiline: Boolean = false,
-        password: Boolean = false
-    ): Editor {
-        val et = EditText(activity).apply {
-            setText(initial ?: "")
-            this.hint = hint
-            inputType = when {
-                password -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-                numeric -> InputType.TYPE_CLASS_NUMBER
-                multiline -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
-                else -> InputType.TYPE_CLASS_TEXT
-            }
-            if (multiline) {
-                minLines = 3
-                setHorizontallyScrolling(false)
-            }
-            setTextColor(attrColor(android.R.attr.textColorPrimary))
-            setHintTextColor(attrColor(android.R.attr.textColorSecondary))
+        sw.setOnCheckedChangeListener { _, checked ->
+            onChange(checked)
+            // The bar is what tells the operator there is something to save,
+            // and it is the only such signal on this screen. It used to be
+            // refreshed from an `Editor.onChange` callback that the row never
+            // invoked, so a toggled switch changed the widget and nothing
+            // else: no bar, no save, and the setting was lost on the next
+            // reload. Refreshing here is what closes that hole.
+            refreshSaveBar()
         }
         return object : Editor {
-            override fun read(): Any? {
-                val raw = et.text.toString()
-                if (numeric) {
-                    // A blank numeric field means "unset", not zero: sending 0
-                    // would set a limit of zero, which locks the dashboard out.
-                    return if (raw.isBlank()) null else raw.toIntOrNull()
-                }
-                return raw
-            }
-            override fun view() = et
-        }
-    }
-
-    /** A dropdown over a closed set, matching the dashboard's own options. */
-    private fun choice(
-        key: String,
-        initial: String?,
-        options: List<String>
-    ): Editor {
-        val ac = AutoCompleteTextView(activity).apply {
-            setAdapter(ArrayAdapter(activity, android.R.layout.simple_list_item_1, options))
-            setText(initial ?: options.firstOrNull() ?: "", false)
-            inputType = InputType.TYPE_NULL
-            setOnClickListener { showDropDown() }
-            setTextColor(attrColor(android.R.attr.textColorPrimary))
-        }
-        return object : Editor {
-            override fun read() = ac.text.toString()
-            override fun view() = ac
-        }
-    }
-
-    private fun radio(
-        initial: String?,
-        options: List<Pair<String, String>>,
-        onChange: (String) -> Unit
-    ): Editor {
-        val group = RadioGroup(activity).apply { orientation = RadioGroup.VERTICAL }
-        options.forEach { (value, label) ->
-            val rb = RadioButton(activity).apply {
-                text = label
-                tag = value
-                isChecked = initial == value
-                setTextColor(attrColor(android.R.attr.textColorPrimary))
-            }
-            group.addView(rb)
-        }
-        group.setOnCheckedChangeListener { _, checkedId ->
-            val rb = group.findViewById<RadioButton>(checkedId)
-            onChange(rb?.tag as? String ?: "")
-        }
-        return object : Editor {
-            override fun read(): Any? =
-                group.findViewById<RadioButton>(group.checkedRadioButtonId)?.tag as? String
-            override fun view() = group
+            override fun read() = sw.isChecked
+            override fun view() = sw
         }
     }
 
     // --- Build ----------------------------------------------------------
-
     private fun build() {
         container.removeAllViews()
+        // The security slot is emptied too, but the status line is taken out
+        // first and re-attached afterwards: removeAllViews would otherwise
+        // drop it, and a rebuild would leave the form with no place to put its
+        // own message - the failure would be silent, which is the one thing
+        // this line exists to prevent.
+        val target = securityTarget()
+        if (statusView.parent != null) target.removeView(statusView)
+        target.removeAllViews()
         editors.clear()
-        // The status line is re-attached with the rows: it is the one element
-        // that belongs to the form as a whole rather than to any category, and
-        // it has to sit above the first category so a load failure is the first
-        // thing read rather than something below the fold.
-        container.addView(statusView)
+        initials.clear()
+        target.addView(statusView)
 
         // --- Security ----------------------------------------------------
-        category(activity.getString(R.string.ds_cat_security), activity.getString(R.string.ds_cat_security_sub))
-        container.addView(row("requireLogin", activity.getString(R.string.ds_require_login),
+        // The only rows this form carries. Drawn into [securityHost] at the top
+        // of the Settings screen, but edited and saved exactly like the rest of
+        // the form: same [editors] map, same [initials] snapshot, same bar.
+        // The first row's own margin is dropped rather than halved: the gap it
+        // sat in was measured above the slot, between the password card's last
+        // control and this row, and the request was to close it - a 6dp top gap
+        // plus the row's 6dp padding read as a 12dp break in a group that is
+        // supposed to look like one stack. The row below keeps its margin, so
+        // the pair stays separated by the same 12dp it always had.
+        target.addView(row("requireLogin", activity.getString(R.string.ds_require_login),
             activity.getString(R.string.ds_hint_require_login),
             checkbox(settings.requireLogin) { }))
-        container.addView(row("requireApiKey", activity.getString(R.string.ds_require_api_key),
+        (target.getChildAt(target.childCount - 1).layoutParams as LinearLayout.LayoutParams)
+            .topMargin = 0
+        target.addView(row("requireApiKey", activity.getString(R.string.ds_require_api_key),
             activity.getString(R.string.ds_hint_require_api_key),
             checkbox(settings.requireApiKey) { }))
-        container.addView(row("authMode", activity.getString(R.string.ds_auth_mode), null,
-            choice("authMode", settings.authMode, listOf("password", "none", "oidc", "saml"))))
-        container.addView(row("ssoType", activity.getString(R.string.ds_sso_type), null,
-            choice("ssoType", settings.ssoType, listOf("none", "oidc", "saml"))))
-        container.addView(row("oidcIssuerUrl", activity.getString(R.string.ds_oidc_issuer_url), null,
-            text("oidcIssuerUrl", settings.oidcIssuerUrl)))
-        container.addView(row("oidcClientId", activity.getString(R.string.ds_oidc_client_id), null,
-            text("oidcClientId", settings.oidcClientId)))
-        container.addView(row("oidcScopes", activity.getString(R.string.ds_oidc_scopes), null,
-            text("oidcScopes", settings.oidcScopes)))
-        container.addView(row("oidcLoginLabel", activity.getString(R.string.ds_oidc_login_label), null,
-            text("oidcLoginLabel", settings.oidcLoginLabel)))
-        container.addView(row("samlEntryPoint", activity.getString(R.string.ds_saml_entry_point), null,
-            text("samlEntryPoint", settings.samlEntryPoint)))
-        container.addView(row("samlIssuer", activity.getString(R.string.ds_saml_issuer), null,
-            text("samlIssuer", settings.samlIssuer)))
-        container.addView(row("samlCert", activity.getString(R.string.ds_saml_cert),
-            activity.getString(R.string.ds_hint_saml_cert),
-            text("samlCert", settings.samlCert, multiline = true)))
-        container.addView(row("samlLoginLabel", activity.getString(R.string.ds_saml_login_label), null,
-            text("samlLoginLabel", settings.samlLoginLabel)))
-        container.addView(row("samlAttributeEmail", activity.getString(R.string.ds_saml_attribute_email), null,
-            text("samlAttributeEmail", settings.samlAttributeEmail)))
-        container.addView(row("samlAttributeName", activity.getString(R.string.ds_saml_attribute_name), null,
-            text("samlAttributeName", settings.samlAttributeName)))
-        container.addView(row("sessionTimeout", activity.getString(R.string.ds_session_timeout),
-            activity.getString(R.string.ds_hint_session_timeout),
-            text("sessionTimeout", settings.sessionTimeout)))
-        container.addView(passwordCard())
-
-        // --- Routing -----------------------------------------------------
-        category(activity.getString(R.string.ds_cat_routing), activity.getString(R.string.ds_cat_routing_sub))
-        container.addView(row("fallbackStrategy", activity.getString(R.string.ds_fallback_strategy), null,
-            choice("fallbackStrategy", settings.fallbackStrategy, listOf("failover", "round-robin", "sticky"))))
-        container.addView(row("comboStrategy", activity.getString(R.string.ds_combo_strategy), null,
-            choice("comboStrategy", settings.comboStrategy, listOf("first-model", "all", "fastest"))))
-        container.addView(row("stickyRoundRobinLimit", activity.getString(R.string.ds_sticky_limit),
-            activity.getString(R.string.ds_blank_unset),
-            text("stickyRoundRobinLimit", settings.stickyRoundRobinLimit?.toString(), numeric = true)))
-        container.addView(row("comboStickyRoundRobinLimit", activity.getString(R.string.ds_combo_sticky_limit),
-            activity.getString(R.string.ds_blank_unset),
-            text("comboStickyRoundRobinLimit", settings.comboStickyRoundRobinLimit?.toString(), numeric = true)))
-        container.addView(row("forceFallback", activity.getString(R.string.ds_force_fallback),
-            activity.getString(R.string.ds_hint_force_fallback),
-            checkbox(settings.forceFallback) { }))
-        container.addView(row("enableObservability", activity.getString(R.string.ds_observability), null,
-            checkbox(settings.enableObservability) { }))
-        container.addView(row("observabilityMode", activity.getString(R.string.ds_observability_mode), null,
-            choice("observabilityMode", settings.observabilityMode, listOf("full", "minimal"))))
-
-        // --- Data --------------------------------------------------------
-        category(activity.getString(R.string.ds_cat_data), activity.getString(R.string.ds_cat_data_sub))
-        container.addView(row("retentionDays", activity.getString(R.string.ds_retention_days),
-            activity.getString(R.string.ds_blank_unset),
-            text("retentionDays", settings.retentionDays?.toString(), numeric = true)))
-        container.addView(row("maxRequestRecords", activity.getString(R.string.ds_max_request_records),
-            activity.getString(R.string.ds_blank_unset),
-            text("maxRequestRecords", settings.maxRequestRecords?.toString(), numeric = true)))
-        container.addView(row("usageHistoryRetentionDays", activity.getString(R.string.ds_usage_retention_days),
-            activity.getString(R.string.ds_blank_unset),
-            text("usageHistoryRetentionDays", settings.usageHistoryRetentionDays?.toString(), numeric = true)))
-
-        // --- System prompt ----------------------------------------------
-        category(activity.getString(R.string.ds_cat_prompt), activity.getString(R.string.ds_cat_prompt_sub))
-        container.addView(row("systemPromptEnabled", activity.getString(R.string.ds_system_prompt_enabled), null,
-            checkbox(settings.systemPromptEnabled) { }))
-        container.addView(row("systemPromptPrefix", activity.getString(R.string.ds_system_prompt_prefix),
-            activity.getString(R.string.ds_hint_system_prompt_prefix),
-            text("systemPromptPrefix", settings.systemPromptPrefix, multiline = true)))
-        container.addView(row("systemPromptSuffix", activity.getString(R.string.ds_system_prompt_suffix),
-            activity.getString(R.string.ds_hint_system_prompt_suffix),
-            text("systemPromptSuffix", settings.systemPromptSuffix, multiline = true)))
-
-        // --- Network -----------------------------------------------------
-        category(activity.getString(R.string.ds_cat_network), activity.getString(R.string.ds_cat_network_sub))
-        container.addView(row("tunnelDashboardAccess", activity.getString(R.string.ds_tunnel_dashboard_access), null,
-            checkbox(settings.tunnelDashboardAccess) { }))
-        container.addView(row("tunnelWatchdogEnabled", activity.getString(R.string.ds_tunnel_watchdog), null,
-            checkbox(settings.tunnelWatchdogEnabled) { }))
-        container.addView(row("tailscaleWatchdogEnabled", activity.getString(R.string.ds_tailscale_watchdog), null,
-            checkbox(settings.tailscaleWatchdogEnabled) { }))
-        container.addView(row("hideUnusedTunnel", activity.getString(R.string.ds_hide_unused_tunnel), null,
-            checkbox(settings.hideUnusedTunnel) { }))
-        container.addView(row("tunnelWorkerUrl", activity.getString(R.string.ds_tunnel_worker_url), null,
-            text("tunnelWorkerUrl", settings.tunnelWorkerUrl)))
-        container.addView(row("outboundProxyEnabled", activity.getString(R.string.ds_outbound_proxy), null,
-            checkbox(settings.outboundProxyEnabled) { }))
-        container.addView(row("outboundProxyUrl", activity.getString(R.string.ds_outbound_proxy_url), null,
-            text("outboundProxyUrl", settings.outboundProxyUrl)))
-        container.addView(row("outboundNoProxy", activity.getString(R.string.ds_outbound_no_proxy),
-            activity.getString(R.string.ds_hint_outbound_no_proxy),
-            text("outboundNoProxy", settings.outboundNoProxy)))
-
-        // --- Branding ----------------------------------------------------
-        category(activity.getString(R.string.ds_cat_branding), activity.getString(R.string.ds_cat_branding_sub))
-        container.addView(row("appName", activity.getString(R.string.ds_app_name), null,
-            text("appName", settings.appName)))
-        container.addView(row("appLogoUrl", activity.getString(R.string.ds_app_logo_url),
-            activity.getString(R.string.ds_hint_app_logo_url),
-            text("appLogoUrl", settings.appLogoUrl)))
-
-        // --- Updates -----------------------------------------------------
-        category(activity.getString(R.string.ds_cat_updates), activity.getString(R.string.ds_cat_updates_sub))
-        container.addView(row("autoUpdate", activity.getString(R.string.ds_auto_update), null,
-            checkbox(settings.autoUpdate) { }))
 
         buildSaveBar()
     }
 
-    /** The two buttons both screens end with. */
+    /** Where the security rows draw. Falls back to the form's own container. */
+    private fun securityTarget(): LinearLayout = securityHost ?: container
+
+    /**
+     * The Save/Discard bar, shown only when something differs from the gateway.
+     *
+     * Sticky because it sits at the bottom of the screen rather than at the
+     * bottom of the form: 69 rows scroll past a button placed after them, and
+     * an operator who edited a field near the top would have to scroll back
+     * down to save it. The two verbs are the only ones here - a Reload that
+     * silently discarded edits was the reason the bar exists at all - so
+     * Discard is named rather than left as "reload".
+     */
     private fun buildSaveBar() {
-        val saveBar = LinearLayout(activity).apply {
+        val bar = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
-            layoutParams = cardParams()
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = 12.dp; bottomMargin = 12.dp }
+            visibility = View.GONE
+            setPadding(16.dp, 8.dp, 16.dp, 8.dp)
         }
-        val saveButton = Button(activity).apply {
+        saveBar = bar
+        val buttonParams = LinearLayout.LayoutParams(
+            0,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+        ).apply { weight = 1f }
+        saveButton = Button(activity).apply {
             text = activity.getString(R.string.ds_action_save)
+            layoutParams = buttonParams
             setOnClickListener { save() }
         }
-        val reloadButton = Button(activity).apply {
-            text = activity.getString(R.string.ds_action_reload)
-            setOnClickListener { reload() }
+        discardButton = Button(activity).apply {
+            text = activity.getString(R.string.ds_action_discard)
+            layoutParams = LinearLayout.LayoutParams(buttonParams).apply {
+                marginStart = 8.dp
+            }
+            setOnClickListener { confirmDiscard() }
         }
-        saveBar.addView(saveButton)
-        saveBar.addView(reloadButton)
-        container.addView(saveBar)
+        bar.addView(saveButton)
+        bar.addView(discardButton)
+        // The bar is re-attached on every build, so a rebuild must not stack a
+        // second copy: a view that already has a parent throws on addView.
+        (bar.parent as? android.view.ViewGroup)?.removeView(bar)
+        (barHost ?: container).addView(bar)
     }
     /**
-     * The password card is separate from [row] because it is the one field that
-     * cannot round-trip: the GET response strips it and answers with
-     * `hasPassword` instead, so the field is written through the
-     * change-password call rather than through the settings row.
+     * Asks before throwing edits away.
+     *
+     * The confirmation is not ceremony: the form is the only place an unsaved
+     * edit exists, so discarding is unrecoverable. Saying what is being
+     * discarded - how many fields - is what lets the operator decide, rather
+     * than discovering afterwards that they agreed to more than they thought.
      */
-    private fun passwordCard(): View {
-        val box = LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = cardParams()
-            setPadding(16.dp, 14.dp, 16.dp, 14.dp)
-        }
-        box.addView(TextView(activity).apply {
-            text = activity.getString(R.string.ds_password_title)
-            textSize = 14f
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
-            setTextColor(attrColor(android.R.attr.textColorPrimary))
-        })
-        box.addView(TextView(activity).apply {
-            text = activity.getString(
-                if (settings.hasPassword == true) R.string.ds_password_set else R.string.ds_password_unset,
-            )
-            textSize = 11f
-            setTextColor(attrColor(android.R.attr.textColorSecondary))
-        })
-        val current = EditText(activity).apply {
-            hint = activity.getString(R.string.ds_hint_current_password)
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-            setTextColor(attrColor(android.R.attr.textColorPrimary))
-        }
-        val next = EditText(activity).apply {
-            hint = activity.getString(R.string.ds_hint_new_password)
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-            setTextColor(attrColor(android.R.attr.textColorPrimary))
-        }
-        val confirm = EditText(activity).apply {
-            hint = activity.getString(R.string.ds_hint_repeat_password)
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-            setTextColor(attrColor(android.R.attr.textColorPrimary))
-        }
-        val button = Button(activity).apply {
-            text = activity.getString(R.string.ds_action_change_password)
-            setOnClickListener {
-                val new = next.text.toString()
-                when {
-                    new.isEmpty() -> status(activity.getString(R.string.ds_password_required))
-                    new != confirm.text.toString() -> status(activity.getString(R.string.ds_password_mismatch))
-                    else -> scope.launch {
-                        val r = withContext(Dispatchers.IO) {
-                            store.changePassword(current.text.toString(), new)
-                        }
-                        if (r.isSuccess) {
-                            current.setText(""); next.setText(""); confirm.setText("")
-                            settings = settings.copy(hasPassword = true)
-                            onChange()
-                            status(activity.getString(R.string.ds_password_changed))
-                        } else {
-                            status(
-                                activity.getString(
-                                    R.string.ds_password_change_failed,
-                                    r.exceptionOrNull()?.message ?: "",
-                                ),
-                            )
-                        }
-                    }
-                }
-            }
-        }
-        box.addView(current); box.addView(next); box.addView(confirm); box.addView(button)
-        return box
+    private fun confirmDiscard() {
+        val count = dirtyCount()
+        if (count == 0) return
+        AlertDialog.Builder(activity)
+            .setMessage(activity.getString(R.string.ds_discard_message, count))
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.ds_action_discard) { _, _ -> discard() }
+            .show()
+    }
+    /** Re-reads from the gateway, dropping the edits. */
+    private fun discard() {
+        reload()
+    }
+    /**
+     * How many fields currently differ from what the screen was built with.
+     *
+     * Compared against [initials], not against the stored setting: a dropdown
+     * whose value is unset shows its first option as a display default, and
+     * counting that default as a change would put the save bar up on a screen
+     * the operator has not touched.
+     */
+    private fun dirtyCount(): Int = deltaOf(
+        editors.map { (key, editor) -> key to editor.read() },
+        initials,
+    ).size
+
+    /**
+     * Shows or hides the sticky bar from the current delta.
+     *
+     * Called after a build, after a save, and by any control that reports a
+     * change through [Editor.onChange]. The bar appearing is the only signal
+     * that there is something to save, so it must not lag a keystroke.
+     */
+    private fun refreshSaveBar() {
+        if (!::saveBar.isInitialized) return
+        val dirty = dirtyCount() > 0
+        saveBar.visibility = if (dirty) View.VISIBLE else View.GONE
+    }
+}
+
+internal fun deltaOf(
+    current: List<Pair<String, Any?>>,
+    initials: Map<String, Any?>,
+): Map<String, Any?> = buildMap {
+    current.forEach { (key, value) ->
+        if (value != initials[key]) put(key, value)
     }
 }

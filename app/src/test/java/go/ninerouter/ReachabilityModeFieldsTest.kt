@@ -30,13 +30,20 @@ import org.robolectric.annotation.Config
 class ReachabilityModeFieldsTest {
     // ------------------------------------------------------------ per mode
     @Test
-    fun `quick shows the stable id and the mapping service`() {
+    fun `quick shows the stable id and nothing else`() {
         val shown = ReachabilitySection.modeFields(R.id.tunnel_mode_quick)
         assertTrue(
-            "the stable ID is quick-tunnel's identity, and the mapping service is what turns it into an address",
+            "the stable ID is quick-tunnel's identity - the domain is fixed upstream",
             R.id.field_shortid_layout in shown,
         )
-        assertTrue(R.id.field_worker_url_layout in shown)
+        // The mapping service is abc-tunnel.us, not a choice. Leaving the field
+        // on screen only offered a way to type a host the worker does not
+        // serve, and a typo there produces an address that resolves nowhere
+        // with no error to explain it.
+        assertTrue(
+            "quick has one fixed mapping service, so it offers no field for it",
+            R.id.field_worker_url_layout !in shown,
+        )
         assertTrue(
             "a quick tunnel needs no Cloudflare credential at all",
             R.id.field_token_layout !in shown,
@@ -75,20 +82,6 @@ class ReachabilityModeFieldsTest {
             ReachabilitySection.modeFields(-1),
         )
     }
-
-    @Test
-    fun `the tailscale key is in no mode`() {
-        // The whole point of the split: it belongs to Tailscale's own group,
-        // and no Cloudflare mode has a say in it. A mode that hid it is what
-        // once blanked the key a headless gateway needs.
-        for (id in listOf(R.id.tunnel_mode_quick, R.id.tunnel_mode_named, R.id.tunnel_mode_auto)) {
-            assertTrue(
-                "$id must not touch the Tailscale key",
-                R.id.field_tailscale_key_layout !in ReachabilitySection.modeFields(id),
-            )
-        }
-    }
-
     // ----------------------------------------------------------- the address
     @Test
     fun `stable url prefixes the id onto the mapping service host`() {

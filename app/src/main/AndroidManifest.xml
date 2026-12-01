@@ -85,6 +85,7 @@
             android:name=".GatewayService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+
         <!--
           The boot-time start. Declared in the manifest rather than at
           runtime: a receiver registered with registerReceiver() only exists
@@ -99,6 +100,25 @@
           The receiver answers exactly one action and ignores the rest, which
           is what keeps this safe.
         -->
+        <!--
+          Hands the two exported log files to whatever app the operator picks in
+          the share sheet. A file:// Uri in EXTRA_STREAM throws
+          FileUriExposedException from API 24 and is delivered through a grant
+          anyway, so a content provider is the only working route.
+          `exported="false"` with grantUriPermissions: nothing can read these
+          files unless this app hands out a per-Uri grant, and the grant covers
+          the log-export directory alone (see res/xml/file_paths.xml).
+        -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
         <receiver
             android:name=".BootReceiver"
             android:exported="true">

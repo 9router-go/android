@@ -22,4 +22,65 @@
       counterpart that could drift.
     -->
     <color name="icon_muted">#6B5D54</color>
+
+    <!--
+      The verb buttons' fills, held as colours rather than inlined in the
+      drawables so a contrast test can read the value the operator sees.
+      The raw accent #E56A4A carries a white label at 3.23:1, under the 4.5:1
+      floor for the 14sp bold verb labels (bold text only reaches the 3:1
+      large-text floor at 18.66px, so it is not large text). Both are one step
+      darker in the same hue, which clears AA:
+      - `button_primary` #C24E2F → white label 4.75:1
+      - `button_stop`    #B3261E → white label 6.54:1
+      Run and stop sit 2.34:1 apart, which is what keeps the destructive verb
+      from reading as the same block as the safe one.
+    -->
+    <color name="button_primary">#C24E2F</color>
+    <color name="button_primary_pressed">#A8431F</color>
+    <color name="button_stop">#B3261E</color>
+    <color name="button_stop_pressed">#8C1D18</color>
+
+    <!--
+      The quota bar's three states. These are semantic state colours, not
+      theme accents, so both themes carry the same values: the design system's
+      status-success green, an amber that reads as "close to the limit" next to
+      the green, and the theme's error red. The threshold they map to
+      (remaining 30 / 70, matching the web dashboard's getStatusColor) lives in
+      QuotaFragment, not here.
+    -->
+    <color name="quota_state_ok">#4CAF50</color>
+    <color name="quota_state_warn">#E6A817</color>
+    <color name="quota_state_bad">#B3261E</color>
+
+    <!--
+      Text of the Active Configuration card's On/Off pill, one per theme.
+      Not the quota green: a label sits on a 12% tint of its own fill, and the
+      light green (#4CAF50) measures 2.87:1 on white - under the 4.5:1 floor
+      for small text. The darker green keeps the hue's meaning and measures
+      4.52:1 on the light card. The night value is a lighter green because the
+      night card (#1E2022) is dark, where the dark one drops to 2.1:1; #8BD6A0
+      measures 8.4:1 there. Both fill and outline come from the theme's own
+      success token so the shape agrees with its text.
+    -->
+    <color name="config_pill_on_text">#2E7D32</color>
+    <color name="config_pill_off_text">#6B5D54</color>
+
+    <!--
+      The Endpoint tab's warning banners: amber text on the 8%-amber banner
+      surface (`bg_warning_banner`). Both themes carry the same value on
+      purpose, the same way the quota state colours do — amber is a semantic
+      state colour, and the web dashboard's banner uses one amber on both
+      sides too (`text-amber-700 dark:text-amber-400` read close enough that
+      one token serves).
+    -->
+    <color name="endpoint_warning_text">#B26A00</color>
+    <!-- The three badge tones the Proxy Pools row uses for its latency bands
+         and its status variants, resolved against the theme rather than
+         hard-coded per screen.
+         These are the dashboard's own bands (green under 300ms, amber to 800,
+         red above) and both themes share each value on purpose: a band that
+         changed colour between themes would stop reading as the same band. -->
+    <color name="status_success">#16A34A</color>
+    <color name="status_warning">#D97706</color>
+    <color name="status_error">#DC2626</color>
 </resources>

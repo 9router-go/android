@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Search action: Material Symbols "search" (outlined, FILL 0), extracted from the
+  vendored woff2 the dashboard renders, so the app and the dashboard show one
+  and the same glyph.
+
+  Coordinates are pre-flipped into the SVG grid (y = 960 - fontY) and written
+  as one flat path, with no <group>: a translateY(960) group is how the
+  960-grid files that carry the font's own negative y values are written (see
+  ic_info.xml), and applying that group to already-positive y values pushes
+  every point below the canvas, where nothing is drawn.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="960"
+    android:viewportHeight="960">
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M784 840 532 588Q502 612 463.0 626.0Q424 640 380 640Q271 640 195.5 564.5Q120 489 120.0 380.0Q120 271 195.5 195.5Q271 120 380 120Q489 120 564.5 195.5Q640 271 640 380Q640 424 626.0 463.0Q612 502 588 532L840 784ZM380 560Q455 560 507.5 507.5Q560 455 560.0 380.0Q560 305 507.5 252.5Q455 200 380 200Q305 200 252.5 252.5Q200 305 200.0 380.0Q200 455 252.5 507.5Q305 560 380 560Z" />
+</vector>

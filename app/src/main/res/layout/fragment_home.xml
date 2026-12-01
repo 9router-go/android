@@ -9,19 +9,29 @@
   The layout follows the Terracotta Operator design system
   (docs/stitch_document_analysis_engine/terracotta_operator/DESIGN.md), whose
   reference screen for this page is
-  docs/stitch_document_analysis_engine/gateway_home/screen.png. Order and
-  grouping are the design system's, not the older arrangement:
+  docs/stitch_document_analysis_engine/gateway_home/screen.png. The arrangement
+  below follows the same information-hierarchy rule the design system states -
+  the hero card and the endpoints card above the fold on a 360x800dp screen -
+  with one addition of this screen's own: a card that reports the settings
+  which decide what the other cards show.
 
     Status Hero Card   - state, endpoint, uptime, primary verbs
     Network Endpoints  - one row per address, mono value, copy affordance
-    Bind address & port- host/port pair, collapsed by default
-    Publishing & Tunnels
-    System Diagnostics - key/value rows, mono values
+    Active Configuration - the settings behind those endpoints and access
+    API Keys           - the credentials the gateway accepts
+    Host Diagnostics   - live process rows, then the gateway's own numbers
+
+  The bind address & port card and the Publishing & Tunnels card used to sit
+  between the endpoints card and the diagnostics; both are settings, and they
+  live on Settings, where "what should the gateway listen on" and "which tunnel
+  shape to run" belong. What the gateway listens *on*, and the addresses a
+  connector publishes, are still reported here - the first in Network Endpoints,
+  the second right below it.
 
   The hero card leads because "is it up, and what do I do about it" is the
-  question this screen answers first; the design system's information-hierarchy
-  rule puts the hero card and the endpoints card above the fold on a 360x800dp
-  screen, which is why the diagnostics block sits last.
+  question this screen answers first, and the endpoints card is second because
+  "then where do I open it" is the next one. The diagnostics block sits last: it
+  is read after the operator already knows the gateway answers.
 
   Telemetry values - addresses, ports, byte counts, versions - are set in the
   mono type style, and labels in the sans scale. A proportional font on
@@ -94,53 +104,14 @@
                         android:textAppearance="?attr/textAppearanceMonoSmall" />
                 </LinearLayout>
 
-                <!--
-                  The endpoint the operator actually opens. Tappable, because
-                  the next thing they do with it is open it, and a row that
-                  copies is one tap further from the dashboard than a row that
-                  opens it. The copy affordance at the end is for when the
-                  address is going somewhere else - a laptop on the LAN.
-                -->
-                <LinearLayout
-                    android:id="@+id/endpoint_row"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    android:background="?attr/selectableItemBackground"
-                    android:gravity="center_vertical"
-                    android:minHeight="40dp"
-                    android:orientation="horizontal"
-                    android:paddingHorizontal="4dp">
-
-                    <ImageView
-                        android:layout_width="18dp"
-                        android:layout_height="18dp"
-                        android:contentDescription="@string/address_kind_device"
-                        android:src="@drawable/ic_endpoint_device"
-                        app:tint="?attr/colorOnSurfaceVariant" />
-
-                    <TextView
-                        android:id="@+id/endpoint_text"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="10dp"
-                        android:layout_weight="1"
-                        android:textAppearance="?attr/textAppearanceMonoMedium"
-                        android:textIsSelectable="true" />
-
-                    <ImageView
-                        android:id="@+id/endpoint_copy"
-                        android:layout_width="20dp"
-                        android:layout_height="20dp"
-                        android:contentDescription="@string/action_copy"
-                        android:padding="2dp"
-                        android:src="@drawable/ic_copy" />
-                </LinearLayout>
-
-                <!--
-                  The primary verb. The design system's filled button: the
-                  one action whose state the whole card reports on, so it is
-                  the only filled control on the screen.
+<!--
+                  Gateway controls, kept small on purpose: on a phone this
+                  not the primary verb (the operator acts from the instance
+                  list). Two buttons, not three: Run becomes Restart once the
+                  gateway is up - the two are the same gesture at different
+                  states, and a separate Restart button spent screen height
+                  repeating a verb the primary button already names. Each
+                  carries an icon so the action reads without the label.
                 -->
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -150,29 +121,23 @@
 
                     <Button
                         android:id="@+id/button_run"
-                        style="@style/Widget.App.Button.Primary"
+                        style="@style/Widget.App.Button.Compact"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
+                        android:drawableStart="@drawable/ic_play_arrow"
                         android:text="@string/action_run" />
 
                     <Button
                         android:id="@+id/button_stop"
-                        style="@style/Widget.App.Button.Primary"
+                        style="@style/Widget.App.Button.Compact.Stop"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
-                        android:layout_marginStart="10dp"
+                        android:layout_marginStart="8dp"
                         android:layout_weight="1"
+                        android:drawableStart="@drawable/ic_stop"
                         android:text="@string/action_stop" />
                 </LinearLayout>
-
-                <Button
-                    android:id="@+id/button_restart"
-                    style="@style/Widget.App.Button.Secondary"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    android:text="@string/action_restart" />
             </LinearLayout>
 
             <!--
@@ -228,19 +193,32 @@
                     android:orientation="vertical" />
             </LinearLayout>
 
-            <!--
-              Bind address & port. Collapsed to one summary row by default,
-              following the reference screen: the address in use is what the
-              operator reads, and the two fields only need to be visible when
-              they are changing it. Expanding is the header row's own tap.
 
-              The host and port pair sit in one row (60/40, per the design
-              system's input-field spec) because they are one value on the
-              wire, and stacking them would suggest they are independent
-              settings.
+            <!--
+              Active Configuration. The settings that decide what the operator
+              is looking at, on the screen that shows the result.
+
+              It exists because the other cards answer "what is it doing" and
+              this one answers "why it looks like that": an address row that
+              has no LAN entry reads as a bug until "Loopback only" is on
+              screen, and an API key refused by the dashboard is a mystery
+              until "Login required" sits beside it. Every value here is one
+              that lives on Settings - the card is read-only, and its last row
+              is the shortcut to the screen that edits them.
+
+              One disclosure, closed by default. It folded because Home is the
+              status screen: thirteen rows of settings between the addresses and
+              the API keys pushed the credentials below the fold, and an
+              operator who never asks "why" should never have to scroll past
+              them to copy a key.
+
+              No address is shown here: GatewayConfig's host and port add
+              nothing the Addresses card does not already say, because that
+              card lists the resolved destination rather than the bind
+              address. What is shown is what the addresses cannot tell you.
             -->
             <LinearLayout
-                android:id="@+id/bind_card"
+                android:id="@+id/active_config_card"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="12dp"
@@ -248,128 +226,137 @@
                 android:orientation="vertical"
                 android:padding="16dp">
 
+                <!--
+                  One disclosure, not two. The card used to leave its first rows
+                  open and tucked the rest behind a second row of its own - a
+                  disclosure inside a disclosure, which asks the operator to
+                  find two affordances to read one card. Now the heading is the
+                  affordance and everything below it folds at once.
+
+                  Closed by default because a Home screen is a status screen:
+                  the card answers "why does this look like this", which is
+                  asked after "is it up" and "where do I open it", and an
+                  operator who never asks it should never have to scroll past
+                  thirteen rows to reach the API keys.
+                -->
                 <LinearLayout
-                    android:id="@+id/bind_header"
+                    android:id="@+id/active_config_header"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:background="?attr/selectableItemBackground"
+                    android:minHeight="48dp"
                     android:gravity="center_vertical"
-                    android:minHeight="32dp"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:background="?attr/selectableItemBackground"
                     android:orientation="horizontal">
 
                     <TextView
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="@string/bind_heading"
+                        android:text="@string/active_config_heading"
                         android:textAppearance="?attr/textAppearanceTitleSmall" />
 
-                    <TextView
-                        android:id="@+id/bind_summary"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:textAppearance="?attr/textAppearanceMonoSmall" />
-
                     <ImageView
-                        android:id="@+id/bind_chevron"
-                        android:layout_width="18dp"
-                        android:layout_height="18dp"
-                        android:layout_marginStart="6dp"
-                        android:contentDescription="@string/action_expand"
-                        android:src="@drawable/ic_chevron_down" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:id="@+id/bind_fields"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    android:orientation="horizontal"
-                    android:visibility="gone">
-
-                    <com.google.android.material.textfield.TextInputLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="60"
-                        android:hint="@string/field_host"
-                        style="@style/Widget.Material3.TextInputLayout.OutlinedBox">
-
-                        <com.google.android.material.textfield.TextInputEditText
-                            android:id="@+id/input_host"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:inputType="text" />
-                    </com.google.android.material.textfield.TextInputLayout>
-
-                    <com.google.android.material.textfield.TextInputLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="10dp"
-                        android:layout_weight="40"
-                        android:hint="@string/field_port"
-                        style="@style/Widget.Material3.TextInputLayout.OutlinedBox">
-
-                        <com.google.android.material.textfield.TextInputEditText
-                            android:id="@+id/input_port"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:inputType="number" />
-                    </com.google.android.material.textfield.TextInputLayout>
+                        android:id="@+id/active_config_chevron"
+                        android:layout_width="20dp"
+                        android:layout_height="20dp"
+                        android:importantForAccessibility="no"
+                        android:src="@drawable/ic_keyboard_arrow_down"
+                        android:tint="?attr/colorOnSurfaceVariant" />
                 </LinearLayout>
 
                 <!--
-                  Inline validation, directly under the fields it answers, per
-                  the design system's input spec. Dirty tracking: the Save row
-                  appears only when a field differs from the active config.
-                -->
-                <TextView
-                    android:id="@+id/validation_text"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:textAppearance="?attr/textAppearanceBodySmall"
-                    android:textColor="?attr/colorError"
-                    android:visibility="gone" />
+                  Everything the disclosure opens, including the shortcut to
+                  Settings: the rows would otherwise be reachable while the
+                  rows they explain are not.
 
-                <Button
-                    android:id="@+id/button_save"
-                    style="@style/Widget.App.Button.Primary"
+                  GONE until the header is tapped. The row set is still built -
+                  a card that inflates thirteen rows it never shows is a card
+                  that pays for them - but visibility is what hides them.
+                -->
+                <LinearLayout
+                    android:id="@+id/active_config_body"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    android:text="@string/action_save"
-                    android:visibility="gone" />
+                    android:layout_marginTop="4dp"
+                    android:orientation="vertical"
+                    android:visibility="gone">
+
+                    <LinearLayout
+                        android:id="@+id/active_config_list"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical" />
+
+                    <!--
+                      Not a button. The last row of a read-only card, styled like
+                      one, that opens the screen where these values change - a
+                      second entry point to Settings costs no more than the tab
+                      and drawer row already there, and answers the question this
+                      card raises in the place it is raised.
+                    -->
+                    <LinearLayout
+                        android:id="@+id/active_config_settings"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:minHeight="48dp"
+                        android:gravity="center_vertical"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:background="?attr/selectableItemBackground"
+                        android:orientation="horizontal"
+                        android:paddingStart="0dp"
+                        android:paddingEnd="0dp">
+
+                        <ImageView
+                            android:layout_width="20dp"
+                            android:layout_height="20dp"
+                            android:importantForAccessibility="no"
+                            android:src="@drawable/ic_nav_settings"
+                            android:tint="?attr/colorOnSurfaceVariant" />
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:layout_marginStart="12dp"
+                            android:text="@string/active_config_manage_in_settings"
+                            android:textAppearance="?attr/textAppearanceLabelMedium" />
+
+                        <ImageView
+                            android:layout_width="20dp"
+                            android:layout_height="20dp"
+                            android:importantForAccessibility="no"
+                            android:src="@drawable/ic_chevron_right"
+                            android:tint="?attr/colorOnSurfaceVariant" />
+                    </LinearLayout>
+                </LinearLayout>
             </LinearLayout>
 
             <!--
-              Publishing & Tunnels.
-              How the gateway gets published. The whole tunnel surface lives
-              here rather than behind its own drawer row: the operator arrives
-              on Home to find the gateway's address, and publishing it is the
-              same job - a separate screen would have meant reading an address
-              above and walking to another screen to change it.
-            -->
-            <include
-                android:id="@+id/reachability"
-                layout="@layout/view_reachability" />
+              API Keys. The credentials the gateway issues to a caller, listed
+              with the one action a phone can do well: show a key once and let
+              the operator copy it before the screen leaves it. The gateway
+              returns a key's plaintext exactly once, so this card is the only
+              place it is still readable, and a copy button beats a re-render
+              that would ask a second read the gateway cannot answer.
 
-            <!--
-              RTK Optimization. What the gateway's prompt compression is
-              actually saving, read from the dashboard's own analytics route.
-              It sits below the tunnel card because it is a report, not a
-              control: an operator who came to publish an address does not
-              need to read a token-savings number first.
-              The numbers are filled by HomeFragment.loadRtkStats(); they are
-              absent until the gateway answers.
+              Kept as a LinearLayout of rows rather than a RecyclerView: a
+              key list is short, and the row is a name, a masked secret and a
+              toggle — three views that cost less to inflate than the adapter
+              indirection costs to set up.
             -->
+
             <LinearLayout
-                android:id="@+id/rtk_card"
+                android:id="@+id/api_keys_card"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="12dp"
                 android:background="@drawable/bg_card"
                 android:orientation="vertical"
                 android:padding="16dp">
+
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -379,31 +366,52 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="@string/rtk_heading"
+                        android:text="@string/api_keys_heading"
                         android:textAppearance="?attr/textAppearanceTitleSmall" />
                     <TextView
-                        android:id="@+id/rtk_mode"
+                        android:id="@+id/api_keys_count"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:textAppearance="?attr/textAppearanceLabelSmall" />
                 </LinearLayout>
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:text="@string/api_keys_hint"
+                    android:textAppearance="?attr/textAppearanceBodySmall"
+                    android:textColor="?attr/colorOnSurfaceVariant" />
+
                 <LinearLayout
-                    android:id="@+id/rtk_stats"
+                    android:id="@+id/api_keys_list"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
                     android:orientation="vertical" />
+
                 <TextView
-                    android:id="@+id/rtk_status"
+                    android:id="@+id/api_keys_empty"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
+                    android:text="@string/api_keys_empty"
                     android:textAppearance="?attr/textAppearanceBodySmall"
-                    android:textColor="?attr/colorSuccess"
-                    android:visibility="gone" />
+                    android:textColor="?attr/colorOnSurfaceVariant" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/api_keys_create"
+                    style="@style/Widget.App.Button.Compact.Secondary"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:text="@string/api_keys_create"
+                    app:icon="@drawable/ic_add" />
             </LinearLayout>
+
             <!--
-              Host Diagnostics - the numbers the dashboard has no route for.
+              Host Diagnostics, last: the numbers the dashboard has no route
+              for, and the ones it answers over HTTP, in one card.
               RSS, CPU and PID are read from the child process this app
               spawned (see TelemetrySection), so they are exact for the
               process we own rather than inferred from a process list.
@@ -411,6 +419,14 @@
               a poll here is two small /proc reads, and this card is the one
               place on the screen whose value is a live measurement rather
               than a stored one.
+
+              Under them sits the system list, read from the gateway over HTTP
+              and filled by HomeFragment.loadSystemStats(); those rows are
+              absent until the gateway answers, so a pending row says nothing
+              rather than a dash that reads as a zero. It is the same card
+              rather than a second one because two cards split "what is this
+              thing doing" across a screen, and the API keys are read between
+              the two halves on the arrangement that came before.
             -->
             <LinearLayout
                 android:id="@+id/telemetry_card"
@@ -431,37 +447,17 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
                     android:orientation="vertical" />
-            </LinearLayout>
-            <!--
-              System Diagnostics. Last, because these numbers are read while
-              the gateway is being watched - the operator is already on this
-              screen - and the design system puts heavy secondary
-              configurations downstream of the fold.
-              The three gateway numbers are filled at runtime by
-              HomeFragment.loadSystemStats(); they are absent until the gateway
-              answers, so a pending row shows nothing rather than a dash that
-              reads as a zero.
-            -->
-            <LinearLayout
-                android:id="@+id/system_section"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:background="@drawable/bg_card"
-                android:orientation="vertical"
-                android:padding="16dp">
-
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="@string/system_heading"
-                    android:textAppearance="?attr/textAppearanceTitleSmall" />
-
+                <!--
+                  The gateway's own numbers, read over HTTP, sit under the
+                  host's own live rows inside the same card. Two used to be two
+                  cards, which split "what is this thing doing" across a screen
+                  and put the API keys in between them.
+                -->
                 <LinearLayout
                     android:id="@+id/system_list"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
+                    android:layout_marginTop="8dp"
                     android:orientation="vertical" />
             </LinearLayout>
 

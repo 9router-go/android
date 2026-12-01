@@ -83,6 +83,79 @@ class UpdateLogicTest {
     }
 
     @Test
+    fun `a later experimental build is newer than an earlier one on the same base`() {
+        // The regression this pins: the suffix used to be stripped before
+        // comparing, so every -exp.N on one base compared equal and an operator
+        // on the experimental channel was told they were up to date forever.
+        assertTrue(InAppUpdater.isNewer("1.9.16-exp.13", "1.9.16-exp.2"))
+        assertFalse(InAppUpdater.isNewer("1.9.16-exp.2", "1.9.16-exp.13"))
+        assertTrue(InAppUpdater.isNewer("1.9.17-exp.9", "1.9.17-exp.10").not())
+        assertTrue(InAppUpdater.isNewer("1.9.17-exp.10", "1.9.17-exp.9"))
+    }
+
+    @Test
+    fun `experimental numbering compares numerically, not as text`() {
+        // "exp.9" > "exp.13" as a string, which is the wrong answer.
+        assertTrue(InAppUpdater.compare("1.9.17-exp.13", "1.9.17-exp.9") > 0)
+        assertTrue(InAppUpdater.compare("1.9.17-exp.9", "1.9.17-exp.13") < 0)
+    }
+
+    @Test
+    fun `the stable build of a base outranks its experimental builds`() {
+        assertTrue(InAppUpdater.isNewer("1.9.15", "1.9.15-exp.16"))
+        assertFalse(InAppUpdater.isNewer("1.9.15-exp.16", "1.9.15"))
+    }
+
+    @Test
+    fun `a gateway binary asset is matched by name and ABI`() {
+        val json = """
+            [
+              {
+                "tag_name": "v1.9.17-exp.13",
+                "assets": [
+                  {"name":"9router-go-linux-amd64","browser_download_url":"https://x/linux","size":10},
+                  {"name":"9router-go-android-arm64","browser_download_url":"https://x/arm64","size":44},
+                  {"name":"9router-go-android-arm64.apk","browser_download_url":"https://x/apk","size":67}
+                ]
+              }
+            ]
+        """.trimIndent()
+
+        val release = parseReleases(json).first()
+        assertEquals("https://x/arm64", release.gatewayBinaryAsset("arm64")?.url)
+        assertEquals(44L, release.gatewayBinaryAsset("arm64")?.size)
+        // The APK shares the stem and must never be resolved as the binary.
+        assertNull(release.gatewayBinaryAsset("amd64"))
+        assertEquals("https://x/arm64", release.gatewayBinaryAsset()?.url)
+    }
+
+    @Test
+    fun `a release with only desktop assets has no gateway binary`() {
+        val json = """
+            [
+              {
+                "tag_name": "v1.9.17",
+                "assets": [
+                  {"name":"9router-go-linux-amd64","browser_download_url":"https://x/linux","size":10}
+                ]
+              }
+            ]
+        """.trimIndent()
+
+        val release = parseReleases(json).first()
+        assertNull(release.gatewayBinaryAsset("arm64"))
+        assertNull(release.gatewayBinaryAsset())
+    }
+
+    // ---- gateway-binary-only update path ----
+    //
+    // These cover the failure the whole change exists for: the in-place updater
+    // used to require a release that carried an APK, so a release shipping only
+    // `9router-go-android-arm64` was never offered.
+
+    /** Shorthand for a release carrying exactly [assets]. */
+
+    @Test
     fun `the parser finds the android apk asset`() {
         val json = """
             [

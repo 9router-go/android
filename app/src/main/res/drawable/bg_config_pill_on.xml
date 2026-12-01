@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?><!--
+  The On pill of the Active Configuration card's value column.
+
+  A shape rather than a colour on the text alone, because the value has to read
+  at a glance from the right edge of a row whose left half is a sentence: a
+  rounded outline plus tint carries the state, and the colour agrees with it
+  rather than being the only signal.
+
+  12% fill / 20% outline of the success green, the same relationship the quota
+  and policy chips use, so a positive state looks the same everywhere on this
+  screen. The radius is half the height so both ends are semicircles.
+-->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <corners android:radius="8dp" />
+    <solid android:color="#1F4CAF50" />
+    <stroke
+        android:width="1dp"
+        android:color="#4D4CAF50" />
+</shape>

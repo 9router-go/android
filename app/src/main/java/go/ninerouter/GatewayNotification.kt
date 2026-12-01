@@ -44,9 +44,10 @@ object GatewayNotification {
      * [contentIntent] opens the dashboard; [stopIntent] stops the service;
      * [copyUrlIntent] opens the copy-URL menu.
      *
-     * Exactly two actions, which is the count SystemUI renders here. A third is
-     * dropped silently, so the addresses the operator copies cannot be inline
-     * buttons - see [CopyUrlActivity] for why they are a menu instead.
+     * Exactly three actions, which is the count SystemUI renders. A fourth is
+     * dropped silently, so the three addresses the operator copies cannot be
+     * inline buttons here - see [CopyUrlActivity] for why they are a menu
+     * instead.
      */
     fun build(
         context: Context,
@@ -59,7 +60,7 @@ object GatewayNotification {
         return NotificationCompat.Builder(context, CHANNEL_ID)
             .setContentTitle(context.getString(R.string.app_name))
             .setContentText(text)
-            .setSmallIcon(android.R.drawable.stat_notify_sync)
+            .setSmallIcon(R.drawable.ic_stat_brand)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
@@ -90,6 +91,12 @@ object GatewayNotification {
         )
     }
 
+    /**
+     * The notification's Stop action.
+     *
+     * A fixed request code: there is one gateway, so there is one Stop button,
+     * and no second PendingIntent can retarget this one.
+     */
     fun stopIntent(context: Context): PendingIntent {
         val intent = Intent(context, GatewayService::class.java).apply {
             action = GatewayService.ACTION_STOP

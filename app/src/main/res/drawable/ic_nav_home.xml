@@ -1,17 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Home destination. A house outline: the launcher's own screen, which names the
-  app and the environment before any dashboard view is opened.
-  Tinted with `currentColor` so the NavigationView's item icon tint applies
-  without a second drawable per state.
+  Home destination: Material Symbols "home" (outlined, FILL 0), extracted from the
+  vendored woff2 the dashboard renders, so the app and the dashboard show one
+  and the same glyph.
+
+  Coordinates are pre-flipped into the SVG grid (y = 960 - fontY) and written
+  as one flat path, with no <group>: a translateY(960) group is how the
+  960-grid files that carry the font's own negative y values are written (see
+  ic_info.xml), and applying that group to already-positive y values pushes
+  every point below the canvas, where nothing is drawn.
 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
-    android:viewportWidth="24"
-    android:viewportHeight="24"
-    android:tint="?attr/colorControlNormal">
+    android:viewportWidth="960"
+    android:viewportHeight="960">
     <path
-        android:fillColor="@android:color/white"
-        android:pathData="M12,3L2,12h3v8h6v-6h2v6h6v-8h3z" />
+        android:fillColor="#FFFFFF"
+        android:pathData="M240 760H360V520H600V760H720V400L480 220L240 400ZM160 840V360L480 120L800 360V840H520V600H440V840ZM480 490Z" />
 </vector>
