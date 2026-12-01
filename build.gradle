@@ -3,11 +3,18 @@ plugins {
     id 'org.jetbrains.kotlin.android' version '1.9.24' apply false
 }
 
-// Single source for the gateway version the APK embeds: the repository's
-// VERSION file. The Go binary embeds the same value through -ldflags, so reading
-// it here keeps the two from drifting without a second place to update.
-def gatewayVersion = new File(rootDir.parentFile, 'VERSION').text.trim()
-if (gatewayVersion.isEmpty()) {
-    gatewayVersion = '0.0.0-dev'
+// The gateway version this app embeds, and the release its binary is fetched
+// from. It lives in gradle.properties because this repository no longer sits
+// inside the gateway's tree: there is no sibling VERSION file to read, and the
+// value has to be pinned deliberately rather than discovered.
+//
+// The Go binary embeds the same string through -ldflags, so a bump here must
+// match a tag that actually exists on the gateway repository — scripts/fetch-gateway.sh
+// downloads that tag's 9router-go-android-arm64 and fails when it is absent.
+def gatewayVersion = findProperty('gatewayVersion')?.toString()?.trim()
+if (!gatewayVersion) {
+    throw new GradleException(
+        'gatewayVersion is not set. Add it to gradle.properties, e.g. gatewayVersion=1.9.18-exp.3'
+    )
 }
 ext.gatewayVersion = gatewayVersion

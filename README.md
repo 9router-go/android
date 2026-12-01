@@ -226,15 +226,24 @@ whose `body` contains an escaped quote and a newline.
 
 ## Build
 
+This repository does not build the gateway. It embeds a released one: the
+gateway publishes `9router-go-android-arm64` on every tag, and the APK ships
+that file as `lib9router.so` in the native library directory — the only place
+Android lets an app `exec()` from since API 29.
+
 ```bash
-make web-build                 # the Go binary embeds web/dist at compile time
-scripts/build-android.sh       # debug APK (default)
-scripts/build-android.sh --release
+bash scripts/fetch-gateway.sh   # downloads the pinned release into jniLibs
+./gradlew assembleDebug         # or assembleRelease
 ```
 
+The pin is `gatewayVersion` in `gradle.properties`; the script reads it, so the
+pin and the build cannot disagree. It verifies the release's `SHA256SUMS.txt`
+and fails on a tag that published no Android asset, rather than producing an
+APK whose gateway cannot start.
+
 Requirements: JDK 17, Android SDK (platform 34 + build-tools 34.0.0), and
-`ANDROID_HOME` pointing at the SDK. The script sets `CGO_ENABLED=0 GOOS=android
-GOARCH=arm64` for the Go stage and then runs `gradlew assembleDebug`.
+`ANDROID_HOME` pointing at the SDK. `sdk.dir` in `local.properties` overrides it, and that file is gitignored
+because the path is per-machine.
 
 `compileSdk` is 34 because `androidx.core:core-ktx:1.12` refuses to compile
 against anything older; `minSdk` stays 29. `targetSdk` is 34 as well, which is
