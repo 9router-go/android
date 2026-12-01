@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The launcher icon's background layer: the rounded terracotta square from the
+  product's official app icon
+  (docs/stitch_document_analysis_engine/9router-go.svg), drawn full-bleed.
+
+  The artwork is already a rounded square, so a launcher that masks it to a
+  circle cuts its corners and a launcher that masks it to a squircle barely
+  touches it - which is what the shape is for.
+
+  The colour is the brand's own (#FF862A), not `brand_terracotta` (#E56A4A):
+  that token drives the dashboard's UI accents, and substituting it here would
+  make the launcher icon disagree with the app's own artwork.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="1554"
+    android:viewportHeight="1554">
+    <path android:fillColor="#FF862A" android:pathData="M1368.51,0c102.206,0 185.067,82.861 185.067,185.067l-0,1183.44c-0,102.209 -82.861,185.065 -185.067,185.065l-1183.44,-0c-102.209,-0 -185.065,-82.856 -185.065,-185.065l-0,-1183.44c-0,-102.206 82.856,-185.067 185.065,-185.067l1183.44,0Z" />
+</vector>
