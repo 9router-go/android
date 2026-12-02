@@ -348,8 +348,14 @@ class HomeFragment : Fragment() {
     private fun loadSystemStats() {
         val list = requireView().findViewById<LinearLayout>(R.id.system_list)
         list.removeAllViews()
-        addSystemRow(list, getString(R.string.system_gateway_version), BuildConfig.GATEWAY_VERSION)
-        addSystemRow(list, getString(R.string.system_app_version), BuildConfig.VERSION_NAME)
+        // One row, not two. The app's version *is* the gateway's — versionName is
+        // derived from the gateway tag so the updater's compare and the version
+        // the APK reports are the same string — so an "App version" row beside
+        // a "Gateway version" row shows the same value twice under two labels,
+        // which is the duplication this row exists to avoid. `VERSION_NAME` is
+        // read rather than `GATEWAY_VERSION` so the label still matches the
+        // number if the two are ever allowed to diverge.
+        addSystemRow(list, getString(R.string.system_gateway_version), BuildConfig.VERSION_NAME)
         val api = ApiClient(requireContext())
         viewLifecycleOwner.lifecycleScope.launch {
             val stats = api.get("api/settings/database/stats")

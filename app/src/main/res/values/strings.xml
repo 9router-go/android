@@ -520,7 +520,6 @@
          the gateway are absent until it answers, so a pending row says nothing
          rather than showing a dash that reads as a zero. -->
     <string name="system_gateway_version">Gateway version</string>
-    <string name="system_app_version">App version</string>
     <string name="system_db_size">Database size</string>
     <string name="system_usage_rows">Usage rows</string>
     <string name="system_request_rows">Request rows</string>
