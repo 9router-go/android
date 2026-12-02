@@ -215,6 +215,10 @@ class GatewayService : Service() {
             return
         }
 
+        // Before the environment is built: the tunnel's DNS hook is this
+        // forwarder's port, and a port of 0 means cloudflared falls back to
+        // `[::1]:53` and every lookup fails.
+        DnsProxies.ensureRunning(this)
         val dataDir = GatewayLaunch.dataDir(this)
         val log = GatewayLaunch.logFile(this)
         val binary = GatewayBinary.resolve(this)
@@ -517,6 +521,9 @@ class GatewayService : Service() {
         if (InstanceRegistry.isRunning) {
             Thread({ stopGateway() }, "gateway-destroy-stop").start()
         }
+        // Nothing left to forward for: the only consumer is the cloudflared
+        // this service spawns, and the next start rebinds the same port.
+        DnsProxies.stopAll()
         super.onDestroy()
     }
 

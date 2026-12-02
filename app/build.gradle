@@ -31,14 +31,44 @@ android {
         // warning when it does. Termux keeps the same floor for the same
         // reason.
         targetSdk 28
-        versionCode 1
-        // Alpha numbering: every change to this app bumps the patch component,
-        // so `0.0.1-alpha` is the first build and `0.0.2-alpha` the next one.
-        // The `-alpha` suffix is what the release channel filters on - see
-        // InAppUpdater, which strips it before comparing base versions, so an
-        // experimental build and a stable one at the same base still order
-        // correctly.
-        versionName "0.0.1-alpha"
+        // The app is a companion to a gateway release, so its version *is* the
+        // gateway's: a stable APK carries a stable tag and an experimental one
+        // carries an `-exp` tag, which is what the channel filters in
+        // UpdateConfig/InAppUpdater key on. Nothing is bumped independently —
+        // a new gateway tag is the only thing that changes this number, and
+        // the number the updater compares is the same one BuildConfig reports.
+        //
+        // versionCode cannot equal that string, so it is derived, and the derivation
+        // has to agree with semver on one point: every `-exp` build of a base
+        // sorts *below* that base, because the stable build is published after
+        // it. So each patch number owns a 50-wide slot and its prereleases take
+        // the slot's bottom half: 1.9.18 stable is …1800, 1.9.18-exp.6 is
+        // …1799 — under 1.9.18 but above 1.9.17's …1700.
+        //
+        // A flat `minus one` does not achieve this. It sorted 1.9.18-exp.6
+        // correctly against 1.9.18, but also put 1.9.19-exp.1 on 1899 — above
+        // 1.9.18's 1800 — so an experimental of a newer base would install
+        // over the previous stable release.
+        // Split on the prerelease dash *first*: splitting on '.' first shreds
+        // `exp.6` into its own component and leaves the tail as `18-exp`, whose
+        // sequence number is gone.
+        def vSplit = rootProject.ext.gatewayVersion.split('-', 2)
+        def vBase = vSplit[0].split('\\.')
+        def vMajor = vBase[0].toInteger()
+        def vMinor = vBase.size() > 1 ? vBase[1].toInteger() : 0
+        def vPatch = vBase.size() > 2 ? vBase[2].toInteger() : 0
+        def isPrerelease = vSplit.size() > 1
+        // The exp suffix is `exp.N`, so its digits are all the digits in it.
+        def vExpNum = isPrerelease
+            ? (vSplit[1].replaceAll('[^0-9]', '').toInteger())
+            : 0
+        // Each patch owns a 50-wide slot. Its prereleases fill the bottom of the
+        // slot in sequence — exp.1 → 1799, exp.6 → 1794 — so each experimental
+        // raises the code, and the base's stable lands on 1800, above them all
+        // and above the previous base's 1750.
+        def vCode = (vMajor * 1000000) + (vMinor * 10000) + (vPatch * 50)
+        versionCode isPrerelease ? vCode - vExpNum : vCode
+        versionName rootProject.ext.gatewayVersion
 
         // The version the embedded gateway reports. Read from the repository's
         // VERSION file rather than duplicated here: the Go binary embeds the
@@ -80,6 +110,19 @@ android {
         release {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            // No repository keystore, so the release is signed with the SDK's
+            // well-known debug key. That is deliberate and safe here: the
+            // well-known private key is public, which means anyone can sign
+            // the same way, so the signature proves nothing about provenance -
+            // but it *is* a signature, and an unsigned `app-release-unsigned.apk`
+            // cannot be installed at all, would break the updater's APK-install
+            // path.
+            //
+            // Moving to a real keystore later means adding `signingConfigs` with
+            // a `storeFile` from a repository secret, and switching the line
+            // below to it. The CI release job picks whichever key is configured
+            // here; nothing else in the pipeline names a keystore.
+            signingConfig = signingConfigs.debug
         }
     }
 

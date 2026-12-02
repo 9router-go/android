@@ -44,7 +44,8 @@ if ! curl -fsSL -o "$DEST/lib9router.so" "$URL"; then
   echo "check that $TAG exists on $REPO and published the Android asset" >&2
   exit 1
 fi
-chmod +x "$DEST/lib9router.so"
+chmod +x "$DEST/lib9router.so" 2>/dev/null || \
+  echo "note: chmod unavailable; the build output stays as go build left it" >&2
 printf '%s\n' "$VERSION" > "$ROOT/gateway-version.txt"
 
 # The checksum file is published beside the binary. Verifying it here means a

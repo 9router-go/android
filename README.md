@@ -62,42 +62,66 @@ rebuilding both the Go binary and the APK.
 ## Layout
 
 ```
-android/
-  settings.gradle, build.gradle        Gradle root
-  gradlew, gradle/wrapper/             Gradle 8.7 wrapper
-  local.properties                     sdk.dir (generated, gitignored)
-  app/
-    build.gradle                       minSdk 29, targetSdk 34, Kotlin
-    src/main/AndroidManifest.xml       permissions, service, host activity
-    src/main/java/go/ninerouter/
-      AppHostActivity.kt              one host: bottom nav (App + Dashboard), drawer
-      BootReceiver.kt                 BOOT_COMPLETED → gateway start (opt-in)
-      HomeFragment.kt                 address + run/restart/stop controls
-      SettingsFragment.kt             native config: DATA_DIR, HOST, PORT, tunnel, startup
-      LogsFragment.kt                 gateway log, two tabs (system + proxy)
-      AboutFragment.kt                version and credits
-      DashboardFragment.kt            the dashboard WebView
-      GatewayBinary.kt                resolves the binary in nativeLibraryDir
-      GatewayConfig.kt                data dir, host, port, tunnel, startup switches
-      GatewayService.kt               foreground service, owns the child process
-      GatewayStop.kt                  stop via endpoint + derived CLI token
-      GatewayNotification.kt          persistent notification + stop action
-      InAppUpdater.kt                 APK update from GitHub Releases
-      ApiClient.kt                    OkHttp + CLI token, dashboard REST calls
-      DashboardAuthClient.kt          sign-in, stored password
-      DashboardSettingsSection.kt     dashboard settings form
-      DashboardSettingsStore.kt       dashboard settings persistence
-      DataDirStore.kt                 data-dir entries (SAF + internal)
-      DataDirMigrator.kt              moves gateway data between dirs
-      DataDirBackup.kt                backup/restore of the gateway data dir
-      LogReader.kt                    reads and formats the gateway log
-      ReachabilitySection.kt          LAN / public / tailnet address rows
-      ThemeController.kt              light/dark, applied before first frame
-      CliToken.kt                     derives the gateway CLI token
-      AppLog.kt                       file-backed app log
-    src/main/res/                      layout, strings, theme, vector icon
-    src/main/jniLibs/arm64-v8a/        lib9router.so, libcloudflared.so (build output, gitignored)
-    src/test/java/go/ninerouter/       31 Robolectric + JVM test suites
+settings.gradle, build.gradle        Gradle root
+gradlew, gradle/wrapper/             Gradle 8.7 wrapper (LF; see .gitattributes)
+local.properties                     sdk.dir (generated, gitignored)
+.gitattributes                       LF/binary line-ending rules
+fonts-OFL.txt                        Plus Jakarta Sans licence (OFL requires it ships)
+app/
+  build.gradle                       minSdk 29, targetSdk 28 (deliberate), Kotlin
+  proguard-rules.pro
+  src/main/AndroidManifest.xml       permissions, service, host activity
+  src/main/java/go/ninerouter/       56 Kotlin files, grouped:
+    host & navigation
+      AppHostActivity.kt             one host: bottom nav (App + Dashboard), drawer
+      PermissionFlow.kt              the notification ask and its API-level branches
+      CopyRow.kt / CopyUrlActivity.kt  copy-to-clipboard row and its own activity
+    gateway process
+      GatewayService.kt              foreground service, owns the child process
+      GatewayBinary.kt               staged binary in filesDir/bin, else bundled
+      GatewayBinaryStage.kt          the in-place gateway update: stage, version, clear
+      GatewayLaunch.kt / GatewayConfig.kt / GatewayDefaults.kt  launch env & config
+      GatewayProbe.kt / GatewayStop.kt / GatewayNotification.kt  readiness, stop, notification
+      InstanceRegistry.kt            the live child, so a restart cannot race a waiter
+      BootReceiver.kt                BOOT_COMPLETED → gateway start (opt-in)
+    native screens
+      HomeFragment.kt               address + run/restart/stop controls
+      SettingsFragment.kt           native config + the two update paths
+      LogsFragment.kt               gateway log, two tabs (system + proxy)
+      AboutFragment.kt              version and credits
+      DashboardFragment.kt          the dashboard WebView + its browser bar
+      TelemetrySection.kt / ReachabilitySection.kt  device telemetry, LAN/tailnet rows
+    dashboard API
+      ApiClient.kt                  OkHttp + CLI token, error shaping
+      DashboardApi.kt               typed methods per route (usage, health, resilience)
+      DashboardAuthClient.kt / DashboardPasswordStore.kt  sign-in, stored password
+      DashboardSettings.kt / DashboardSettingsSection.kt / DashboardSettingsStore.kt / DashboardDisplayPrefs.kt
+      WebCookieJar.kt               the WebView's cookies, for the shared session
+    update
+      InAppUpdater.kt               APK install and gateway-binary staging
+      UpdateConfig.kt               the stable/experimental channel filter
+    tunnels
+      TunnelRegistry.kt / TunnelModel.kt / TunnelApiClient.kt / TunnelRunner.kt
+      TunnelTokenConfig.kt / TunnelBackup.kt
+    data & logs
+      DataDirStore.kt / DataDirMigrator.kt / DataDirBackup.kt
+      CliToken.kt                  token derivation parity with the Go side
+      LogReader.kt / LogFilter.kt / LogRedactor.kt / LogExport.kt
+      AppLog.kt                     file-backed app log
+    misc
+      ThemeController.kt            light/dark, applied before first frame
+      DisclosureSettingStore.kt     the display-pref load/save seam over the settings store
+      ChangelogDialog.kt / DonateDialog.kt / ExitDialog.kt / RemoveLocationDialog.kt
+      DnsProxy.kt / DnsServers.kt   loopback resolver for the child's lookups
+      TelegramClient.kt             release notifications
+  src/main/assets/                   CHANGELOG.md (byte-identical to upstream), marked.min.js
+  src/main/res/                      layout, strings, theme, drawable, vector icon
+    font/                            Plus Jakarta Sans (OFL), JetBrains Mono, Inter
+  src/main/jniLibs/arm64-v8a/        lib9router.so, libcloudflared.so (build output, gitignored)
+  src/test/java/go/ninerouter/       32 Robolectric + JVM test suites
+scripts/
+  fetch-gateway.sh                   downloads + SHA-256 verifies the pinned release
+  build-cloudflared.sh               builds the bundled tunnel daemon
 ```
 
 ## One host, two tabs
@@ -329,21 +353,50 @@ Requirements: JDK 17, Android SDK (platform 34 + build-tools 34.0.0), and
 because the path is per-machine.
 
 `compileSdk` is 34 because `androidx.core:core-ktx:1.12` refuses to compile
-against anything older; `minSdk` stays 29. `targetSdk` is 34 as well, which is
-what makes `FOREGROUND_SERVICE_DATA_SYNC` mandatory — the service declares
-`foregroundServiceType="dataSync"` and API 34 rejects the install without the
-matching permission, so it is a hard error, not a warning.
+against anything older; `minSdk` stays 29, which is the floor the gateway itself
+needs. `targetSdk` is **28, deliberately below the floor and not a typo** — the
+reason is load-bearing and is documented at length in `app/build.gradle`'s
+`defaultConfig`. Short version: Android 10 makes the app's data directory
+write-xor-execute for any app targeting 29 or later, so `exec()` of the gateway
+binary the in-place update stages under `filesDir/bin` fails with `EACCES`.
+Targeting 28 keeps the process in the `untrusted_app_27` SELinux domain, which
+still permits it. Raising `targetSdk` without also removing the in-place
+gateway update silently breaks that path.
 
-`./gradlew lintDebug` reports 0 errors and 16 warnings (mostly the missing
-`roundIcon`, which is optional).
+The `FOREGROUND_SERVICE_DATA_SYNC` permission in the manifest is declared for the
+API 34 case and costs nothing on the API 29 device this was developed against.
+
+`./gradlew lintDebug` reports **2 errors and 377 warnings**, measured. Both errors
+are `RestrictedApi`, from `MenuPopupHelper` — appcompat reaches popup icons only
+through its own internal helper, which this app gets at by reflection and which
+degrades to an iconless-but-working menu if it ever fails. `lint { abortOnError
+false }` records that decision and the two others it sits beside; the CI
+workflow does not run lint at all. The warnings are real and reported rather than
+silenced — `DefaultLocale` and `InlinedApi` are both correct for this app's
+minSdk and its locale-independent formatting.
 
 ## Install and verify
 
 ```bash
-adb install -r android/app/build/outputs/apk/debug/app-debug.apk
+adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb shell am start -n go.ninerouter.app/.AppHostActivity
-scripts/verify-android.sh      # proves the child process and the HTTP listener
 ```
+
+There is no `scripts/verify-android.sh`. What replaced it is the build itself
+plus what it proves: the APK's `lib/arm64-v8a/lib9router.so` is the gateway this
+app actually runs, and `fetch-gateway.sh` already verified its SHA-256 against
+the release's `SHA256SUMS.txt` before it was ever packaged, so a device
+verification is a smoke check rather than a provenance proof. To confirm the
+child process and its listener on a device:
+
+```bash
+adb shell run-as go.ninerouter.app cat files/gateway.log | head   # gateway log
+adb shell dumpsys activity services go.ninerouter.app            # foreground service
+```
+
+The gateway's own `/health` on `127.0.0.1:<PORT>` answers from the device's
+shell, which needs the port, not DNS — DNS is broken in an `adb shell` (see Known
+limits).
 
 ## How it works
 
@@ -399,6 +452,38 @@ SQLite write mid-transaction. The token is
 the two files the gateway itself writes under `DATA_DIR`;
 `internal/auth/clitoken_android_parity_test.go` pins the Go side of that
 derivation so the two cannot drift.
+
+## Line endings, and the fonts they took down
+
+`.gitattributes` pins every text file to LF and every binary file to binary.
+Two things forced it, both found here rather than assumed:
+
+- **`core.autocrlf=true` is the default on Git for Windows**, and it is what this
+  workstation ships. It converts LF to CRLF *on checkout*, so `./gradlew` ran as
+  `#!/bin/sh\r` and every line reported `$'\r': command not found` — a build that
+  could not start, on a repository whose blobs were already correct and whose CI,
+  checking out on Linux, was unaffected. Declaring the ending in the repository
+  overrides the machine's setting, which is why it is needed even so.
+- **Four of the six fonts were not fonts.** `plus_jakarta_sans_{regular,medium,
+  semibold,bold}.ttf` were GitHub "Page not found" HTML pages, committed by a
+  fetch that failed silently and were then checked out with `.ttf` in a binary
+  rule's absence. They were referenced by 64 `android:fontFamily` attributes
+  across 14 layouts, so `aapt` refused the build rather than falling back.
+
+The four are now real static TTFs instanced from Plus Jakarta Sans's variable
+font (OFL, Tokotype), subset to latin plus the punctuation this app's strings
+actually use — 26 KB each where the originals were 226 KB of HTML. Each was
+verified as static (no `fvar`), with the correct `OS/2.usWeightClass`, the right
+name records, and monotonically wider `A` bounds from 400 to 700 so the four are
+demonstrably distinct weights rather than four copies of one.
+
+`inter_regular.ttf` is a valid font but is referenced by nothing; it is kept
+because it is correct and small, not because a screen needs it.
+
+`fonts-OFL.txt` carries the SIL Open Font License the two of them require. It
+lives at the repository root, not under `res/font/`: a non-resource file inside a
+resource directory is an `aapt` error, not a warning, and the license has to ship
+with the binary.
 
 ## Known limits
 

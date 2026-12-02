@@ -1,0 +1,171 @@
+name: Release
+
+# The app is a companion to a gateway release: its versionName *is* the gateway
+# tag, and the updater's channel filter treats `-exp` in that version string as
+# the experimental channel. So the two channels are the same job run twice with
+# a different tag, not two separate build paths - and the release tag is what
+# tells the updater which is which. No channel is recorded anywhere else.
+#
+# A daily cron keeps pace with the gateway's own cadence, an operator on the
+# experimental channel should not wait for a manual run. A manual run releases
+# only the channel chosen, for the case of publishing one side now.
+on:
+  schedule:
+    - cron: '0 5 * * *'
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: 'Which channel to release'
+        required: true
+        default: 'stable'
+        type: choice
+        options: [stable, experimental]
+
+jobs:
+  resolve:
+    name: Resolve both channels' newest gateway tags
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.resolve.outputs.matrix }}
+    steps:
+      - id: resolve
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          # The explicit input wins; a scheduled or non-interactive run covers
+          # both channels. A manual run on one channel releases only that one.
+          if [ -n "${{ inputs.channel || '' }}" ]; then
+            CHANNELS="${{ inputs.channel }}"
+          else
+            CHANNELS="stable experimental"
+          fi
+
+          # Newest release whose tag matches each channel, via /releases rather
+          # than /releases/latest: the gateway publishes experimental tags as
+          # prereleases, and "latest" skips those.
+          TAGS=$(curl -fsSL "https://api.github.com/repos/luqman-v1/9router-go/releases?per_page=100" \
+            | jq -r --arg c "$CHANNELS" '
+                [ .[]
+                  | select([.assets[]?.name] | index("9router-go-android-arm64") != null)
+                  | (.tag_name | contains("-exp")) as $isExp
+                  | select(($c | split(" ") | index(if $isExp then "experimental" else "stable" end)) != null)
+                  | .tag_name
+                ]
+                | group_by(if . | contains("-exp") then "experimental" else "stable" end)
+                | map(max_by(split(".")[2] | split("-")[0] | tonumber))
+                | .[]')
+
+          MATRIX="[]"
+          for TAG in $TAGS; do
+            CHANNEL=$([ "${TAG#*-}" != "$TAG" ] && echo "experimental" || echo "stable")
+            # An existing release with the same tag means this run has nothing
+            # to add; the later jobs still run so a re-run after a failed upload
+            # can finish the job rather than reporting a pass.
+            PUBLISH=true
+            if gh release view "$TAG" >/dev/null 2>&1; then PUBLISH=false; fi
+            MATRIX=$(echo "$MATRIX" | jq -c \
+              --arg tag "$TAG" --arg channel "$CHANNEL" \
+              --argjson publish "$PUBLISH" \
+              '. + [{tag: $tag, channel: $channel, publish: $publish}]')
+          done
+          echo "matrix=$MATRIX" >> "$GITHUB_OUTPUT"
+          echo "$MATRIX" | jq -c '.'
+
+  build:
+    name: Build ${{ matrix.tag }}
+    needs: resolve
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.resolve.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Locate the Android SDK
+        run: |
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          test -d "$SDK" || { echo "no Android SDK at $SDK"; exit 1; }
+
+      - name: Install SDK packages
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "platforms;android-34" "build-tools;34.0.0" > /dev/null
+
+      - name: Fetch the gateway
+        run: GATEWAY_VERSION=${{ matrix.tag }} bash scripts/fetch-gateway.sh
+
+      - name: Build the bundled cloudflared
+        run: bash scripts/build-cloudflared.sh
+
+      - name: Compile and test
+        run: ./gradlew :app:testDebugUnitTest --no-daemon
+
+      # Release build, not debug. The debug keystore is the Android SDK's
+      # well-known one, so a release APK signed with it is still installable by
+      # anyone - and it is what lets the updater's APK-install path replace an
+      # app it installed itself, which a keystore this repository does not hold
+      # would not.
+      - name: Assemble the release APK
+        run: ./gradlew :app:assembleRelease --no-daemon
+
+      - name: Rename the APK by channel
+        run: |
+          set -euo pipefail
+          SRC="app/build/outputs/apk/release/app-release.apk"
+          DST="${{ matrix.channel }}.apk"
+          mv "$SRC" "$DST"
+          echo "built $DST ($(wc -c < "$DST") bytes)"
+          test -s "$DST"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk-${{ matrix.channel }}
+          path: ${{ matrix.channel }}.apk
+          if-no-files-found: error
+
+  publish:
+    name: Publish ${{ matrix.tag }}
+    needs: [resolve, build]
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.resolve.outputs.matrix) }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: apk-${{ matrix.channel }}
+          path: out
+
+      # The tag is the gateway tag, which is the whole point: versionName is
+      # derived from it, so naming the app release with the same string keeps
+      # the updater's compare against `matrix.tag` and the version the APK
+      # reports in agreement.
+      - name: Create or update the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          DST="${{ matrix.channel }}.apk"
+          test -s "out/$DST" || { echo "missing artifact $DST" >&2; exit 1; }
+
+          ARGS=(--title "${{ matrix.tag }}" --notes "Android companion build for gateway ${{ matrix.tag }} (${{ matrix.channel }} channel)." )
+          if [ "${{ matrix.publish }}" = "true" ]; then
+            gh release create "${{ matrix.tag }}" "out/$DST" "${ARGS[@]}"
+          else
+            # Already published: replace the asset so a re-run after a failed
+            # upload finishes the release rather than reporting a pass.
+            gh release upload "${{ matrix.tag }}" "out/$DST" --clobber
+          fi
+          gh release view "${{ matrix.tag }}" --json url,tagName,assets \
+            --jq '{tag: .tagName, url, apk: [.assets[].name]}'

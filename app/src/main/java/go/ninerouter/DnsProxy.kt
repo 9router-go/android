@@ -137,8 +137,8 @@ class DnsProxy(private val upstreams: List<InetAddress>) {
     companion object {
         /** Well clear of 53, which the system owns, and of the panel's range. */
         const val PORT = 5353
-
         private const val DNS_PORT = 53
+
 
         /**
          * A query's answer is bounded by the query it answers, and the largest
@@ -147,7 +147,6 @@ class DnsProxy(private val upstreams: List<InetAddress>) {
          * that over-allocates is paid on every packet.
          */
         private const val UDP_LIMIT = 1024
-
         /**
          * Short, because this runs on a tunnel's critical path: cloudflared is
          * trying to connect, and a nameserver that has not answered in four
@@ -155,10 +154,10 @@ class DnsProxy(private val upstreams: List<InetAddress>) {
          */
         private const val UPSTREAM_TIMEOUT_MS = 4_000
 
+
         private val pool = java.util.concurrent.Executors.newCachedThreadPool()
     }
 }
-
 /** The proxy the process owns, started when a tunnel needs a nameserver. */
 object DnsProxies {
 

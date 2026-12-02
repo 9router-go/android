@@ -156,9 +156,19 @@ class InAppUpdater(private val context: Context) {
      * later with a message that names the reason, which is the same outcome but
      * at the moment the operator has already agreed to it.
      */
-    private fun fetchChecksums(release: Release): String? {
+    private fun fetchChecksums(release: Release): String? = release.tagName.let { fetchChecksums(it) }
+
+    /**
+     * Fetches `SHA256SUMS.txt` for a release tag.
+     *
+     * Tag-based rather than asset-URL-based on purpose: the digest file is
+     * published per release, so the URL is derived from the tag the caller
+     * already holds. A binary-only update knows its tag from the same feed
+     * entry the APK path reads, so both paths share one request shape.
+     */
+    private fun fetchChecksums(tag: String): String? {
         val request = Request.Builder()
-            .url("https://github.com/$REPO/releases/download/${release.tagName}/SHA256SUMS.txt")
+            .url("https://github.com/$REPO/releases/download/$tag/SHA256SUMS.txt")
             .build()
         return runCatching {
             client.newCall(request).execute().use { response ->
@@ -212,7 +222,7 @@ class InAppUpdater(private val context: Context) {
     suspend fun downloadAndStageBinary(update: UpdateCheck.BinaryOnly): Result<File> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val checksums = fetchChecksums(update.downloadUrl)
+                val checksums = fetchChecksums(update.version)
                 // The release feed gives a URL, not an asset record, so the
                 // digest lookup takes the name out of that URL - the same
                 // name SHA256SUMS.txt keys on.
