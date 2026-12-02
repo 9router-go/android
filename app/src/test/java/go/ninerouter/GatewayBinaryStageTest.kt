@@ -1,0 +1,103 @@
+package go.ninerouter.app
+
+import java.io.File
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+/**
+ * Pins the version record's semantics, which is the only part of the staged
+ * binary a reader can observe without running it.
+ *
+ * The reason a sidecar exists at all: the version that decides whether a
+ * binary-only release is an update has to be a value this app can read *before*
+ * starting the process it is deciding whether to replace, and a Go binary
+ * carries no such value that is cheap to extract.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class GatewayBinaryStageTest {
+
+    private fun context() = RuntimeEnvironment.getApplication()
+
+    private fun stage() = GatewayBinaryStage
+
+    @Test
+    fun `no staged copy reports no version`() {
+        assertNull(stage().stagedVersion(context()))
+        assertNull(GatewayBinary.staged(context()))
+    }
+
+    @Test
+    fun `staging records the version the binary came from`() {
+        val downloaded = File.createTempFile("gateway", ".bin").apply {
+            writeBytes(ByteArray(16) { 7 })
+        }
+        val file = stage().stage(context(), downloaded, "v1.9.18-exp.7")
+
+        assertEquals(File(GatewayBinary.stagedDir(context()), "lib9router.so"), file)
+        assertEquals("v1.9.18-exp.7", stage().stagedVersion(context()))
+        assertTrue(GatewayBinary.staged(context()) != null)
+        assertTrue("staged binary must be executable", file.canExecute())
+    }
+
+    @Test
+    fun `a zero-length staged file is not a usable binary`() {
+        // A download interrupted before its first byte would otherwise look like
+        // a valid staged copy to a resolve() that only tested for existence.
+        GatewayBinary.stagedDir(context()).mkdirs()
+        File(GatewayBinary.stagedDir(context()), "lib9router.so").writeBytes(ByteArray(0))
+
+        assertNull(GatewayBinary.staged(context()))
+    }
+
+    @Test
+    fun `clearing removes both the binary and its version`() {
+        val downloaded = File.createTempFile("gateway", ".bin").apply { writeBytes(ByteArray(8)) }
+        stage().stage(context(), downloaded, "v1.9.18-exp.7")
+
+        stage().clear(context())
+
+        assertNull(GatewayBinary.staged(context()))
+        assertNull(stage().stagedVersion(context()))
+    }
+
+    @Test
+    fun `a blank version sidecar reads as no version`() {
+        // An unreadable-or-empty sidecar would otherwise be compared against as
+        // though it named the running binary.
+        GatewayBinary.stagedDir(context()).mkdirs()
+        File(GatewayBinary.stagedDir(context()), "version.txt").writeText("\n   \n")
+
+        assertNull(stage().stagedVersion(context()))
+    }
+
+    @Test
+    fun `staging twice keeps the second version, not the first`() {
+        val download = File.createTempFile("gateway", ".bin").apply { writeBytes(ByteArray(8)) }
+        stage().stage(context(), download, "v1.9.18-exp.7")
+        stage().stage(context(), download, "v1.9.19")
+
+        assertEquals("v1.9.19", stage().stagedVersion(context()))
+        // Exactly one binary: the replace must not leave the old one behind
+        // under a second name.
+        assertEquals(1, GatewayBinary.stagedDir(context()).listFiles { f -> f.name.endsWith(".so") }?.size)
+    }
+
+    @Test
+    fun `staging leaves no temp files behind`() {
+        val download = File.createTempFile("gateway", ".bin").apply { writeBytes(ByteArray(8)) }
+        stage().stage(context(), download, "v1.9.18-exp.7")
+
+        assertFalse(
+            "a leftover .tmp would be staged as the next binary",
+            GatewayBinary.stagedDir(context()).listFiles()!!.any { it.name.endsWith(".tmp") },
+        )
+    }
+}

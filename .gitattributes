@@ -1,45 +1,49 @@
-# Line endings are a property of the checkout, not of the content.
-#
-# This repository is edited on Windows and built on Linux, so without a rule
-# Git stores whatever the writing machine produced. That is not cosmetic: an
-# edit script that matches a line with LF silently misses a CRLF file and
-# reports "not found" for text the operator can see, and a shell script checked
-# out with CRLF fails on the runner with `bad interpreter: No such file`.
-#
-# LF in the repository, LF on every checkout. `text=auto` still lets Git decide
-# what counts as text, so a type not named below is handled rather than stored
-# as an opaque blob.
 * text=auto eol=lf
 
-# Named explicitly where a wrong guess is expensive.
-*.kt text eol=lf
-*.kts text eol=lf
-*.java text eol=lf
-*.xml text eol=lf
-*.gradle text eol=lf
-*.properties text eol=lf
-*.pro text eol=lf
+# Scripts and build files must be LF on every checkout. A Windows machine with
+# core.autocrlf=true (the default on Git for Windows, and what this workstation
+# ships) converts the blob's LF to CRLF on checkout, so `./gradlew` then runs as
+# `#!/bin/sh\r` and every line reports "$'\r': command not found" - a build that
+# cannot start on the developer's own machine, while CI, which checks out on
+# Linux and never applies the conversion, is unaffected. Declaring the ending
+# here overrides the local setting, which is why this repo needs the file even
+# though its blobs are already LF.
 *.sh text eol=lf
-*.md text eol=lf
-*.yml text eol=lf
-*.yaml text eol=lf
-*.json text eol=lf
-*.html text eol=lf
-*.js text eol=lf
-*.css text eol=lf
-*.svg text eol=lf
-*.txt text eol=lf
 gradlew text eol=lf
 
-# Binaries: never converted, never diffed as text.
-*.so binary
-*.jar binary
-*.apk binary
-*.zip binary
+# The Windows launcher is the one file that must keep CRLF: it runs under
+# cmd.exe, whose parser is not the same as a POSIX shell's.
+*.bat text eol=crlf
+
+# The gateway's upstream .gitattributes marks CHANGELOG.md `-text` because the
+# assembler rewrites it whole at every release. This repository's copy is a
+# vendored asset rather than a generated file, so it is normalised with the rest.
+*.md text eol=lf
+*.json text eol=lf
+*.yml text eol=lf
+*.xml text eol=lf
+*.kt text eol=lf
+*.gradle text eol=lf
+*.properties text eol=lf
+
+# Explicit binary: `text=auto` sniffs bytes, and an unlucky sequence inside a
+# font or an icon makes Git treat it as text and "renormalise" it - which
+# corrupts the file permanently. Every binary type this repository actually
+# carries is named, because the cost of a missing entry is a damaged asset
+# rather than a lint warning.
 *.png binary
-*.webp binary
 *.jpg binary
 *.jpeg binary
-*.ttf binary
+*.gif binary
+*.webp binary
+*.ico binary
 *.woff binary
 *.woff2 binary
+*.ttf binary
+*.otf binary
+*.pdf binary
+*.zip binary
+*.gz binary
+*.jar binary
+*.so binary
+*.bin binary

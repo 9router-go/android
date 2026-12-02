@@ -688,6 +688,17 @@
     <string name="update_apk_available">%1$s is available</string>
     <string name="update_apk_body_no_checksum">This release publishes no checksum, so the install will be refused.</string>
     <string name="update_apk_body_restart">The gateway restarts when the new version is installed.</string>
+    <!-- The gateway-binary-only path. Phrased apart from the APK strings because
+         it is a different action: no package installer, no system confirmation,
+         and the new binary only takes effect once the gateway restarts. The
+         "same" wording would have the operator waiting for a prompt that never
+         comes. -->
+    <string name="update_binary_title">Update gateway to %1$s?</string>
+    <string name="update_binary_body_restart">The new binary is staged now and runs on the next gateway restart. The APK itself stays as it is.</string>
+    <string name="action_update_gateway_binary">Update gateway binary only</string>
+    <string name="update_binary_downloading">Downloading gateway %1$s…</string>
+    <string name="update_binary_staged">Gateway %1$s staged. Restart to run it.</string>
+    <string name="update_binary_failed">Gateway update failed: %1$s</string>
 
     <!-- ── Console log ────────────────────────────────────────────────────
          The live engine console, distinct from the file-based Logs screen.

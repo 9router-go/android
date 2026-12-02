@@ -650,6 +650,19 @@
                         android:layout_marginTop="8dp"
                         android:text="@string/action_check_update" />
 
+                    <!-- Hidden until a release ships a gateway binary with no
+                         APK: the check result decides which of the two rows is
+                         actionable, and showing a dead button that installs
+                         nothing was the reason the old layout had none. -->
+                    <Button
+                        android:id="@+id/button_update_binary"
+                        style="@style/Widget.App.Button.Compact.Secondary"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:text="@string/action_update_gateway_binary"
+                        android:visibility="gone" />
+
                 </LinearLayout>
 
             </LinearLayout>

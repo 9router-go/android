@@ -5,20 +5,34 @@ import android.content.Context
 import java.io.File
 
 /**
- * Resolves the bundled gateway executable.
+ * Resolves the executable gateway binary.
  *
- * Android 10 (API 29) blocks `exec()` of any file inside the app's home
- * directory: it is a W^X violation, and the failure is `EACCES` at
- * `ProcessBuilder.start()` — after extraction, after `chmod`, with the file
- * present and mode `0750`. That is what this used to do, and it failed with
- * exactly that error on a Redmi 4 running Android 10.
+ * Two locations, in order of preference:
  *
- * The supported location for app-shipped executable code is the native library
- * directory. Shipping the binary as `jniLibs/arm64-v8a/lib9router.so` makes the
- * installer extract it to `/data/app/<pkg>/lib/arm64/`, which the app may
- * execute. [nativeLibraryDir] is where it lands.
+ * 1. **`filesDir/bin/lib9router.so`** — the copy [GatewayBinaryStage] downloaded
+ *    from a release. Preferred because it is the only one this app can replace
+ *    without a new APK.
+ * 2. **`nativeLibraryDir/lib9router.so`** — the copy the installer extracted.
  *
- * There is nothing to extract or chmod here: the installer did both.
+ * Why both exist, and why the archive directory cannot be the only one:
+ * an app cannot `exec()` a file it did not ship, on any API level since 29 —
+ * the app's own home directory is write-xor-execute (`W^X`). That is what
+ * `build.gradle`'s `targetSdk 28` comment records: targeting 28 leaves the
+ * process in the `untrusted_app_27` SELinux domain, which still grants
+ * `execute` on the app's data directory, and the failure otherwise is `EACCES`
+ * at `ProcessBuilder.start()` after extraction and `chmod` — measured on a
+ * Redmi 4 running Android 10 with the same bytes that ran fine from
+ * `nativeLibraryDir`.
+ *
+ * A staged copy is therefore *not* guaranteed to run. [GatewayService] is
+ * what discovers that: it tries the staged path and falls back to the bundled
+ * one on `EACCES`, deleting the staged copy so the next start does not repeat
+ * the failed attempt. An app that raised its `targetSdk` to 29+ without also
+ * keeping that fallback would have turned one in-place gateway update into a
+ * permanently broken install.
+ *
+ * There is nothing to extract or chmod here for the bundled copy: the
+ * installer did both.
  */
 object GatewayBinary {
     private const val TAG = "GatewayBinary"
@@ -26,19 +40,34 @@ object GatewayBinary {
     private const val LIB_NAME = "lib9router.so"
 
     /**
-     * Returns the executable gateway file.
+     * The staged copy's directory, under the app's private storage.
      *
-     * @throws IllegalStateException when the library is missing or not
+     * `filesDir` rather than `cacheDir`: a staged gateway must survive a cache
+     * clear (the operator clearing storage to reclaim space has not asked to
+     * downgrade the gateway), and it must survive a reboot, which `cacheDir`
+     * does not guarantee.
+     */
+    fun stagedDir(context: Context): File = File(context.filesDir, "bin")
+
+    /** The staged copy, or null when none has been downloaded. */
+    fun staged(context: Context): File? {
+        val file = File(stagedDir(context), LIB_NAME)
+        return if (file.isFile && file.length() > 0) file else null
+    }
+
+    /**
+     * Returns the executable gateway file: the staged copy when there is one,
+     * the bundled copy otherwise.
+     *
+     * @throws IllegalStateException when the bundled library is missing or not
      *   executable. Both mean the APK is malformed, and a silent retry would
      *   only turn that into a blank WebView with no explanation.
      */
     fun resolve(context: Context): File {
-        // Only the installer-extracted copy. A staged copy under filesDir/bin
-        // used to be preferred here, and it cannot work: since API 29 the
-        // kernel refuses exec() of any file under the app home directory, so
-        // after one such update the gateway failed to start with EACCES and
-        // there was no fallback. A newer gateway arrives as a newer APK.
-        return bundled(context)
+        // The staged copy is preferred, and [GatewayService] is what proves it
+        // can be executed: an EACCES there falls back to `bundled` and deletes
+        // the staged file, so this never returns a copy that cannot run twice.
+        return staged(context) ?: bundled(context)
     }
 
     /**

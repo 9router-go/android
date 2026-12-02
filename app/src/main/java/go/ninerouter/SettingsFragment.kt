@@ -220,6 +220,16 @@ class SettingsFragment : Fragment() {
     private lateinit var passwordStore: DashboardPasswordStore
     private lateinit var updateStatus: TextView
     private lateinit var checkUpdateButton: Button
+    private lateinit var updateBinaryButton: Button
+    /**
+     * The binary-only update [checkForUpdate] last found, kept so the button
+     * that reveals it installs what the check actually offered.
+     *
+     * Re-running the check inside the click handler instead would spend another
+     * request per press and, worse, would install a release the operator has
+     * not been shown the version of.
+     */
+    private var pendingBinary: UpdateCheck.BinaryOnly? = null
     private lateinit var themeController: ThemeController
     private lateinit var themeInput: AutoCompleteTextView
     /** The tenant panel's rows, kept so a rebuild does not re-prompt for a credential. */
@@ -289,6 +299,7 @@ class SettingsFragment : Fragment() {
         channelInput = view.findViewById(R.id.input_channel)
         updateStatus = view.findViewById(R.id.update_status)
         checkUpdateButton = view.findViewById(R.id.button_check_update)
+        updateBinaryButton = view.findViewById(R.id.button_update_binary)
         currentPasswordInput = view.findViewById(R.id.input_current_password)
         newPasswordInput = view.findViewById(R.id.input_new_password)
         passwordStatus = view.findViewById(R.id.password_status)
@@ -342,6 +353,7 @@ class SettingsFragment : Fragment() {
         channelInput.setOnDismissListener { persistChannel() }
 
         checkUpdateButton.setOnClickListener { checkForUpdate() }
+        updateBinaryButton.setOnClickListener { updateBinary() }
 
         // Database location. The gateway keeps its SQLite file, its log and its
         // token files in one directory; the operator chooses which. Each saved
@@ -711,8 +723,20 @@ class SettingsFragment : Fragment() {
                     }
                 is UpdateCheck.Failed ->
                     updateStatus.text = getString(R.string.update_check_failed, result.reason)
-                is UpdateCheck.Available ->
+                is UpdateCheck.BinaryOnly -> {
+                    pendingBinary = result
+                    updateBinaryButton.visibility = View.VISIBLE
+                    val sizeMb = result.sizeBytes / 1_000_000.0
+                    updateStatus.text = buildString {
+                        append(getString(R.string.update_binary_title, result.version))
+                        if (result.sizeBytes > 0) append(" (%.1f MB)".format(sizeMb))
+                    }
+                }
+                is UpdateCheck.Available -> {
+                    pendingBinary = null
+                    updateBinaryButton.visibility = View.GONE
                     offerUpdate(result)
+                }
             }
         }
     }
@@ -755,6 +779,45 @@ class SettingsFragment : Fragment() {
                 onFailure = { "Install failed: ${it.message}" },
             )
         }
+    }
+
+    /**
+     * Stages the gateway binary a binary-only release carries, then restarts.
+     *
+     * Confirmed first, like the APK install: the binary the next start runs is
+     * not the one this APK shipped, and the operator has to have agreed to
+     * that before it happens. Unlike the APK install there is no system prompt
+     * afterwards, which is exactly why the confirmation is here.
+     *
+     * The restart is deliberate rather than left for the next launch: a staged
+     * binary and a running one that differ is the state where an operator reads
+     * "staged" on one screen and a version string on another and cannot tell
+     * which is true.
+     */
+    private fun updateBinary() {
+        val update = pendingBinary ?: return
+        androidx.appcompat.app.AlertDialog.Builder(requireContext())
+            .setTitle(getString(R.string.update_binary_title, update.version))
+            .setMessage(getString(R.string.update_binary_body_restart))
+            .setPositiveButton(R.string.update_action_install) { _, _ ->
+                updateBinaryButton.isEnabled = false
+                updateStatus.text = getString(R.string.update_binary_downloading, update.version)
+                viewLifecycleOwner.lifecycleScope.launch {
+                    val outcome = InAppUpdater(requireContext()).downloadAndStageBinary(update)
+                    updateBinaryButton.isEnabled = true
+                    updateStatus.text = outcome.fold(
+                        onSuccess = {
+                            pendingBinary = null
+                            updateBinaryButton.visibility = View.GONE
+                            getString(R.string.update_binary_staged, update.version)
+                        },
+                        onFailure = { getString(R.string.update_binary_failed, it.message) },
+                    )
+                    if (outcome.isSuccess) GatewayService.restart(requireContext())
+                }
+            }
+            .setNegativeButton(R.string.update_action_later, null)
+            .show()
     }
 
 

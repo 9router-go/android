@@ -330,6 +330,20 @@ class DashboardApi(private val api: ApiClient) {
     companion object {
         /** The web's hardcoded page size for the Request Details table. */
         const val DETAILS_LIMIT = 20
+
+        /**
+         * Percent-encodes a query value.
+         *
+         * Named because a period string is the only value this class puts in a
+         * query string today, and `URLEncoder.encode` spelled inline at each
+         * call site is what let one of them forget it. `+` is the UTF-8 space
+         * form the encoder emits; the gateway's `analyticsrange` reads a period
+         * label, which never carries a space, so the replacement is inert — but
+         * it keeps an encoded space from becoming a `+` a parser reads as a
+         * literal.
+         */
+        internal fun urlEnc(value: String): String =
+            java.net.URLEncoder.encode(value, "UTF-8").replace("+", "%20")
     }
 
     // ── Quota ───────────────────────────────────────────────────────────
@@ -398,6 +412,93 @@ class DashboardApi(private val api: ApiClient) {
         "/api/usage/$connectionId/glm-reset-cards",
         JSONObject().put("recordId", recordId).put("type", type),
     )
+
+    // ── Usage: providers and client keys ────────────────────────────────
+    //
+    // The three reads the dashboard's Usage page makes, which this app's own
+    // Usage screens reproduce natively rather than leaving them inside the
+    // WebView. Each maps to one upstream route (routes.go:314-319) and each
+    // takes the same `period` the web sends, resolved by the gateway through
+    // its own analyticsrange so a phone and a browser reading "7d" cannot
+    // disagree about the window.
+
+    /**
+     * The providers that have usage to report, as id/name pairs.
+     *
+     * One entry per distinct provider over the connection list, so a provider
+     * with several accounts appears once. Hidden providers are filtered by the
+     * gateway, not here: reimplementing that filter would drift the moment the
+     * registry changes.
+     */
+    suspend fun usageProviders(): List<ProviderRef> =
+        when (val r = api.get("/api/usage/providers")) {
+            is ApiClient.Result.Ok -> ProviderRef.listFrom(r.body.optJSONArray("providers"))
+            else -> emptyList()
+        }
+
+    /**
+     * Per-client-key usage over [period], the way the Usage page's key panel
+     * reads it.
+     *
+     * Totals are computed here rather than read from the response's own
+     * `totals`, because a row whose key was deleted after it spent still
+     * carries spend the operator has to see — and the web sums those rows the
+     * same way.
+     */
+    suspend fun usageByApiKey(period: String): UsageByKey =
+        when (val r = api.get("/api/usage/api-keys?period=${urlEnc(period)}")) {
+            is ApiClient.Result.Ok -> UsageByKey.from(r.body)
+            else -> UsageByKey.empty(period)
+        }
+
+    /** A provider's live quota read, for the connection that owns it. */
+    suspend fun providerLiveUsage(connectionId: String): ConnectionLiveUsage =
+        when (val r = api.get("/api/usage/$connectionId")) {
+            is ApiClient.Result.Ok -> ConnectionLiveUsage.from(r.body)
+            else -> ConnectionLiveUsage.empty()
+        }
+
+    // ── Model health ────────────────────────────────────────────────────
+
+    /**
+     * Model-health configuration, its audit log and its failure counters, in
+     * one read.
+     *
+     * One endpoint (routes.go:272) because the dashboard settings panel renders
+     * all three: the switches, what the scheduler did, and how close a model is
+     * to being disabled. Splitting it would mean two requests per panel and a
+     * moment where the audit and the counters disagree about which loop run
+     * they belong to.
+     */
+    suspend fun modelHealth(): ModelHealth =
+        when (val r = api.get("/api/models/health")) {
+            is ApiClient.Result.Ok -> ModelHealth.from(r.body)
+            else -> ModelHealth.empty()
+        }
+
+    /** Saves the model-health switches. The gateway merges the patch. */
+    suspend fun saveModelHealth(patch: JSONObject): ApiClient.Result =
+        api.put("/api/models/health", patch)
+
+    // ── Resilience ──────────────────────────────────────────────────────
+
+    /**
+     * Circuit-breaker and per-account gate snapshots.
+     *
+     * Answers "is any provider being held back right now, and is any account
+     * queuing" — the question an operator asks when throughput drops and the
+     * per-provider error rate looks normal. Both lists come from the same
+     * in-memory layer a request is judged against, so what this shows is what a
+     * request would have seen, not a second estimate that can drift from it.
+     */
+    suspend fun resilience(): ResilienceStatus =
+        when (val r = api.get("/api/resilience")) {
+            is ApiClient.Result.Ok -> ResilienceStatus.from(r.body)
+            else -> ResilienceStatus.empty()
+        }
+
+    /** Closes every breaker and clears every gate. */
+    suspend fun resetResilience(): ApiClient.Result = api.post("/api/resilience/reset")
 
     // ── Combos ──────────────────────────────────────────────────────────
 
@@ -1321,5 +1422,318 @@ data class ProviderMeta(
 
         fun listFrom(arr: JSONArray): List<ProviderMeta> = (0 until arr.length())
             .map { from(arr.getJSONObject(it)) }
+    }
+}
+
+// ── Usage: providers, client keys, live quotas ──────────────────────────
+//
+// The gateway's Usage page reads three shapes (routes.go:314-319). All three
+// are reproduced here as typed objects so a native screen can render them
+// without knowing the JSON.
+
+/**
+ * One provider that has usage to report, as the gateway lists it.
+ *
+ * Id and name are the same value on the wire (the gateway lists a provider by
+ * its own id); both are kept because the web's own row does, and a screen that
+ * sorted or grouped by one of them should still name the other.
+ */
+data class ProviderRef(
+    val id: String,
+    val name: String,
+) {
+    companion object {
+        fun from(body: JSONObject): ProviderRef = ProviderRef(
+            id = body.optString("id", ""),
+            name = body.optString("name", body.optString("id", "")),
+        )
+
+        fun listFrom(arr: JSONArray?): List<ProviderRef> {
+            arr ?: return emptyList()
+            return (0 until arr.length()).map { from(arr.getJSONObject(it)) }
+        }
+    }
+}
+
+/** Money and tokens, the two units a usage row is measured in. */
+data class UsageTotals(
+    val requests: Long = 0,
+    val errors: Long = 0,
+    val promptTokens: Long = 0,
+    val completionTokens: Long = 0,
+    val cachedTokens: Long = 0,
+    val cost: Double = 0.0,
+) {
+    val tokens: Long get() = promptTokens + completionTokens
+
+    /** Errors over requests as 0–100, or 0 when nothing was spent. */
+    val errorPercent: Int
+        get() = if (requests <= 0) 0 else ((errors * 100) / requests).toInt().coerceIn(0, 100)
+
+    companion object {
+        fun from(body: JSONObject): UsageTotals = UsageTotals(
+            requests = body.optLong("requests", 0),
+            errors = body.optLong("errors", 0),
+            promptTokens = body.optLong("promptTokens", 0),
+            completionTokens = body.optLong("completionTokens", 0),
+            cachedTokens = body.optLong("cachedTokens", 0),
+            cost = body.optDouble("cost", 0.0),
+        )
+    }
+}
+
+/**
+ * One client key's usage over the window.
+ *
+ * [key] is the masked form the ledger stores, which is what a row shows —
+ * the real secret never leaves the gateway. [deleted] marks a key that spent
+ * and was then removed: its spend is still real, so the row stays, greyed
+ * rather than dropped.
+ */
+data class UsageKeyRow(
+    val id: String,
+    val name: String,
+    val key: String,
+    val keyDisplay: String,
+    val active: Boolean,
+    val deleted: Boolean,
+    val totals: UsageTotals,
+    val lastUsed: String,
+) {
+    companion object {
+        fun from(body: JSONObject): UsageKeyRow {
+            val deleted = body.optString("name", "") == "Deleted key"
+            return UsageKeyRow(
+                id = body.optString("id", ""),
+                name = body.optString("name", ""),
+                key = body.optString("key", ""),
+                keyDisplay = body.optString("keyDisplay", ""),
+                active = when (val raw = body.opt("active")) {
+                    is Boolean -> raw
+                    is Number -> raw.toInt() == 1
+                    else -> true
+                },
+                deleted = deleted,
+                totals = UsageTotals.from(body),
+                lastUsed = body.optString("lastUsed", ""),
+            )
+        }
+
+        fun listFrom(arr: JSONArray?): List<UsageKeyRow> {
+            arr ?: return emptyList()
+            return (0 until arr.length()).map { from(arr.getJSONObject(it)) }
+        }
+    }
+}
+
+/**
+ * The Usage page's per-key panel: every client key's spend over one window,
+ * with the totals summed here.
+ *
+ * Totals are computed from the rows rather than read from the response's own
+ * `totals`, because a row whose key was deleted after it spent still carries
+ * spend the operator has to see — and the web sums those rows the same way.
+ */
+data class UsageByKey(
+    val period: String,
+    val rows: List<UsageKeyRow>,
+    val totals: UsageTotals,
+) {
+    companion object {
+        fun from(body: JSONObject): UsageByKey = UsageByKey(
+            period = body.optString("period", ""),
+            rows = UsageKeyRow.listFrom(body.optJSONArray("keys")),
+            // `JSONObject` has no path syntax, so the nested totals object is
+            // read as itself. A flat `totals.*` key would silently parse as 0
+            // and the panel would show a correct list of rows over an empty
+            // summary.
+            totals = body.optJSONObject("totals")?.let { UsageTotals.from(it) } ?: UsageTotals(),
+        )
+
+        fun empty(period: String) = UsageByKey(period, emptyList(), UsageTotals())
+    }
+}
+
+/**
+ * A provider's live quota read for one connection.
+ *
+ * [quotas] are the named rows the Quota Tracker already renders via
+ * [QuotaRow.listFrom]; [message] is the gateway's own explanation when it could
+ * not read the provider (an expired credential, an upstream refusal), which a
+ * screen shows instead of an empty table — the web hides the quota table
+ * whenever a message is set, and that is the same rule here.
+ */
+data class ConnectionLiveUsage(
+    val plan: String,
+    val message: String,
+    val quotas: List<QuotaRow>,
+) {
+    val hasQuotas: Boolean get() = quotas.isNotEmpty()
+
+    companion object {
+        fun from(body: JSONObject): ConnectionLiveUsage = ConnectionLiveUsage(
+            plan = body.optString("plan", ""),
+            message = body.optString("message", ""),
+            quotas = QuotaRow.listFrom(
+                body.optJSONObject("quotas") ?: body.optJSONObject("usage"),
+            ),
+        )
+
+        fun empty() = ConnectionLiveUsage("", "", emptyList())
+    }
+}
+
+// ── Model health ─────────────────────────────────────────────────────────
+
+/**
+ * The model-health loop's configuration, its audit log and its failure
+ * counters, in one read.
+ *
+ * [failures] is keyed by the model id the loop tracks and carries the
+ * consecutive-failure count it has reached, so a screen can show "2 of 3
+ * failures" next to a model rather than only the switch that will act on it.
+ */
+data class ModelHealth(
+    val enabled: Boolean,
+    val audit: List<ModelHealthAuditEntry>,
+    val failures: Map<String, Int>,
+) {
+    companion object {
+        fun from(body: JSONObject): ModelHealth {
+            val audit = mutableListOf<ModelHealthAuditEntry>()
+            body.optJSONArray("audit")?.let { arr ->
+                for (i in 0 until arr.length()) audit += ModelHealthAuditEntry.from(arr.getJSONObject(i))
+            }
+            val failures = mutableMapOf<String, Int>()
+            body.optJSONObject("failures")?.let { obj ->
+                obj.keys().forEach { key ->
+                    // The gateway encodes the counter either as the count
+                    // itself or as an object holding it; both are read, because
+                    // the panel needs the number either way.
+                    val value = obj.opt(key)
+                    failures[key] = when (value) {
+                        is Number -> value.toInt()
+                        is JSONObject -> value.optInt("consecutiveFailures", value.optInt("count", 0))
+                        else -> 0
+                    }
+                }
+            }
+            return ModelHealth(
+                enabled = body.optJSONObject("config")?.optBoolean("enabled", false) ?: false,
+                audit = audit,
+                failures = failures,
+            )
+        }
+
+        fun empty() = ModelHealth(false, emptyList(), emptyMap())
+    }
+}
+
+/** One line of what the model-health scheduler did: disable, re-enable, probe. */
+data class ModelHealthAuditEntry(
+    val action: String,
+    val provider: String,
+    val model: String,
+    val reason: String,
+    val at: String,
+) {
+    companion object {
+        fun from(body: JSONObject): ModelHealthAuditEntry = ModelHealthAuditEntry(
+            action = body.optString("action", ""),
+            provider = body.optString("provider", ""),
+            model = body.optString("model", ""),
+            reason = body.optString("reason", ""),
+            at = body.optString("at", body.optString("timestamp", "")),
+        )
+    }
+}
+
+// ── Resilience ───────────────────────────────────────────────────────────
+
+/**
+ * The resilience layer, as the gateway reports it: the breakers holding a
+ * provider back and the gates queueing an account.
+ *
+ * Both lists are empty when the layer is not wired (a handler built outside a
+ * boot, or an older gateway), and that is the honest answer rather than an
+ * error: nothing is being held back, because nothing is being judged.
+ */
+data class ResilienceStatus(
+    val breakers: List<BreakerSnapshot>,
+    val semaphore: List<GateSnapshot>,
+) {
+    /** True when any breaker is open, i.e. a provider is refused right now. */
+    val anyOpen: Boolean get() = breakers.any { it.isOpen }
+
+    /** True when any gate has work queued. */
+    val anyQueued: Boolean get() = semaphore.any { it.queued > 0 }
+
+    companion object {
+        fun from(body: JSONObject): ResilienceStatus = ResilienceStatus(
+            breakers = BreakerSnapshot.listFrom(body.optJSONArray("breakers")),
+            semaphore = GateSnapshot.listFrom(body.optJSONArray("semaphore")),
+        )
+
+        fun empty() = ResilienceStatus(emptyList(), emptyList())
+    }
+}
+
+/** One provider's circuit breaker. */
+data class BreakerSnapshot(
+    val name: String,
+    val state: String,
+    val failureCount: Int,
+    val successCount: Int,
+    val retryAfterMs: Long,
+    val openedAt: String,
+) {
+    /** The breaker is open when it reports so, whatever it spells the state. */
+    val isOpen: Boolean get() = state.equals("open", ignoreCase = true)
+
+    /** Seconds until the half-open probe, rounded up; 0 when it is not open. */
+    val retryAfterSeconds: Long
+        get() = if (retryAfterMs <= 0) 0 else (retryAfterMs + 999) / 1000
+
+    companion object {
+        fun from(body: JSONObject): BreakerSnapshot = BreakerSnapshot(
+            name = body.optString("name", ""),
+            state = body.optString("state", ""),
+            failureCount = body.optInt("failureCount", 0),
+            successCount = body.optInt("successCount", 0),
+            retryAfterMs = body.optLong("retryAfterMs", 0),
+            openedAt = body.optString("openedAt", ""),
+        )
+
+        fun listFrom(arr: JSONArray?): List<BreakerSnapshot> {
+            arr ?: return emptyList()
+            return (0 until arr.length()).map { from(arr.getJSONObject(it)) }
+        }
+    }
+}
+
+/** One account's admission gate: what is running, queued, and the ceiling. */
+data class GateSnapshot(
+    val key: String,
+    val running: Int,
+    val queued: Int,
+    val maxConcurrency: Int,
+    val blockedUntil: String,
+) {
+    /** At the ceiling when running already equals it. */
+    val atCapacity: Boolean get() = maxConcurrency > 0 && running >= maxConcurrency
+
+    companion object {
+        fun from(body: JSONObject): GateSnapshot = GateSnapshot(
+            key = body.optString("key", ""),
+            running = body.optInt("running", 0),
+            queued = body.optInt("queued", 0),
+            maxConcurrency = body.optInt("maxConcurrency", 0),
+            blockedUntil = body.optString("blockedUntil", ""),
+        )
+
+        fun listFrom(arr: JSONArray?): List<GateSnapshot> {
+            arr ?: return emptyList()
+            return (0 until arr.length()).map { from(arr.getJSONObject(it)) }
+        }
     }
 }

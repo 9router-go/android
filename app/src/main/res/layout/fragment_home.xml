@@ -263,7 +263,7 @@
                         android:layout_height="20dp"
                         android:importantForAccessibility="no"
                         android:src="@drawable/ic_keyboard_arrow_down"
-                        android:tint="?attr/colorOnSurfaceVariant" />
+                        app:tint="?attr/colorOnSurfaceVariant" />
                 </LinearLayout>
 
                 <!--
@@ -314,7 +314,7 @@
                             android:layout_height="20dp"
                             android:importantForAccessibility="no"
                             android:src="@drawable/ic_nav_settings"
-                            android:tint="?attr/colorOnSurfaceVariant" />
+                            app:tint="?attr/colorOnSurfaceVariant" />
 
                         <TextView
                             android:layout_width="0dp"
@@ -329,7 +329,7 @@
                             android:layout_height="20dp"
                             android:importantForAccessibility="no"
                             android:src="@drawable/ic_chevron_right"
-                            android:tint="?attr/colorOnSurfaceVariant" />
+                            app:tint="?attr/colorOnSurfaceVariant" />
                     </LinearLayout>
                 </LinearLayout>
             </LinearLayout>

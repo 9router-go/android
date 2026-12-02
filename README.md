@@ -62,42 +62,66 @@ rebuilding both the Go binary and the APK.
 ## Layout
 
 ```
-android/
-  settings.gradle, build.gradle        Gradle root
-  gradlew, gradle/wrapper/             Gradle 8.7 wrapper
-  local.properties                     sdk.dir (generated, gitignored)
-  app/
-    build.gradle                       minSdk 29, targetSdk 34, Kotlin
-    src/main/AndroidManifest.xml       permissions, service, host activity
-    src/main/java/go/ninerouter/
-      AppHostActivity.kt              one host: bottom nav (App + Dashboard), drawer
-      BootReceiver.kt                 BOOT_COMPLETED → gateway start (opt-in)
-      HomeFragment.kt                 address + run/restart/stop controls
-      SettingsFragment.kt             native config: DATA_DIR, HOST, PORT, tunnel, startup
-      LogsFragment.kt                 gateway log, two tabs (system + proxy)
-      AboutFragment.kt                version and credits
-      DashboardFragment.kt            the dashboard WebView
-      GatewayBinary.kt                resolves the binary in nativeLibraryDir
-      GatewayConfig.kt                data dir, host, port, tunnel, startup switches
-      GatewayService.kt               foreground service, owns the child process
-      GatewayStop.kt                  stop via endpoint + derived CLI token
-      GatewayNotification.kt          persistent notification + stop action
-      InAppUpdater.kt                 APK update from GitHub Releases
-      ApiClient.kt                    OkHttp + CLI token, dashboard REST calls
-      DashboardAuthClient.kt          sign-in, stored password
-      DashboardSettingsSection.kt     dashboard settings form
-      DashboardSettingsStore.kt       dashboard settings persistence
-      DataDirStore.kt                 data-dir entries (SAF + internal)
-      DataDirMigrator.kt              moves gateway data between dirs
-      DataDirBackup.kt                backup/restore of the gateway data dir
-      LogReader.kt                    reads and formats the gateway log
-      ReachabilitySection.kt          LAN / public / tailnet address rows
-      ThemeController.kt              light/dark, applied before first frame
-      CliToken.kt                     derives the gateway CLI token
-      AppLog.kt                       file-backed app log
-    src/main/res/                      layout, strings, theme, vector icon
-    src/main/jniLibs/arm64-v8a/        lib9router.so, libcloudflared.so (build output, gitignored)
-    src/test/java/go/ninerouter/       31 Robolectric + JVM suites, 220 tests
+settings.gradle, build.gradle        Gradle root
+gradlew, gradle/wrapper/             Gradle 8.7 wrapper (LF; see .gitattributes)
+local.properties                     sdk.dir (generated, gitignored)
+.gitattributes                       LF/binary line-ending rules
+fonts-OFL.txt                        Plus Jakarta Sans licence (OFL requires it ships)
+app/
+  build.gradle                       minSdk 29, targetSdk 28 (deliberate), Kotlin
+  proguard-rules.pro
+  src/main/AndroidManifest.xml       permissions, service, host activity
+  src/main/java/go/ninerouter/       56 Kotlin files, grouped:
+    host & navigation
+      AppHostActivity.kt             one host: bottom nav (App + Dashboard), drawer
+      PermissionFlow.kt              the notification ask and its API-level branches
+      CopyRow.kt / CopyUrlActivity.kt  copy-to-clipboard row and its own activity
+    gateway process
+      GatewayService.kt              foreground service, owns the child process
+      GatewayBinary.kt               staged binary in filesDir/bin, else bundled
+      GatewayBinaryStage.kt          the in-place gateway update: stage, version, clear
+      GatewayLaunch.kt / GatewayConfig.kt / GatewayDefaults.kt  launch env & config
+      GatewayProbe.kt / GatewayStop.kt / GatewayNotification.kt  readiness, stop, notification
+      InstanceRegistry.kt            the live child, so a restart cannot race a waiter
+      BootReceiver.kt                BOOT_COMPLETED → gateway start (opt-in)
+    native screens
+      HomeFragment.kt               address + run/restart/stop controls
+      SettingsFragment.kt           native config + the two update paths
+      LogsFragment.kt               gateway log, two tabs (system + proxy)
+      AboutFragment.kt              version and credits
+      DashboardFragment.kt          the dashboard WebView + its browser bar
+      TelemetrySection.kt / ReachabilitySection.kt  device telemetry, LAN/tailnet rows
+    dashboard API
+      ApiClient.kt                  OkHttp + CLI token, error shaping
+      DashboardApi.kt               typed methods per route (usage, health, resilience)
+      DashboardAuthClient.kt / DashboardPasswordStore.kt  sign-in, stored password
+      DashboardSettings.kt / DashboardSettingsSection.kt / DashboardSettingsStore.kt / DashboardDisplayPrefs.kt
+      WebCookieJar.kt               the WebView's cookies, for the shared session
+    update
+      InAppUpdater.kt               APK install and gateway-binary staging
+      UpdateConfig.kt               the stable/experimental channel filter
+    tunnels
+      TunnelRegistry.kt / TunnelModel.kt / TunnelApiClient.kt / TunnelRunner.kt
+      TunnelTokenConfig.kt / TunnelBackup.kt
+    data & logs
+      DataDirStore.kt / DataDirMigrator.kt / DataDirBackup.kt
+      CliToken.kt                  token derivation parity with the Go side
+      LogReader.kt / LogFilter.kt / LogRedactor.kt / LogExport.kt
+      AppLog.kt                     file-backed app log
+    misc
+      ThemeController.kt            light/dark, applied before first frame
+      DisclosureSettingStore.kt     the display-pref load/save seam over the settings store
+      ChangelogDialog.kt / DonateDialog.kt / ExitDialog.kt / RemoveLocationDialog.kt
+      DnsProxy.kt / DnsServers.kt   loopback resolver for the child's lookups
+      TelegramClient.kt             release notifications
+  src/main/assets/                   CHANGELOG.md (byte-identical to upstream), marked.min.js
+  src/main/res/                      layout, strings, theme, drawable, vector icon
+    font/                            Plus Jakarta Sans (OFL), JetBrains Mono, Inter
+  src/main/jniLibs/arm64-v8a/        lib9router.so, libcloudflared.so (build output, gitignored)
+  src/test/java/go/ninerouter/       32 Robolectric + JVM test suites
+scripts/
+  fetch-gateway.sh                   downloads + SHA-256 verifies the pinned release
+  build-cloudflared.sh               builds the bundled tunnel daemon
 ```
 
 ## One host, two tabs
@@ -201,8 +225,8 @@ through the package installer. So the Android path is separate and shares only t
 
 What it does:
 
-1. Reads the feed and keeps the newest release carrying an `android-arm64.apk`
-   asset that passes the channel filter.
+1. Reads the feed and keeps the newest release carrying an
+   `android-arm64` APK asset that passes the channel filter.
 2. Fetches that release's `SHA256SUMS.txt` — lazily, only once a real update is
    on offer, because it is a separate request per release.
 3. Verifies the downloaded APK's digest **before** creating the install session.
@@ -220,20 +244,90 @@ containing `-exp`; `experimental` accepts both. An unrecognised channel value
 falls back to the conservative answer, because a typo in the stored value must not
 start offering experimental builds to someone who asked for stable.
 
+The version compared against is the version this install is actually running,
+not a constant: `BuildConfig.GATEWAY_VERSION` is the gateway this APK shipped,
+and `GatewayBinaryStage.stagedVersion()` supersedes it whenever a gateway binary
+has been downloaded since. Without the override a second binary-only release
+would compare against the bundled version again and keep offering a binary the
+operator already installed.
+
+## Gateway updates without a new APK
+
+The one thing an APK can replace about itself without installing a new APK is
+the **gateway binary**. Every release of the gateway publishes
+`9router-go-android-arm64` (verified in the `luqman-v1/9router-go` feed — present
+on every tag, including `v1.9.18-exp.6`), and that asset is what
+`scripts/fetch-gateway.sh` already downloads for a build. The in-app path does
+the same at runtime:
+
+1. `check()` splits the feed two ways: releases carrying an APK, and releases
+   carrying only a gateway binary. A binary-only release that is newer than the
+   *staged* binary (or the bundled one, when nothing is staged) answers
+   `UpdateCheck.BinaryOnly`.
+2. The operator confirms, and `downloadAndStageBinary()` verifies the asset's
+   digest against the release's `SHA256SUMS.txt` **before** anything is stored.
+   A release that publishes no digest is refused rather than staged unverified.
+3. `GatewayBinaryStage.stage()` copies the verified bytes to
+   `filesDir/bin/lib9router.so` through a temp-and-rename, `chmod`s it `0700`,
+   and writes the release tag to `version.txt` beside it. The sidecar is what
+   makes the update observable: the version the next `check()` compares against
+   is read from the file, not from a string baked into the APK.
+4. `GatewayBinary.resolve()` returns the staged copy when there is one and the
+   bundled one otherwise. The gateway restarts so the staged binary runs now,
+   not at the operator's next launch.
+
+The reverse path matters as much as the forward one. A staged copy is *not*
+guaranteed to run: an app may only `exec()` a file under its own home directory
+while it sits in a permissive SELinux domain, which this app keeps deliberately
+(`targetSdk 28`, see `app/build.gradle`). On a device that refuses anyway,
+`GatewayService.startProcess()` catches the `EACCES`, deletes the staged copy
+*and* its version sidecar, and falls back to the binary the installer extracted.
+Without that cleanup the next check would read the failed binary's version and
+report "up to date" over a gateway running something else — the failure mode
+audited here rather than assumed away.
+
+An interrupted download never partially replaces a working binary, because the
+copy is a rename over the target: it is either the old binary in full or the new
+one in full.
+
+## Tests
+
+32 unit tests (`app/src/test/`) cover the logic that is invisible at runtime:
+the channel filter, the numeric version compare, the release-feed parser against
+both JSON shapes GitHub returns, the checksum lookup both install paths share,
+the staged-binary lifecycle (version record, zero-length file refused, second
+stage replacing the first, temp files removed), and the parsing of every
+dashboard route this app reads natively. Two easy-to-break rules were
+missed by the feature as first shipped: no temp file may survive a stage, and a
+blank version sidecar must read as no version at all rather than as a name.
+A third came from the route work: `atCapacity` was first asserted against a gate
+running 3 of 4 slots, which is queued but not at the ceiling.
+
+## Dashboard reads this app owns
+
+The dashboard in the WebView is the gateway's own Svelte bundle, so every
+feature lands there without work here. Three groups are *also* read natively,
+because the native screens show them where an operator already is — the Usage
+panel, the model-health switches and the resilience status:
+
+| Gateway route | What it answers |
+| --- | --- |
+| `GET /api/usage/providers` | providers with usage to report, one entry each |
+| `GET /api/usage/api-keys?period=` | every client key's spend over one window |
+| `GET /api/usage/{connectionId}` | a provider's live quotas (`session (5h)`, `weekly`, model locks) |
+| `GET /api/models/health` | the health loop's switches, its audit log, and how close each model is to being disabled |
+| `GET /api/resilience` | which provider a breaker is holding back, and which account is queuing |
+| `PUT /api/models/health` | saves the switches; the gateway merges the patch |
+| `POST /api/resilience/reset` | closes every breaker and clears every gate |
+
+Each is typed in `DashboardApi` against the shape the upstream handler actually
+writes, and the tests pin those shapes rather than a convenient invented one —
+a field named differently here than there parses as `0` and the screen renders
+an empty panel over a gateway that answered.
+
 The version compared against is `BuildConfig.GATEWAY_VERSION`, which the build
 reads from `gateway-version.txt` — the tag `scripts/fetch-gateway.sh` actually
 downloaded, so the APK names the version it carries.
-Using the package's `versionName` instead would compare a Gradle string against a
-release tag and disagree by design.
-
-The updater tests pin the two pieces that are pure logic and
-invisible at runtime: the channel filter, and the numeric version compare. Both
-are easy to get subtly wrong in a way that only shows up when a release actually
-ships — a lexicographic compare says `1.9.10` is older than `1.9.9`, and a channel
-filter that forgets the `-exp` marker offers experimental builds to an operator
-who asked for stable. The tests also cover the release-feed parser against both
-the compact and the pretty-printed JSON shapes GitHub returns, including a release
-whose `body` contains an escaped quote and a newline.
 
 ## Build
 
@@ -259,23 +353,50 @@ Requirements: JDK 17, Android SDK (platform 34 + build-tools 34.0.0), and
 because the path is per-machine.
 
 `compileSdk` is 34 because `androidx.core:core-ktx:1.12` refuses to compile
-against anything older; `minSdk` stays 29. `targetSdk` is **28**, below the
-runtime floor and deliberately so — see `app/build.gradle` for the history. Do
-not raise it without a device check: it changes which files the app may
-`exec()`, and that is the path the gateway starts on.
+against anything older; `minSdk` stays 29, which is the floor the gateway itself
+needs. `targetSdk` is **28, deliberately below the floor and not a typo** — the
+reason is load-bearing and is documented at length in `app/build.gradle`'s
+`defaultConfig`. Short version: Android 10 makes the app's data directory
+write-xor-execute for any app targeting 29 or later, so `exec()` of the gateway
+binary the in-place update stages under `filesDir/bin` fails with `EACCES`.
+Targeting 28 keeps the process in the `untrusted_app_27` SELinux domain, which
+still permits it. Raising `targetSdk` without also removing the in-place
+gateway update silently breaks that path.
 
-`./gradlew lintDebug` reports 0 errors and 16 warnings (mostly the missing
-`roundIcon`, which is optional).
+The `FOREGROUND_SERVICE_DATA_SYNC` permission in the manifest is declared for the
+API 34 case and costs nothing on the API 29 device this was developed against.
+
+`./gradlew lintDebug` reports **2 errors and 377 warnings**, measured. Both errors
+are `RestrictedApi`, from `MenuPopupHelper` — appcompat reaches popup icons only
+through its own internal helper, which this app gets at by reflection and which
+degrades to an iconless-but-working menu if it ever fails. `lint { abortOnError
+false }` records that decision and the two others it sits beside; the CI
+workflow does not run lint at all. The warnings are real and reported rather than
+silenced — `DefaultLocale` and `InlinedApi` are both correct for this app's
+minSdk and its locale-independent formatting.
 
 ## Install and verify
 
 ```bash
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb shell am start -n go.ninerouter.app/.AppHostActivity
-# the child process, and the listener it opened:
-adb shell pidof lib9router.so
-adb shell "printf 'GET /health HTTP/1.0\r\n\r\n' | nc -w 3 127.0.0.1 20130"
 ```
+
+There is no `scripts/verify-android.sh`. What replaced it is the build itself
+plus what it proves: the APK's `lib/arm64-v8a/lib9router.so` is the gateway this
+app actually runs, and `fetch-gateway.sh` already verified its SHA-256 against
+the release's `SHA256SUMS.txt` before it was ever packaged, so a device
+verification is a smoke check rather than a provenance proof. To confirm the
+child process and its listener on a device:
+
+```bash
+adb shell run-as go.ninerouter.app cat files/gateway.log | head   # gateway log
+adb shell dumpsys activity services go.ninerouter.app            # foreground service
+```
+
+The gateway's own `/health` on `127.0.0.1:<PORT>` answers from the device's
+shell, which needs the port, not DNS — DNS is broken in an `adb shell` (see Known
+limits).
 
 ## How it works
 
@@ -332,13 +453,50 @@ the two files the gateway itself writes under `DATA_DIR`;
 `internal/auth/clitoken_android_parity_test.go` pins the Go side of that
 derivation so the two cannot drift.
 
+## Line endings, and the fonts they took down
+
+`.gitattributes` pins every text file to LF and every binary file to binary.
+Two things forced it, both found here rather than assumed:
+
+- **`core.autocrlf=true` is the default on Git for Windows**, and it is what this
+  workstation ships. It converts LF to CRLF *on checkout*, so `./gradlew` ran as
+  `#!/bin/sh\r` and every line reported `$'\r': command not found` — a build that
+  could not start, on a repository whose blobs were already correct and whose CI,
+  checking out on Linux, was unaffected. Declaring the ending in the repository
+  overrides the machine's setting, which is why it is needed even so.
+- **Four of the six fonts were not fonts.** `plus_jakarta_sans_{regular,medium,
+  semibold,bold}.ttf` were GitHub "Page not found" HTML pages, committed by a
+  fetch that failed silently and were then checked out with `.ttf` in a binary
+  rule's absence. They were referenced by 64 `android:fontFamily` attributes
+  across 14 layouts, so `aapt` refused the build rather than falling back.
+
+The four are now real static TTFs instanced from Plus Jakarta Sans's variable
+font (OFL, Tokotype), subset to latin plus the punctuation this app's strings
+actually use — 26 KB each where the originals were 226 KB of HTML. Each was
+verified as static (no `fvar`), with the correct `OS/2.usWeightClass`, the right
+name records, and monotonically wider `A` bounds from 400 to 700 so the four are
+demonstrably distinct weights rather than four copies of one.
+
+`inter_regular.ttf` is a valid font but is referenced by nothing; it is kept
+because it is correct and small, not because a screen needs it.
+
+`fonts-OFL.txt` carries the SIL Open Font License the two of them require. It
+lives at the repository root, not under `res/font/`: a non-resource file inside a
+resource directory is an `aapt` error, not a warning, and the license has to ship
+with the binary.
+
 ## Known limits
 
 - **arm64 only.** 32-bit ARM needs cgo, which breaks the portable-binary
   guarantee. `abiFilters` in `app/build.gradle` is not set, so the APK is
   universal by manifest and will simply fail to extract on an ARMv7 device.
-- **No self-update.** This repository publishes no release feed, so the in-app
-  updater has nothing to read. Updates ship as a new APK.
+- **No APK self-update.** The APK cannot replace itself — its file is owned by the
+  system, and a replacement has to be signed with the same key and committed
+  through the package installer. What the updater *can* do is fetch a newer
+  gateway binary: every release publishes `9router-go-android-arm64` (verified in
+  the `luqman-v1/9router-go` feed, present on every tag including
+  `v1.9.18-exp.6`), the binary is replaced under the app's own storage on the next
+  start, and a *new app* ships as a new APK.
 - **No systemd/cron autostart.** The `service install` subcommands have no
   Android equivalent. What exists is the app's own two startup switches
   (Settings ▸ Startup): the host starts the gateway when the app opens, and an

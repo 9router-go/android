@@ -318,4 +318,59 @@ class UpdateLogicTest {
         val release = parseReleases(json).first()
         assertNull(release.sha256For("a.apk"))
     }
+
+    /**
+     * The binary-only path resolves a digest by asset *name*, because the
+     * staged binary's URL is the one thing the release feed gives this app: the
+     * install path has no asset object, only a URL. A lookup that kept matching
+     * on a name the feed has already replaced would find nothing and refuse
+     * every gateway-only update.
+     */
+    @Test
+    fun `a binary download URL resolves to its published digest`() {
+        val sums = listOf(
+            "aaa  9router-go-linux-amd64",
+            "bbb  *9router-go-android-arm64",
+            "ccc  *9router-go-darwin-arm64",
+        ).joinToString("\n")
+
+        fun lookupFor(url: String) = parseChecksums(sums)[url.substringAfterLast('/')]
+
+        assertEquals(
+            "bbb",
+            lookupFor("https://github.com/luqman-v1/9router-go/releases/download/v1.9.18/9router-go-android-arm64"),
+        )
+        // A URL naming an asset the release does not publish resolves to null,
+        // which is what makes the caller refuse rather than stage unverified.
+        assertNull(
+            lookupFor("https://github.com/luqman-v1/9router-go/releases/download/v1.9.18/android-arm64.apk"),
+        )
+    }
+
+    @Test
+    fun `a checksum file with a binary-mode marker resolves the same`() {
+        val map = parseChecksums("abc  *9router-go-android-arm64\n")
+
+        assertEquals("abc", map["9router-go-android-arm64"])
+    }
+
+    @Test
+    fun `an arch with no published build yields no binary asset`() {
+        val json = """
+            [
+              {
+                "tag_name": "v1.9.14",
+                "assets": [
+                  {"name":"9router-go-linux-amd64","browser_download_url":"https://x/1","size":1}
+                ]
+              }
+            ]
+        """.trimIndent()
+        val release = parseReleases(json).first()
+
+        // The release has no Android asset at all, so neither arch resolves one.
+        assertNull(release.gatewayBinaryAsset("arm64"))
+        assertNull(release.gatewayBinaryAsset("amd64"))
+        assertNull(release.gatewayBinaryAsset())
+    }
 }

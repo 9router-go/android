@@ -314,6 +314,11 @@ class GatewayService : Service() {
             binary.delete()
             // The recorded version described the file just deleted, so the
             // update check must compare against the bundled version again.
+            // This is what makes the stale-copy path self-healing: without the
+            // sidecar's removal the next check would read the failed binary's
+            // version and report "up to date" over a gateway that is not
+            // running that version at all.
+            GatewayBinaryStage.clear(this)
             builder.command().let { command ->
                 command[0] = bundled.absolutePath
             }

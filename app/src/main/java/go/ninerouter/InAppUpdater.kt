@@ -78,18 +78,56 @@ class InAppUpdater(private val context: Context) {
                 withApk.firstOrNull { it.tagName.contains("-exp", ignoreCase = true) }
                     ?: withApk.firstOrNull()
             else -> withApk.firstOrNull()
-        } ?: return@withContext UpdateCheck.NoApkOnThisChannel(
-            channel = config.channel,
-            newestOnChannel = onChannel.firstOrNull()?.tagName ?: "(none)",
-            // A release that carries a gateway binary but no APK is still
-            // an update this install can take, through the in-place path.
-            // Reporting it lets Settings point at the button that applies
-            // it instead of telling the operator to wait for an APK.
-            gatewayOnly = onChannel.firstOrNull { it.gatewayBinaryAsset() != null }?.tagName,
-        )
+        } ?: return@withContext run {
+            // No release on this channel carries an APK at all, so the question
+            // becomes whether any of them carries a gateway binary — the update
+            // this install *can* still take. It is answered here, in the same
+            // early return, because splitting the two paths across separate
+            // branches is what allowed the binary-only check to sit behind a
+            // condition it could never satisfy.
+            val apkless = onChannel.filter {
+                it.androidAsset == null && it.gatewayBinaryAsset() != null
+            }
+            val binaryOnly = when (config.channel) {
+                UpdateConfig.CHANNEL_EXPERIMENTAL ->
+                    apkless.firstOrNull { it.tagName.contains("-exp", ignoreCase = true) }
+                        ?: apkless.firstOrNull()
+                else -> apkless.firstOrNull()
+            }
+            val running = GatewayBinaryStage.stagedVersion(context) ?: currentVersion
+            val asset = binaryOnly
+                ?.takeIf { isNewer(it.tagName, running) }
+                ?.gatewayBinaryAsset(GatewayBinary.assetArch() ?: "")
+            when {
+                asset != null -> UpdateCheck.BinaryOnly(
+                    version = binaryOnly!!.tagName,
+                    downloadUrl = asset.url,
+                    sizeBytes = asset.size,
+                )
+                // A channel with nothing to install either way. `gatewayOnly`
+                // names the release that carried a binary, or is null when none
+                // did: the operator is told which of the two gaps this is rather
+                // than "no update", which is the opposite instruction.
+                binaryOnly != null -> UpdateCheck.NoApkOnThisChannel(
+                    channel = config.channel,
+                    newestOnChannel = binaryOnly.tagName,
+                    gatewayOnly = binaryOnly.tagName,
+                )
+                else -> UpdateCheck.NoApkOnThisChannel(
+                    channel = config.channel,
+                    newestOnChannel = onChannel.firstOrNull()?.tagName ?: "(none)",
+                )
+            }
+        }
 
-        if (!isNewer(latest.tagName, currentVersion)) {
-            return@withContext UpdateCheck.UpToDate(currentVersion)
+        if (!isNewer(latest.tagName, stagedOrBundledVersion(context, currentVersion))) {
+            // Against the staged version, not only the bundled one: after a
+            // binary-only update the feed's newest `-exp.N` is not newer than
+            // what is already installed, and offering it again would tell the
+            // operator to download a binary they are running.
+            return@withContext UpdateCheck.UpToDate(
+                GatewayBinaryStage.stagedVersion(context) ?: currentVersion,
+            )
         }
 
         // The digest file is a separate download, fetched only now that a real
@@ -118,9 +156,19 @@ class InAppUpdater(private val context: Context) {
      * later with a message that names the reason, which is the same outcome but
      * at the moment the operator has already agreed to it.
      */
-    private fun fetchChecksums(release: Release): String? {
+    private fun fetchChecksums(release: Release): String? = release.tagName.let { fetchChecksums(it) }
+
+    /**
+     * Fetches `SHA256SUMS.txt` for a release tag.
+     *
+     * Tag-based rather than asset-URL-based on purpose: the digest file is
+     * published per release, so the URL is derived from the tag the caller
+     * already holds. A binary-only update knows its tag from the same feed
+     * entry the APK path reads, so both paths share one request shape.
+     */
+    private fun fetchChecksums(tag: String): String? {
         val request = Request.Builder()
-            .url("https://github.com/$REPO/releases/download/${release.tagName}/SHA256SUMS.txt")
+            .url("https://github.com/$REPO/releases/download/$tag/SHA256SUMS.txt")
             .build()
         return runCatching {
             client.newCall(request).execute().use { response ->
@@ -153,12 +201,45 @@ class InAppUpdater(private val context: Context) {
             }
         }
 
+    /**
+     * Downloads the gateway binary for a [BinaryOnly] release and stages it as
+     * the copy the next start will run.
+     *
+     * The same rules as the APK path, applied to a different destination:
+     *
+     * - The digest is verified against the release's `SHA256SUMS.txt` *before*
+     *   the file is staged, so a corrupt or substituted binary never becomes the
+     *   one `GatewayBinary.resolve()` returns. A release that publishes no
+     *   digest is refused rather than staged unverified.
+     * - The download lands in `cacheDir` and the verified bytes are *copied* to
+     *   `filesDir/bin` by [GatewayBinaryStage], so the cache entry can be
+     *   removed on any later failure without touching the staged copy.
+     *
+     * The gateway is not restarted here. The staged binary takes effect on the
+     * next start, and the caller decides whether that means a restart now (the
+     * Settings screen offers one) or at the operator's next launch.
+     */
+    suspend fun downloadAndStageBinary(update: UpdateCheck.BinaryOnly): Result<File> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val checksums = fetchChecksums(update.version)
+                // The release feed gives a URL, not an asset record, so the
+                // digest lookup takes the name out of that URL - the same
+                // name SHA256SUMS.txt keys on.
+                val name = update.downloadUrl.substringAfterLast('/')
+                val expected = checksums?.let { parseChecksums(it)[name] }
+                    ?: error("release ${update.version} publishes no checksum; refusing to stage")
+                val binary = download(update.downloadUrl, expected)
+                GatewayBinaryStage.stage(context, binary, update.version)
+            }
+        }
+
     private fun download(url: String, expectedSha256: String): File {
         val request = Request.Builder().url(url).build()
         client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) error("download failed: HTTP ${response.code}")
             val body = response.body ?: error("empty response body")
-            val target = File(context.cacheDir, "update.apk")
+            val target = File(context.cacheDir, "gateway-update.bin")
             body.byteStream().use { input ->
                 FileOutputStream(target).use { output ->
                     input.copyTo(output, DEFAULT_BUFFER_SIZE)
@@ -333,6 +414,24 @@ sealed class UpdateCheck {
     ) : UpdateCheck()
 
     data class UpToDate(val current: String) : UpdateCheck()
+
+    /**
+     * A newer gateway binary exists, and the release carries no APK.
+     *
+     * The one update an APK can take without installing a new APK: the binary
+     * is copied into the app's own storage and the next start runs it (see
+     * [GatewayBinaryStage]). There is no system confirmation step, which is why
+     * this is *not* folded into [Available] - one shows a package-installer
+     * prompt, the other replaces a file and needs the gateway restarted.
+     *
+     * [sizeBytes] is what the release feed reported; it may be 0 when the feed
+     * omitted it, and a caller must not hang a progress claim on it.
+     */
+    data class BinaryOnly(
+        val version: String,
+        val downloadUrl: String,
+        val sizeBytes: Long,
+    ) : UpdateCheck()
     /**
      * The channel has releases, and none of them carries an APK this device can
      * take.
@@ -412,13 +511,7 @@ internal data class Release(
      * installer then refuses, rather than installing something unverified.
      */
     fun sha256For(assetName: String): String? =
-        checksumsBody?.lineSequence()
-            ?.mapNotNull { line ->
-                val parts = line.trim().split(Regex("\\s+"), limit = 2)
-                if (parts.size != 2) null else parts[1].removePrefix("*") to parts[0]
-            }
-            ?.toMap()
-            ?.get(assetName)
+        checksumsBody?.let { parseChecksums(it)[assetName] }
 }
 
 /**
@@ -434,6 +527,34 @@ internal data class Release(
  * the release feed carries its URL, not its contents — so it is fetched lazily
  * by the caller only when an update is actually being installed.
  */
+/**
+ * The version this install is running, as an update check must see it.
+ *
+ * The staged binary when one exists, else the bundled one [currentVersion]
+ * stands for. A check that compared only the bundled version would keep offering
+ * an update whose binary has already replaced it — the same "up to date" a
+ * fresh install reports, over a gateway running something the feed released
+ * afterwards.
+ */
+internal fun stagedOrBundledVersion(context: Context, currentVersion: String): String =
+    GatewayBinaryStage.stagedVersion(context) ?: currentVersion
+
+/**
+ * Reads a `SHA256SUMS.txt` body into name → digest pairs.
+ *
+ * One parser for every install path, because they differ only in how they learn
+ * the asset's name: the APK path holds a release `Asset`, the binary-only path
+ * holds a URL. Format is `<hex>  <name>`, with an optional `*` prefix on
+ * binary-mode entries.
+ */
+internal fun parseChecksums(body: String): Map<String, String> =
+    body.lineSequence()
+        .mapNotNull { line ->
+            val parts = line.trim().split(Regex("\\s+"), limit = 2)
+            if (parts.size != 2) null else parts[1].removePrefix("*") to parts[0]
+        }
+        .toMap()
+
 internal fun parseReleases(json: String): List<Release> {
     val markers = Regex("\"tag_name\"").findAll(json).toList()
     if (markers.isEmpty()) return emptyList()
