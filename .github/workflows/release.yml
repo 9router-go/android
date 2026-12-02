@@ -71,8 +71,23 @@ jobs:
             # An existing release with the same tag means this run has nothing
             # to add; the later jobs still run so a re-run after a failed upload
             # can finish the job rather than reporting a pass.
+            #
+            # This is an API call rather than `gh release view`, because this
+            # job never checks the repository out: `gh` infers the repository
+            # from `.git` in the working directory, and with none present it
+            # answers 404 for every tag — which under `set -e` aborted the
+            # whole resolve step with a *false* "no release found".
             PUBLISH=true
-            if gh release view "$TAG" >/dev/null 2>&1; then PUBLISH=false; fi
+            # Compare the HTTP status, not curl's exit code: `-fsSL` turns 404
+            # into exit 22, and a runner that also writes to /dev/null across a
+            # mounted filesystem can surface that as 23. The status is what
+            # the branch below actually means by "already published".
+            STATUS=$(curl -sS -o /dev/null -w "%{http_code}" \
+                 -H "Authorization: Bearer $GH_TOKEN" \
+                 "https://api.github.com/repos/${{ github.repository }}/releases/tags/$TAG" || echo 000)
+            if [ "$STATUS" = "200" ]; then
+              PUBLISH=false
+            fi
             MATRIX=$(echo "$MATRIX" | jq -c \
               --arg tag "$TAG" --arg channel "$CHANNEL" \
               --argjson publish "$PUBLISH" \
