@@ -1,0 +1,45 @@
+# Line endings are a property of the checkout, not of the content.
+#
+# This repository is edited on Windows and built on Linux, so without a rule
+# Git stores whatever the writing machine produced. That is not cosmetic: an
+# edit script that matches a line with LF silently misses a CRLF file and
+# reports "not found" for text the operator can see, and a shell script checked
+# out with CRLF fails on the runner with `bad interpreter: No such file`.
+#
+# LF in the repository, LF on every checkout. `text=auto` still lets Git decide
+# what counts as text, so a type not named below is handled rather than stored
+# as an opaque blob.
+* text=auto eol=lf
+
+# Named explicitly where a wrong guess is expensive.
+*.kt text eol=lf
+*.kts text eol=lf
+*.java text eol=lf
+*.xml text eol=lf
+*.gradle text eol=lf
+*.properties text eol=lf
+*.pro text eol=lf
+*.sh text eol=lf
+*.md text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.json text eol=lf
+*.html text eol=lf
+*.js text eol=lf
+*.css text eol=lf
+*.svg text eol=lf
+*.txt text eol=lf
+gradlew text eol=lf
+
+# Binaries: never converted, never diffed as text.
+*.so binary
+*.jar binary
+*.apk binary
+*.zip binary
+*.png binary
+*.webp binary
+*.jpg binary
+*.jpeg binary
+*.ttf binary
+*.woff binary
+*.woff2 binary

@@ -5,6 +5,15 @@ server-side proxy with a mobile client. The dashboard is the same Svelte
 bundle the desktop binary serves, so every feature lands on both without a
 second implementation.
 
+This app is a **supervisor**, not a reimplementation: it starts the gateway,
+shows its dashboard, and reports its state. The gateway itself lives in
+[`luqman-v1/9router-go`](https://github.com/luqman-v1/9router-go) and is the
+source of truth for every endpoint this app calls.
+
+Contributors and agents: read [`AGENTS.md`](AGENTS.md) before changing
+anything. It carries the rules that fail silently — where an executable may
+live, how the gateway version is resolved, and what must never reach a log.
+
 Verified on a Redmi 4 (`santoni`), Android 10 (API 29), **non-root**, 2026-11-02.
 
 | Check | Result |
@@ -23,7 +32,7 @@ Runtime proof of the packaged APK on the same device, 2026-11-02:
 
 | Step | Result |
 | --- | --- |
-| Install + launch | `com.ninerouter.go` running; child `lib9router.so` PID 21709, PPID = app, **RSS 24.2 MB** |
+| Install + launch | `go.ninerouter.app` running; child `lib9router.so` PID 21709, PPID = app, **RSS 24.2 MB** |
 | `GET /health` | `HTTP/1.1 200 OK` `{"status":"ok"}` |
 | `GET /api/version` | `{"os":"android","arch":"arm64","goVersion":"go1.27.3",...}` — egress to GitHub works, so DNS resolves from the app |
 | Screen off, 25 s | gateway still alive, listener still answers (foreground service beats Doze) |
@@ -88,7 +97,7 @@ android/
       AppLog.kt                       file-backed app log
     src/main/res/                      layout, strings, theme, vector icon
     src/main/jniLibs/arm64-v8a/        lib9router.so, libcloudflared.so (build output, gitignored)
-    src/test/java/go/ninerouter/       21 Robolectric + JVM test suites
+    src/test/java/go/ninerouter/       31 Robolectric + JVM suites, 220 tests
 ```
 
 ## One host, two tabs
@@ -162,17 +171,18 @@ path an app may `exec()` from.
 - **Cloudflare** (`libcloudflared.so`): a quick tunnel, which needs no account
   and no token. It prints a `*.trycloudflare.com` URL on start, which the
   gateway's `internal/tunnel` package scrapes from the child's output with a
-  bounded wait, because cloudflared has no structured way to report it. Built from source in
-  `scripts/build-android.sh` — its module carries `replace` directives, so
-  `go install` refuses to work with it.
-- **Tailscale** (`libtailscaled.so`, opt-in via `TAILSCALE=1`): runs
-  `tailscaled --tun=userspace-networking`, which is not a preference but the
-  only option — `/dev/net/tun` is absent on a non-root device, so the kernel
-  networking stack `tailscaled` normally uses cannot be opened. What still does
-  not work, and is reported rather than hidden: `tailscale funnel` publishes to
-  the public internet via Tailscale's infrastructure and has to be enabled on
-  the tailnet by an admin from the admin console. That is an account-side
-  prerequisite no app code can grant.
+  bounded wait, because cloudflared has no structured way to report it. Built by `scripts/build-cloudflared.sh` as a **static**
+  `CGO_ENABLED=0 GOOS=linux GOARCH=arm64` binary. Cloudflare's own
+  `cloudflared-linux-arm64` asset is linked against glibc and does not run under
+  Bionic, so the official download is not an option here.
+- **Tailscale** is **not bundled**, and this is a limit rather than an
+  oversight. The gateway probes for a `tailscale` binary on `PATH`
+  (`GET /api/tunnel/tailscale-check`); on Android nothing puts one there, so it
+  answers `installed: false` and the app reports the tailnet as unavailable. A
+  `libtailscaled.so` was never shipped, and `tailscaled --tun=userspace-networking`
+  would not help anyway: `/dev/net/tun` is absent on a non-root device. The
+  tailnet URL an operator sees comes from the Tailscale app itself, not from
+  this one.
 
 The tunnel starts *after* the gateway, never before: a cloudflared pointed at a
 port nothing is listening on reports a healthy tunnel serving a 502, which reads
@@ -210,12 +220,13 @@ containing `-exp`; `experimental` accepts both. An unrecognised channel value
 falls back to the conservative answer, because a typo in the stored value must not
 start offering experimental builds to someone who asked for stable.
 
-The version compared against is `BuildConfig.GATEWAY_VERSION`, read from the
-repository's `VERSION` file at build time — the same value the Go binary embeds.
+The version compared against is `BuildConfig.GATEWAY_VERSION`, which the build
+reads from `gateway-version.txt` — the tag `scripts/fetch-gateway.sh` actually
+downloaded, so the APK names the version it carries.
 Using the package's `versionName` instead would compare a Gradle string against a
 release tag and disagree by design.
 
-22 unit tests (`android/app/src/test/`) pin the two pieces that are pure logic and
+The updater tests pin the two pieces that are pure logic and
 invisible at runtime: the channel filter, and the numeric version compare. Both
 are easy to get subtly wrong in a way that only shows up when a release actually
 ships — a lexicographic compare says `1.9.10` is older than `1.9.9`, and a channel
@@ -236,20 +247,22 @@ bash scripts/fetch-gateway.sh   # downloads the pinned release into jniLibs
 ./gradlew assembleDebug         # or assembleRelease
 ```
 
-The pin is `gatewayVersion` in `gradle.properties`; the script reads it, so the
-pin and the build cannot disagree. It verifies the release's `SHA256SUMS.txt`
-and fails on a tag that published no Android asset, rather than producing an
-APK whose gateway cannot start.
+The version is **resolved, not pinned**: the script asks `luqman-v1/9router-go`
+for its newest release (including prereleases — `/releases/latest` skips them and
+answered `v1.9.17` while `v1.9.18-exp.6` was the newest tag), downloads that
+tag's `9router-go-android-arm64`, verifies its `SHA256SUMS.txt`, and writes the
+tag to `gateway-version.txt`. `gradle.properties` keeps a fallback for a build
+that runs without the script. `GATEWAY_VERSION=v<tag>` pins one build.
 
 Requirements: JDK 17, Android SDK (platform 34 + build-tools 34.0.0), and
 `ANDROID_HOME` pointing at the SDK. `sdk.dir` in `local.properties` overrides it, and that file is gitignored
 because the path is per-machine.
 
 `compileSdk` is 34 because `androidx.core:core-ktx:1.12` refuses to compile
-against anything older; `minSdk` stays 29. `targetSdk` is 34 as well, which is
-what makes `FOREGROUND_SERVICE_DATA_SYNC` mandatory — the service declares
-`foregroundServiceType="dataSync"` and API 34 rejects the install without the
-matching permission, so it is a hard error, not a warning.
+against anything older; `minSdk` stays 29. `targetSdk` is **28**, below the
+runtime floor and deliberately so — see `app/build.gradle` for the history. Do
+not raise it without a device check: it changes which files the app may
+`exec()`, and that is the path the gateway starts on.
 
 `./gradlew lintDebug` reports 0 errors and 16 warnings (mostly the missing
 `roundIcon`, which is optional).
@@ -257,9 +270,11 @@ matching permission, so it is a hard error, not a warning.
 ## Install and verify
 
 ```bash
-adb install -r android/app/build/outputs/apk/debug/app-debug.apk
+adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb shell am start -n go.ninerouter.app/.AppHostActivity
-scripts/verify-android.sh      # proves the child process and the HTTP listener
+# the child process, and the listener it opened:
+adb shell pidof lib9router.so
+adb shell "printf 'GET /health HTTP/1.0\r\n\r\n' | nc -w 3 127.0.0.1 20130"
 ```
 
 ## How it works
@@ -278,7 +293,7 @@ attempt shipped the binary in `assets/`, extracted it to `filesDir`, and
 `chmod`ed it `0750`. It failed with:
 
 ```
-java.io.IOException: Cannot run program "/data/user/0/com.ninerouter.go/files/9router-go"
+java.io.IOException: Cannot run program "/data/user/0/go.ninerouter.app/files/9router-go"
   (in directory ".../files/data"): error=13, Permission denied
 ```
 
@@ -322,8 +337,8 @@ derivation so the two cannot drift.
 - **arm64 only.** 32-bit ARM needs cgo, which breaks the portable-binary
   guarantee. `abiFilters` in `app/build.gradle` is not set, so the APK is
   universal by manifest and will simply fail to extract on an ARMv7 device.
-- **No self-update.** The updater looks for `android_arm64` release assets that
-  the release workflow does not publish. Updates ship as a new APK.
+- **No self-update.** This repository publishes no release feed, so the in-app
+  updater has nothing to read. Updates ship as a new APK.
 - **No systemd/cron autostart.** The `service install` subcommands have no
   Android equivalent. What exists is the app's own two startup switches
   (Settings ▸ Startup): the host starts the gateway when the app opens, and an
