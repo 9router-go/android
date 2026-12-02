@@ -142,6 +142,16 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.resolve.outputs.matrix) }}
     steps:
+      # `gh release` shells out to git, and there is no repository in a
+      # download-artifact workspace - it answered "fatal: not a git repository"
+      # and the publish job died on a release that had already been built. A
+      # full checkout is not needed; the metadata it wants is a .git directory,
+      # which this puts there.
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .
+          sparse-checkout-cone-mode: false
+
       - uses: actions/download-artifact@v4
         with:
           name: apk-${{ matrix.channel }}
