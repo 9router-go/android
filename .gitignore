@@ -14,6 +14,12 @@ captures/
 # which is the right failure: they have to be produced, not checked in.
 app/src/main/jniLibs/
 
+# The cloudflared source `scripts/build-cloudflared.sh` clones. It is a build
+# input, not source: the script re-clones it when it is absent, and leaving it
+# untracked-but-uncommitted is how a 400 MB checked-out Go module tree ends up
+# in a pull request.
+.build/
+
 # IDE state.
 .idea/
 *.iml

@@ -34,7 +34,8 @@ mkdir -p "$DEST"
   CGO_ENABLED=0 GOOS=linux GOARCH=arm64 \
     go build -trimpath -ldflags="-s -w" -o "$OUT" ./cmd/cloudflared
 )
-chmod +x "$OUT"
+chmod +x "$OUT" 2>/dev/null || \
+  echo "note: chmod unavailable; the build output stays as go build left it" >&2
 SIZE="$(wc -c < "$OUT" | tr -d ' ')"
 if [ "$SIZE" -lt "$MIN_BYTES" ]; then
   echo "libcloudflared.so is only $SIZE bytes; the build did not produce a usable binary" >&2

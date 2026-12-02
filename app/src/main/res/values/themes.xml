@@ -269,21 +269,18 @@
         <item name="android:textColor">#1C1512</item>
         <item name="android:textSize">24sp</item>
         <item name="android:letterSpacing">-0.01</item>
-        <item name="android:textStyle">bold</item>
     </style>
     <!-- title-md: 16/24, weight 600. -->
     <style name="TextAppearance.App.TitleMedium" parent="TextAppearance.Material3.TitleMedium">
         <item name="android:fontFamily">@font/plus_jakarta_sans_semibold</item>
         <item name="android:textColor">#1C1512</item>
         <item name="android:textSize">16sp</item>
-        <item name="android:textStyle">bold</item>
     </style>
     <!-- title-sm: 14/20, weight 600. -->
     <style name="TextAppearance.App.TitleSmall" parent="TextAppearance.Material3.TitleSmall">
         <item name="android:fontFamily">@font/plus_jakarta_sans_semibold</item>
         <item name="android:textColor">#1C1512</item>
         <item name="android:textSize">14sp</item>
-        <item name="android:textStyle">bold</item>
     </style>
     <!-- body-lg: 16/24, weight 400. -->
     <style name="TextAppearance.App.BodyLarge" parent="TextAppearance.Material3.BodyLarge">
@@ -305,11 +302,16 @@
     </style>
     <!-- label-md: 12/16, weight 600, tracking 0.04em - section eyebrows. -->
     <style name="TextAppearance.App.LabelMedium" parent="TextAppearance.Material3.LabelMedium">
-        <item name="android:fontFamily">@font/plus_jakarta_sans_regular</item>
+        <!--
+          `medium` (500) rather than `regular` + a synthetic bold, for the same
+          reason the button styles carry: a real face at the intended weight
+          measures what it looks like, so a label beside a semibold heading
+          lands one step lighter instead of racing it.
+        -->
+        <item name="android:fontFamily">@font/plus_jakarta_sans_medium</item>
         <item name="android:textColor">#6B5D54</item>
         <item name="android:textSize">12sp</item>
         <item name="android:letterSpacing">0.04</item>
-        <item name="android:textStyle">bold</item>
     </style>
     <!-- label-sm: 11/14, weight 500 - card meta and row captions. -->
     <style name="TextAppearance.App.LabelSmall" parent="TextAppearance.Material3.LabelSmall">
@@ -385,8 +387,14 @@
         -->
         <item name="android:drawableTint">#FFFFFF</item>
         <item name="android:textSize">14sp</item>
-        <item name="android:textStyle">bold</item>
-        <item name="android:fontFamily">@font/plus_jakarta_sans_regular</item>
+        <!--
+          The real 600 face rather than `regular` + `textStyle="bold"`:
+          synthetic bold thickens the strokes and the counters alike, so it
+          reads as a heavier, wider label than the semibold faces used by the
+          headings standing beside these buttons. Matching the family keeps one
+          weight for emphasis across the screen.
+        -->
+        <item name="android:fontFamily">@font/plus_jakarta_sans_semibold</item>
         <item name="android:minHeight">48dp</item>
         <item name="android:paddingHorizontal">16dp</item>
         <!--
@@ -447,8 +455,17 @@
         <item name="android:textColor">?attr/colorOnPrimaryContainer</item>
         <item name="android:drawableTint">?attr/colorOnPrimaryContainer</item>
         <item name="android:textSize">14sp</item>
-        <item name="android:textStyle">bold</item>
-        <item name="android:fontFamily">@font/plus_jakarta_sans_regular</item>
+        <!--
+          The weight is the real 600 face, not `regular` plus
+          `textStyle="bold"`. Synthetic bold thickens a regular face's
+          strokes and its counters alike, which measures differently from a
+          face cut at that weight and drifts from the semibold used by every
+          heading beside these buttons - so a row of a bolded label next to a
+          semibold one showed a visible step at the same nominal weight.
+          Using the actual face keeps both at 600, which is the weight the
+          design system already uses for emphasis.
+        -->
+        <item name="android:fontFamily">@font/plus_jakarta_sans_semibold</item>
         <item name="android:minHeight">48dp</item>
         <item name="android:paddingHorizontal">16dp</item>
         <!--
@@ -492,9 +509,14 @@
         <item name="android:textColor">?attr/colorOnPrimaryContainer</item>
         <item name="android:drawableTint">?attr/colorOnPrimaryContainer</item>
         <item name="android:textSize">16sp</item>
-        <item name="android:textStyle">bold</item>
+        <!--
+          The real 600 face rather than `regular` + `textStyle="bold"`, for the
+          reason the compact buttons carry: synthetic bold reads heavier than a
+          face cut at that weight, and this button's label sits beside
+          semibold headings. One face at 600 for emphasis everywhere.
+        -->
         <item name="android:letterSpacing">0.01</item>
-        <item name="android:fontFamily">@font/plus_jakarta_sans_regular</item>
+        <item name="android:fontFamily">@font/plus_jakarta_sans_semibold</item>
         <item name="android:minHeight">56dp</item>
         <item name="android:paddingHorizontal">20dp</item>
         <!--
