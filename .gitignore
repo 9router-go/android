@@ -17,3 +17,6 @@ app/src/main/jniLibs/
 # IDE state.
 .idea/
 *.iml
+
+# Written by scripts/fetch-gateway.sh: the tag the build actually downloaded.
+gateway-version.txt

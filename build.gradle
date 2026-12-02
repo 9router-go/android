@@ -3,18 +3,21 @@ plugins {
     id 'org.jetbrains.kotlin.android' version '1.9.24' apply false
 }
 
-// The gateway version this app embeds, and the release its binary is fetched
-// from. It lives in gradle.properties because this repository no longer sits
-// inside the gateway's tree: there is no sibling VERSION file to read, and the
-// value has to be pinned deliberately rather than discovered.
+// The gateway version this app embeds.
 //
-// The Go binary embeds the same string through -ldflags, so a bump here must
-// match a tag that actually exists on the gateway repository — scripts/fetch-gateway.sh
-// downloads that tag's 9router-go-android-arm64 and fails when it is absent.
-def gatewayVersion = findProperty('gatewayVersion')?.toString()?.trim()
+// scripts/fetch-gateway.sh resolves the latest release on luqman-v1/9router-go
+// and writes the tag it downloaded to gateway-version.txt, so the version the
+// APK reports is the version it actually carries — a new gateway release
+// triggers a new app build without anyone editing a pin. gradle.properties
+// keeps a fallback for a build that runs without the script (an IDE sync, a
+// unit-test run), and the file wins when both are present.
+def resolvedVersionFile = rootProject.file('gateway-version.txt')
+def gatewayVersion = resolvedVersionFile.isFile()
+    ? resolvedVersionFile.text.trim()
+    : findProperty('gatewayVersion')?.toString()?.trim()
 if (!gatewayVersion) {
     throw new GradleException(
-        'gatewayVersion is not set. Add it to gradle.properties, e.g. gatewayVersion=1.9.18-exp.3'
+        'gatewayVersion is not set. Run scripts/fetch-gateway.sh, or add gatewayVersion= to gradle.properties.'
     )
 }
 ext.gatewayVersion = gatewayVersion

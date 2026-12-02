@@ -15,14 +15,25 @@ REPO="${GATEWAY_REPO:-luqman-v1/9router-go}"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DEST="$ROOT/app/src/main/jniLibs/arm64-v8a"
 
-VERSION="$(sed -n 's/^gatewayVersion=//p' "$ROOT/gradle.properties" | tr -d '\r' | tail -1)"
-if [ -z "$VERSION" ]; then
-  echo "gatewayVersion is not set in gradle.properties" >&2
-  exit 1
+# The version is resolved, not pinned: the app is a companion to whatever the
+# gateway last released, so a new tag on the gateway repository is what starts
+# a new app build. GATEWAY_VERSION overrides the lookup for a reproducible
+# build (a release job, or reproducing a report against an older tag).
+if [ -n "${GATEWAY_VERSION:-}" ]; then
+  TAG="$GATEWAY_VERSION"
+else
+  # /releases, not /releases/latest: the gateway publishes experimental tags
+  # as prereleases, and "latest" skips those - it answered v1.9.17 while
+  # v1.9.18-exp.6 was the newest tag. The first entry of the list is the newest.
+  TAG="$(curl -fsSL "https://api.github.com/repos/$REPO/releases?per_page=1" \
+    | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -1)"
+  if [ -z "$TAG" ]; then
+    echo "could not resolve the latest release on $REPO" >&2
+    echo "set GATEWAY_VERSION=v<tag> to build without the lookup" >&2
+    exit 1
+  fi
 fi
-
-TAG="v$VERSION"
-[ "${VERSION#v}" != "$VERSION" ] && TAG="$VERSION"
+VERSION="${TAG#v}"
 
 mkdir -p "$DEST"
 URL="https://github.com/$REPO/releases/download/$TAG/9router-go-android-arm64"
@@ -34,6 +45,7 @@ if ! curl -fsSL -o "$DEST/lib9router.so" "$URL"; then
   exit 1
 fi
 chmod +x "$DEST/lib9router.so"
+printf '%s\n' "$VERSION" > "$ROOT/gateway-version.txt"
 
 # The checksum file is published beside the binary. Verifying it here means a
 # truncated download fails at build time rather than at the first request on a

@@ -35,8 +35,19 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
             "platforms;android-34" "build-tools;34.0.0" > /dev/null
 
-      - name: Fetch the pinned gateway
+      # The gateway version is resolved from the latest release, so a new tag on
+      # luqman-v1/9router-go is what starts a new app build. The resolved tag is
+      # written to gateway-version.txt, which is what BuildConfig.GATEWAY_VERSION
+      # reports - the APK names the version it actually carries.
+      - name: Fetch the latest gateway release
         run: bash scripts/fetch-gateway.sh
+      - name: Report the gateway version
+        run: echo "gateway $(cat gateway-version.txt)"
+      # The tunnel binary has to ship inside the APK: nativeLibraryDir is the
+      # only directory an app may exec() from since API 29. Built static so it
+      # runs under Bionic.
+      - name: Build the bundled cloudflared
+        run: bash scripts/build-cloudflared.sh
 
       - name: Compile
         run: ./gradlew :app:compileDebugKotlin --no-daemon
