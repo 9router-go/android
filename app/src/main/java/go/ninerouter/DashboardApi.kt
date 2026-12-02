@@ -480,25 +480,42 @@ class DashboardApi(private val api: ApiClient) {
     suspend fun saveModelHealth(patch: JSONObject): ApiClient.Result =
         api.put("/api/models/health", patch)
 
-    // ── Resilience ──────────────────────────────────────────────────────
+// ── Resilience: model breakers ──────────────────────────────────────
 
     /**
-     * Circuit-breaker and per-account gate snapshots.
+     * Per-model circuit-breaker snapshots.
      *
-     * Answers "is any provider being held back right now, and is any account
-     * queuing" — the question an operator asks when throughput drops and the
-     * per-provider error rate looks normal. Both lists come from the same
-     * in-memory layer a request is judged against, so what this shows is what a
-     * request would have seen, not a second estimate that can drift from it.
+     * The route is `/api/model-breakers`, NOT `/api/resilience`. Upstream
+     * `routes.go` registers a `/resilience` route as well, but the shipped
+     * gateway answers it with `404 page not found` — its `Resilience`
+     * controller is not wired into that build, so the dashboard's resilience
+     * panel has nothing to read. Verified against the running gateway on
+     * 2026-12-02: `/api/resilience` → 404, `/api/model-breakers` → 200
+     * `{"models":[]}`.
+     *
+     * Answers "which models are being held back, and is any of them coming
+     * back" — cooling and disabled rows first, which is the order the gateway
+     * already sorts by: an operator opening this panel is looking for what is
+     * refusing to work now, and a healthy model must not push that off the top.
      */
-    suspend fun resilience(): ResilienceStatus =
-        when (val r = api.get("/api/resilience")) {
-            is ApiClient.Result.Ok -> ResilienceStatus.from(r.body)
-            else -> ResilienceStatus.empty()
+    suspend fun modelBreakers(): List<ModelBreakerRow> =
+        when (val r = api.get("/api/model-breakers")) {
+            is ApiClient.Result.Ok -> ModelBreakerRow.listFrom(r.body.optJSONArray("models"))
+            else -> emptyList()
         }
 
-    /** Closes every breaker and clears every gate. */
-    suspend fun resetResilience(): ApiClient.Result = api.post("/api/resilience/reset")
+    /**
+     * Closes every model breaker.
+     *
+     * `/api/model-breakers/reset`, not `/api/resilience/reset` — the same
+     * mismatch, same cause.
+     */
+    suspend fun resetAllModelBreakers(): ApiClient.Result =
+        api.post("/api/model-breakers/reset")
+
+    /** Closes the breaker holding one `provider`/`model` pair back. */
+    suspend fun resetModelBreaker(provider: String, model: String): ApiClient.Result =
+        api.post("/api/model-breakers/${urlEnc(provider)}/${urlEnc(model)}/reset")
 
     // ── Combos ──────────────────────────────────────────────────────────
 
@@ -1648,90 +1665,52 @@ data class ModelHealthAuditEntry(
     }
 }
 
-// ── Resilience ───────────────────────────────────────────────────────────
+// ── Resilience: model breakers ───────────────────────────────────────────
 
 /**
- * The resilience layer, as the gateway reports it: the breakers holding a
- * provider back and the gates queueing an account.
+ * One model's circuit-breaker snapshot, from `GET /api/model-breakers`.
  *
- * Both lists are empty when the layer is not wired (a handler built outside a
- * boot, or an older gateway), and that is the honest answer rather than an
- * error: nothing is being held back, because nothing is being judged.
+ * The gateway already sorts the list: cooling and disabled rows first, then the
+ * healthy ones, with ties in the registry's own stable order. That order is
+ * kept rather than re-sorted, because it answers the question an operator opens
+ * the panel with - what is being held back right now - instead of burying it
+ * under a long list of healthy entries.
+ *
+ * [retryAfterMs] is the wait until a cooling pair is retried. Zero means either
+ * a closed pair or a disabled one, and the two are told apart by [state] rather
+ * than by the timer: a disabled breaker does not come back on its own.
  */
-data class ResilienceStatus(
-    val breakers: List<BreakerSnapshot>,
-    val semaphore: List<GateSnapshot>,
-) {
-    /** True when any breaker is open, i.e. a provider is refused right now. */
-    val anyOpen: Boolean get() = breakers.any { it.isOpen }
-
-    /** True when any gate has work queued. */
-    val anyQueued: Boolean get() = semaphore.any { it.queued > 0 }
-
-    companion object {
-        fun from(body: JSONObject): ResilienceStatus = ResilienceStatus(
-            breakers = BreakerSnapshot.listFrom(body.optJSONArray("breakers")),
-            semaphore = GateSnapshot.listFrom(body.optJSONArray("semaphore")),
-        )
-
-        fun empty() = ResilienceStatus(emptyList(), emptyList())
-    }
-}
-
-/** One provider's circuit breaker. */
-data class BreakerSnapshot(
-    val name: String,
+data class ModelBreakerRow(
+    val provider: String,
+    val model: String,
     val state: String,
-    val failureCount: Int,
-    val successCount: Int,
+    val failures: Int,
+    val cooldowns: Int,
     val retryAfterMs: Long,
-    val openedAt: String,
 ) {
-    /** The breaker is open when it reports so, whatever it spells the state. */
-    val isOpen: Boolean get() = state.equals("open", ignoreCase = true)
+    /** The pair this row names, as the dashboard labels it. */
+    val label: String get() = if (provider.isEmpty()) model else "$provider/$model"
 
-    /** Seconds until the half-open probe, rounded up; 0 when it is not open. */
+    /** True when this row is refusing requests right now. */
+    val isBlocking: Boolean
+        get() = state.equals("cooling", ignoreCase = true) ||
+            state.equals("disabled", ignoreCase = true)
+
+    /** Seconds until the next probe, rounded up; 0 when there is no wait. */
     val retryAfterSeconds: Long
         get() = if (retryAfterMs <= 0) 0 else (retryAfterMs + 999) / 1000
 
     companion object {
-        fun from(body: JSONObject): BreakerSnapshot = BreakerSnapshot(
-            name = body.optString("name", ""),
+        fun from(body: JSONObject): ModelBreakerRow = ModelBreakerRow(
+            provider = body.optString("provider", ""),
+            model = body.optString("model", ""),
             state = body.optString("state", ""),
-            failureCount = body.optInt("failureCount", 0),
-            successCount = body.optInt("successCount", 0),
+            failures = body.optInt("failures", 0),
+            cooldowns = body.optInt("cooldowns", 0),
             retryAfterMs = body.optLong("retryAfterMs", 0),
-            openedAt = body.optString("openedAt", ""),
         )
 
-        fun listFrom(arr: JSONArray?): List<BreakerSnapshot> {
-            arr ?: return emptyList()
-            return (0 until arr.length()).map { from(arr.getJSONObject(it)) }
-        }
-    }
-}
-
-/** One account's admission gate: what is running, queued, and the ceiling. */
-data class GateSnapshot(
-    val key: String,
-    val running: Int,
-    val queued: Int,
-    val maxConcurrency: Int,
-    val blockedUntil: String,
-) {
-    /** At the ceiling when running already equals it. */
-    val atCapacity: Boolean get() = maxConcurrency > 0 && running >= maxConcurrency
-
-    companion object {
-        fun from(body: JSONObject): GateSnapshot = GateSnapshot(
-            key = body.optString("key", ""),
-            running = body.optInt("running", 0),
-            queued = body.optInt("queued", 0),
-            maxConcurrency = body.optInt("maxConcurrency", 0),
-            blockedUntil = body.optString("blockedUntil", ""),
-        )
-
-        fun listFrom(arr: JSONArray?): List<GateSnapshot> {
+        fun listFrom(arr: JSONArray?): List<ModelBreakerRow> {
             arr ?: return emptyList()
             return (0 until arr.length()).map { from(arr.getJSONObject(it)) }
         }

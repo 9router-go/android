@@ -10,15 +10,20 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * Pins the parsing of the three dashboard reads this app reproduces natively:
- * usage by client key, a provider's live quotas, model health and resilience.
+ * Pins the parsing of the dashboard reads this app reproduces natively:
+ * usage by client key, a provider's live quotas, model health and model
+ * breakers.
  *
  * These are pure JSON→object conversions, and every one of them fails silently:
  * a field named differently in the gateway's response than here parses as 0 or
  * "" and the screen renders an empty panel over a gateway that answered. The
  * fixtures below are the shapes the upstream handlers actually write
  * (`internal/handlers/dashboard/usage*.go`, `models_health.go`,
- * `resilience.go`), not an invented convenient one.
+ * `model_breaker.go`), not an invented convenient one.
+ *
+ * `/api/model-breakers` is the route that answers. `/api/resilience` is
+ * registered upstream but 404s on the shipped gateway, so pinning its shape
+ * here would pin a parser against a route that never responds.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -183,72 +188,85 @@ class DashboardUsageApiTest {
         assertTrue(health.failures.isEmpty())
     }
 
-    // ── resilience ───────────────────────────────────────────────────────
+    // ── model breakers ───────────────────────────────────────────────────
 
+    /**
+     * The route is `/api/model-breakers`, and the shape is a `models` array of
+     * provider/model pairs - NOT `/api/resilience`'s `breakers`/`semaphore`.
+     * Upstream registers `/api/resilience` too, but the shipped gateway answers
+     * it with 404; the parsers here are pinned to the route that actually
+     * answers.
+     */
     @Test
-    fun `resilience reads breakers and gates`() {
+    fun `model breakers read the provider model pairs`() {
         val body = JSONObject(
             """
             {
-              "breakers": [
-                {"name":"claude","state":"open","failureCount":5,"successCount":0,"retryAfterMs":4200,"openedAt":"2026-12-01T09:00:00Z"},
-                {"name":"glm","state":"closed","failureCount":0,"successCount":9,"retryAfterMs":0}
-              ],
-              "semaphore": [
-                {"key":"glm/acc-1","running":3,"queued":2,"maxConcurrency":4},
-                {"key":"claude/acc-9","running":0,"queued":0,"maxConcurrency":2}
+              "models": [
+                {"provider":"claude","model":"claude-opus-4","state":"cooling","failures":2,"cooldowns":1,"retryAfterMs":4200},
+                {"provider":"glm","model":"glm-5","state":"disabled","failures":3,"cooldowns":2,"retryAfterMs":0},
+                {"provider":"openai","model":"gpt-5","state":"closed","failures":0,"cooldowns":0,"retryAfterMs":0}
               ]
             }
             """.trimIndent(),
         )
 
-        val status = ResilienceStatus.from(body)
+        val rows = ModelBreakerRow.listFrom(body.optJSONArray("models"))
 
-        assertTrue(status.anyOpen)
-        assertTrue(status.anyQueued)
-        val open = status.breakers.first { it.name == "claude" }
-        assertTrue(open.isOpen)
-        assertEquals(5, open.failureCount)
+        assertEquals(3, rows.size)
+        // The gateway sorts cooling/disabled first; that order is kept.
+        assertEquals("claude/claude-opus-4", rows[0].label)
+        assertEquals("glm/glm-5", rows[1].label)
+
+        val cooling = rows[0]
+        assertTrue(cooling.isBlocking)
+        assertEquals(2, cooling.failures)
         // Rounded up: 4200ms is 5s of waiting, not 4.
-        assertEquals(5L, open.retryAfterSeconds)
-        val gate = status.semaphore.first { it.key == "glm/acc-1" }
-        assertEquals(3, gate.running)
-        assertEquals(2, gate.queued)
-        // 3 of 4 in flight is queued but not at the ceiling - the gate is
-        // saturated only when running has reached maxConcurrency.
-        assertFalse(gate.atCapacity)
-        assertTrue(status.semaphore[1].let { it.maxConcurrency > 0 && !it.atCapacity })
+        assertEquals(5L, cooling.retryAfterSeconds)
+
+        // A disabled row blocks too, but has no timer - it does not return on
+        // its own, so a 0 here must not read as "5 seconds away".
+        val disabled = rows[1]
+        assertTrue(disabled.isBlocking)
+        assertEquals(0L, disabled.retryAfterSeconds)
+
+        assertFalse(rows[2].isBlocking)
     }
 
     @Test
-    fun `a gate reports at-capacity only when running has reached the ceiling`() {
-        val status = ResilienceStatus.from(
-            JSONObject(
-                """{"semaphore":[{"key":"a","running":4,"queued":1,"maxConcurrency":4}]}""",
-            ),
+    fun `a model breaker row with no state does not block`() {
+        val rows = ModelBreakerRow.listFrom(
+            JSONObject("""{"models":[{"provider":"p","model":"m"}]}""").optJSONArray("models"),
         )
 
-        assertTrue(status.semaphore[0].atCapacity)
-        assertTrue(status.anyQueued)
+        assertFalse(rows[0].isBlocking)
+        assertEquals(0L, rows[0].retryAfterSeconds)
     }
 
     @Test
-    fun `a resilience body with an unwired layer reads empty`() {
-        val status = ResilienceStatus.from(JSONObject("{}"))
+    fun `a model breaker with only a model name labels by the model`() {
+        val rows = ModelBreakerRow.listFrom(
+            JSONObject("""{"models":[{"model":"gpt-5"}]}""").optJSONArray("models"),
+        )
 
-        assertFalse(status.anyOpen)
-        assertFalse(status.anyQueued)
-        assertTrue(status.breakers.isEmpty())
-        assertTrue(status.semaphore.isEmpty())
+        assertEquals("gpt-5", rows[0].label)
     }
 
     @Test
-    fun `a breaker with no state is not open`() {
-        val status = ResilienceStatus.from(JSONObject("""{"breakers":[{"name":"x"}]}"""))
+    fun `an empty models array reads empty`() {
+        // The gateway's real answer today: {"models":[]}.
+        val rows = ModelBreakerRow.listFrom(JSONObject("""{"models":[]}""").optJSONArray("models"))
 
-        assertFalse(status.breakers[0].isOpen)
-        assertEquals(0L, status.breakers[0].retryAfterSeconds)
+        assertTrue(rows.isEmpty())
     }
+
+    @Test
+    fun `a body with no models key reads empty`() {
+        val rows = ModelBreakerRow.listFrom(JSONObject("{}").optJSONArray("models"))
+
+        assertTrue(rows.isEmpty())
+    }
+
 
     // ── helpers ─────────────────────────────────────────────────────────
 
