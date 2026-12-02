@@ -59,9 +59,11 @@ jobs:
                   | select(($c | split(" ") | index(if $isExp then "experimental" else "stable" end)) != null)
                   | .tag_name
                 ]
-                | group_by(if . | contains("-exp") then "experimental" else "stable" end)
-                | map(max_by(split(".")[2] | split("-")[0] | tonumber))
-                | .[]')
+                # Newest by [patch, exp-number]: `1.9.18-exp.6` outranks
+                # `1.9.18-exp.1`, and comparing the patch alone picks `exp.1`
+                # because `max_by` stops at the first field it is handed.
+                | max_by([ (split(".")[2] | split("-")[0] | tonumber),
+                           (capture("-exp\\.(?<n>[0-9]+)$") | .n | tonumber)? // 0 ])')
 
           MATRIX="[]"
           for TAG in $TAGS; do
