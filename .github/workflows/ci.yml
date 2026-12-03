@@ -34,6 +34,25 @@ jobs:
           restore-keys: |
             robolectric-${{ runner.os }}-
 
+      # Run #26 (47130651651) went red in the configure phase, before
+      # compileDebugKotlin ran: Maven Central answered
+      # `Received status code 429 from server: Too Many Requests` for
+      # kotlin-gradle-plugin-1.9.24.pom, and nothing in the diff caused it.
+      # The cache above covers the Robolectric jars and does not cover the
+      # plugin classpath, and Gradle has no retry for 429 (gradle/gradle#39083,
+      # closed as not planned), so the only fix that removes the traffic is to
+      # take it from a mirror. The script rewrites the Maven Central URLs in
+      # place and keeps Maven Central last for what the mirror has not copied
+      # yet, with the reasoning in its own header.
+      #
+      # Gradle runs every script in this directory for every build on the
+      # runner, so it has to be in place before the first step below runs
+      # Gradle - which is "Compile", not any of the setup steps.
+      - name: Take what Gradle downloads from Maven Central from its mirror
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cp .github/gradle/maven_central_mirror.gradle ~/.gradle/init.d/
+
       - name: Set up JDK 17
         # v6: the v4 line ran on Node 20, which the runners force onto Node 24
         # and warn about on every run. `cache` and `gpg` were removed from the
