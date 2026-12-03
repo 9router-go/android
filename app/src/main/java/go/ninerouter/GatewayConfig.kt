@@ -66,6 +66,24 @@ class GatewayConfig(context: Context) {
         get() = prefs.getBoolean(KEY_START_ON_BOOT, false)
         set(value) = prefs.edit().putBoolean(KEY_START_ON_BOOT, value).apply()
 
+    /**
+     * Whether the gateway child logs at debug level.
+     *
+     * Default false. The gateway reads `LOG_LEVEL` once, at init (see
+     * internal/log/log.go: `if lvl := os.Getenv("LOG_LEVEL")`), so a debug
+     * build cannot be switched on without a restart and there is no UI for it.
+     * That made a tunnel failure undiagnosable: the one line that says whether
+     * the health probe failed at DNS or at the HTTP request is a `log.Debug`,
+     * and a gateway running at info never wrote it.
+     *
+     * Turning this on is what makes that line appear. It costs volume, so it is
+     * an operator's switch rather than a default, and it takes effect on the
+     * next gateway start, not on the toggle.
+     */
+    var debugLog: Boolean
+        get() = prefs.getBoolean(KEY_DEBUG_LOG, false)
+        set(value) = prefs.edit().putBoolean(KEY_DEBUG_LOG, value).apply()
+
     /** Which tunnel daemon to run alongside the gateway, if any. */
     var tunnel: String
         get() = prefs.getString(KEY_TUNNEL, TUNNEL_NONE) ?: TUNNEL_NONE
@@ -157,6 +175,7 @@ class GatewayConfig(context: Context) {
         private const val KEY_PORT = "port"
         private const val KEY_START_ON_OPEN = "start_on_open"
         private const val KEY_START_ON_BOOT = "start_on_boot"
+        private const val KEY_DEBUG_LOG = "debug_log"
         private const val KEY_TUNNEL = "tunnel"
     }
 }

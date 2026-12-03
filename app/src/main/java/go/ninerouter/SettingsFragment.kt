@@ -85,6 +85,7 @@ class SettingsFragment : Fragment() {
      */
     private lateinit var startOnOpenSwitch: com.google.android.material.materialswitch.MaterialSwitch
     private lateinit var startOnBootSwitch: com.google.android.material.materialswitch.MaterialSwitch
+    private lateinit var debugLogSwitch: com.google.android.material.materialswitch.MaterialSwitch
     private lateinit var batteryExemptStatus: TextView
     private lateinit var batteryExemptButton: Button
     private lateinit var permissionFlow: PermissionFlow
@@ -266,6 +267,14 @@ class SettingsFragment : Fragment() {
         }
         startOnBootSwitch.setOnCheckedChangeListener { _, checked ->
             GatewayConfig(requireContext()).startOnBoot = checked
+        }
+        // Reads debugLog, writes debugLog: one variable, no derived state. The
+        // gateway reads LOG_LEVEL at its own init, so the effect lands on the
+        // next start and nothing here has to invalidate a cached child.
+        debugLogSwitch = view.findViewById(R.id.switch_debug_log)
+        debugLogSwitch.isChecked = GatewayConfig(requireContext()).debugLog
+        debugLogSwitch.setOnCheckedChangeListener { _, checked ->
+            GatewayConfig(requireContext()).debugLog = checked
         }
         batteryExemptButton.setOnClickListener { requestBatteryExemption() }
         refreshBatteryExemption()

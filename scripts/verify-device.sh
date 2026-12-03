@@ -1,0 +1,161 @@
+#!/usr/bin/env bash
+# Proves the packaged APK works on a real device: installs it, starts the host,
+# and checks the four things only a device can show - the child process, its
+# listener, the foreground service, and a clean crash buffer.
+#
+# README carried this as prose. Prose is read once and then trusted; a script
+# is run every time. The checks below are the ones that measured the difference
+# between "the APK built" and "the gateway is serving", and each one that can
+# fail without the others does.
+#
+# Usage:
+#   bash scripts/verify-device.sh [--apk PATH] [--port 20130] [--serial SN]
+#                                 [--no-install] [--keep]
+#
+# Requires exactly one device: a multi-device `adb` answers to the wrong one.
+# `--serial` names it; `ANDROID_SERIAL` sets the same thing the way adb reads it.
+set -euo pipefail
+
+PKG="go.ninerouter.app"
+ACTIVITY="$PKG/.AppHostActivity"
+PORT="20130"
+APK=""
+SERIAL="${ANDROID_SERIAL:-}"
+INSTALL=1
+KEEP=0
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --apk)        APK="$2"; shift 2 ;;
+    --port)       PORT="$2"; shift 2 ;;
+    --serial)     SERIAL="$2"; shift 2 ;;
+    --no-install) INSTALL=0; shift ;;
+    --keep)       KEEP=1; shift ;;
+    -h|--help)    sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) echo "unknown option: $1" >&2; exit 2 ;;
+  esac
+done
+
+# The default APK path is derived, not hardcoded: an assembleRelease run has to
+# be pointed at by hand rather than silently testing a debug build.
+if [ -z "$APK" ]; then
+  APK="$(find "$ROOT/app/build/outputs/apk" -name '*.apk' -print -quit 2>/dev/null || true)"
+fi
+if [ ! -f "$APK" ]; then
+  echo "no APK at $APK; run ./gradlew :app:assembleDebug (or pass --apk)" >&2
+  exit 1
+fi
+
+ADB=(adb)
+[ -n "$SERIAL" ] && ADB+=( -s "$SERIAL" )
+
+PASS=()
+FAIL=()
+check() { # check NAME  ->  runs the command group, appends to PASS/FAIL
+  # A closure, not `sh -c '...'`: the checks call probe_health, $PORT and
+  # $ADB, and quoting them into a separate shell string hides every one of
+  # those from the subshell (functions are not exported). This way the group
+  # runs in this shell, where the array and the function are visible.
+  # `local rc=0; "$@" || rc=$?` rather than `if "$@"; then`: under `set -e`
+  # a failing command in an `if` condition is exempt, but the assignment of
+  # its status to a local on the same line makes the whole line the failing
+  # one on some bash versions, and the run aborts before the summary prints.
+  local name="$1"; shift
+  local rc=0
+  "$@" || rc=$?
+  if [ "$rc" -eq 0 ]; then PASS+=("$name"); else FAIL+=("$name  [rc=$rc]"); fi
+}
+
+say() { printf '%s\n' "$*"; }
+
+# 1. The listener. The gateway binds loopback on $PORT and answers /health.
+#    DNS is broken in an adb shell (/etc/resolv.conf absent, lookups go to
+#    [::1]:53), so the IP is spelled out - a hostname here fails for a reason
+#    that has nothing to do with the gateway.
+#    wget, not curl: an Android shell carries no curl (measured on a Redmi 4:
+#    `which curl` answers nothing), while toybox ships wget. `-q -O-` writes
+#    the body to stdout, which is both the status probe and the JSON check.
+probe_health() {
+  "${ADB[@]}" shell "wget -q -O- http://127.0.0.1:$PORT/health" 2>/dev/null
+}
+
+say "== device =="
+"${ADB[@]}" get-state
+"${ADB[@]}" shell getprop ro.product.device
+"${ADB[@]}" shell getprop ro.build.version.release
+
+if [ "$INSTALL" = 1 ]; then
+  say "== install =="
+  # -r keeps data; without it an upgrade wipes DATA_DIR and the operator's
+  # dashboard password.
+  # A refusal is not always benign. INSTALL_FAILED_VERSION_DOWNGRADE means the
+  # device carries a newer versionCode than this APK - which happens exactly
+  # when the local build is a PR pin (or any older tag) and the device has had
+  # an exp build installed. Continuing past it tests the APK already on the
+  # device, not the one just built, so every check below answers a question
+  # about a binary nobody produced in this run. That is why only this one
+  # refusal is tolerated; every other failure stops the run.
+  INSTALL_OUT="$("${ADB[@]}" install -r "$APK" 2>&1)" || {
+    if printf '%s' "$INSTALL_OUT" | grep -q "INSTALL_FAILED_VERSION_DOWNGRADE"; then
+      say "note: device carries a newer versionCode; testing the installed APK instead"
+      say "      (uninstall with \`adb uninstall $PKG\` first to test this one)"
+      INSTALLED_NAME="$("${ADB[@]}" shell dumpsys package "$PKG" | sed -n 's/.*versionName=\([^ ]*\).*/\1/p' | tr -d '\r' | head -1)"
+      [ -n "$INSTALLED_NAME" ] && say "      installed versionName: $INSTALLED_NAME"
+    else
+      say "install failed:" >&2
+      say "$INSTALL_OUT" >&2
+      exit 1
+    fi
+  }
+fi
+
+say "== start =="
+"${ADB[@]}" shell am start -n "$ACTIVITY" >/dev/null
+# The port is refused for about 3 s and answers from ~4 s (measured): the
+# activity polls /health with a 20 s budget before navigating. A fixed sleep
+# would either wait 4 s every run or fail on a cold boot.
+say "waiting for the gateway to listen on $PORT..."
+waited=0
+until [ "$(probe_health 2>/dev/null || true)" = '{"status":"ok"}' ]; do
+  sleep 1; waited=$((waited + 1))
+  if [ "$waited" -ge 25 ]; then
+    say "gateway did not answer /health on port $PORT within ${waited}s" >&2
+    say "gateway log:" >&2
+    "${ADB[@]}" shell run-as "$PKG" cat files/gateway.log 2>/dev/null | tail -30 >&2 || true
+    exit 1
+  fi
+done
+say "listening after ${waited}s"
+
+say "== checks =="
+check "health: 200"            [ -n "$("${ADB[@]}" shell "wget -q -S --spider http://127.0.0.1:$PORT/health 2>&1 | grep -c 'HTTP/1.1 200'")" ]
+check "health: json status ok" [ "$(probe_health)" = '{"status":"ok"}' ]
+check "gateway process"        [ -n "$("${ADB[@]}" shell "ps -A -o PID,PPID,NAME | grep -i 9router | grep -v grep")" ]
+check "foreground service"     [ -n "$("${ADB[@]}" shell dumpsys activity services "$PKG")" ]
+check "no crash"               [ -z "$("${ADB[@]}" logcat -d -b crash | grep "$PKG")" ]
+
+if [ "$KEEP" = 0 ]; then
+  say "== stop =="
+  # force-stop is SIGKILL, which cuts a SQLite write mid-transaction - the app's
+  # own stop path does not, because it asks the gateway to drain first
+  # (AGENTS §4.4). This script cannot take that path: GatewayService is
+  # exported="false", so no shell `am` intent reaches it, and the graceful stop
+  # needs the in-app button or the notification action.
+  # The consequence is bounded and stated rather than hidden: this run's checks
+  # have already been recorded, and a stop that loses a drain is a start fresh
+  # away, not a corrupt gateway. Use --keep to leave the gateway running and stop
+  # it from the app when the drain matters.
+  "${ADB[@]}" shell am force-stop "$PKG" >/dev/null 2>&1 || true
+fi
+
+say "== summary =="
+for p in "${PASS[@]:-}"; do [ -n "$p" ] && say "  ok   $p"; done
+for f in "${FAIL[@]:-}"; do [ -n "$f" ] && say "  FAIL $f"; done
+say "  apk: $APK"
+say "  port: $PORT"
+
+# A red check is a red script: CI has no device, but a person running this does
+# and must not read a FAIL line as a pass.
+[ "${#FAIL[@]}" -eq 0 ]

@@ -334,6 +334,29 @@
                         android:textAppearance="?attr/textAppearanceBodySmall"
                         android:textColor="?android:attr/textColorSecondary" />
 
+                    <!--
+                      Gateway log verbosity. Off by default: it is volume, and
+                      the one thing it buys is the debug line a tunnel probe
+                      writes when it fails - which is the difference between
+                      "DNS did not resolve" and "no health path answered".
+                      Neither is visible at info level.
+                    -->
+                    <com.google.android.material.materialswitch.MaterialSwitch
+                        android:id="@+id/switch_debug_log"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="20dp"
+                        android:minHeight="48dp"
+                        android:text="@string/field_debug_log"
+                        android:textAppearance="?attr/textAppearanceBodyMedium" />
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:text="@string/debug_log_hint"
+                        android:textAppearance="?attr/textAppearanceBodySmall"
+                        android:textColor="?android:attr/textColorSecondary" />
+
                     <View
                         android:layout_width="match_parent"
                         android:layout_height="1dp"

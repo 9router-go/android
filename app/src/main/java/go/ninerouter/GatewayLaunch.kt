@@ -39,6 +39,14 @@ object GatewayLaunch {
             "HOST" to config.host,
             "PORT" to config.portOrDefault().toString(),
         )
+        // The gateway reads LOG_LEVEL once, at init. A debug line is the only
+        // thing on the whole tunnel path that says where a probe failed - DNS,
+        // or the health request - and a gateway running at info never writes
+        // it. Off by default because it is volume, and it only takes effect on
+        // the next start.
+        if (config.debugLog) {
+            env["LOG_LEVEL"] = "debug"
+        }
         // The gateway has no /etc/resolv.conf on Android, so without an explicit
         // nameserver it dials [::1]:53 and every outbound call fails as a
         // connection refusal. The framework knows the real servers; the gateway
