@@ -13,6 +13,27 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # Robolectric fetches its android runtime jar from Maven Central at test
+      # *runtime*, not build time, so a Gradle dependency cache does not cover
+      # it. Robolectric 4.13 resolves `android-all-instrumented`, and it lands
+      # under ~/.m2/repository/org/robolectric - which is why this path is the
+      # whole `org/robolectric` subtree rather than an `android-all` directory:
+      # that one is for the pre-4.13 artifact name and would cache nothing.
+      # Without this, every run re-downloads ~90 MB, and one throttled or
+      # timed-out request fails *every* Robolectric test with an IOException at
+      # MavenArtifactFetcher - a red build unrelated to the change under it,
+      # which passes locally only because the workstation's ~/.m2 already
+      # holds the jar.
+      - name: Cache the Robolectric Maven artifacts
+        # v6, same reason as checkout/upload-artifact: the v4 line ran on
+        # Node 20, which the runners force onto Node 24 and warn about.
+        uses: actions/cache@v6
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ runner.os }}-${{ hashFiles('app/build.gradle') }}
+          restore-keys: |
+            robolectric-${{ runner.os }}-
+
       - name: Set up JDK 17
         # v6: the v4 line ran on Node 20, which the runners force onto Node 24
         # and warn about on every run. `cache` and `gpg` were removed from the
