@@ -10,6 +10,15 @@ It is **not** the gateway. The Go source lives in
 [`luqman-v1/9router-go`](https://github.com/luqman-v1/9router-go), and this repo
 consumes its releases. That has one consequence worth stating plainly:
 
+> **`luqman-v1/9router-go` is the only release source.** A second repository,
+> `9router-go/openwrt`, publishes under the same tags but ships OpenWrt `.ipk`
+> packages only and *downloads* its binaries from `luqman-v1/9router-go` (see
+> its `docs/RELEASE-ASSETS.md` and `version.json`). No release there carries
+> `9router-go-android-arm64`. Pointing `fetch-gateway.sh`, the release
+> workflow's `resolve`, or the in-app updater at it fails with
+> "release reports no android-arm64 asset" — a missing-asset error that reads
+> like a version problem and is not.
+
 > **The gateway is the source of truth for every wire contract.** An endpoint
 > path, a request field, a status code or a response shape is not decided here.
 > When the app and the gateway disagree, the gateway is right — read its handler

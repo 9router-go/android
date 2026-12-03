@@ -10,6 +10,17 @@ shows its dashboard, and reports its state. The gateway itself lives in
 [`luqman-v1/9router-go`](https://github.com/luqman-v1/9router-go) and is the
 source of truth for every endpoint this app calls.
 
+There is also a
+[`9router-go/openwrt`](https://github.com/9router-go/openwrt) repository, and it
+publishes releases under the same tags. It is **not** the source of the Android
+binary: it packages OpenWrt `.ipk` files and its `Makefile` *downloads* the
+release binaries from `luqman-v1/9router-go` — its own `docs/RELEASE-ASSETS.md`
+and `version.json` point back there. None of its releases carries
+`9router-go-android-arm64`. Every pipeline in this repository — `resolve`,
+`scripts/fetch-gateway.sh`, the in-app updater — reads `luqman-v1/9router-go`,
+and pointing any of them at the OpenWrt repository fails with a missing asset
+rather than a wrong version.
+
 Contributors and agents: read [`AGENTS.md`](AGENTS.md) before changing
 anything. It carries the rules that fail silently — where an executable may
 live, how the gateway version is resolved, and what must never reach a log.
