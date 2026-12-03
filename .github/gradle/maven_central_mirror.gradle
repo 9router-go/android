@@ -1,0 +1,91 @@
+// Takes what Gradle would download from Maven Central from Google's mirror,
+// and from Maven Central itself only what the mirror does not have yet.
+//
+// Why this exists rather than a cache: a cache means hitting Maven Central
+// less often, not never. Every new dependency, every version bump and every
+// file a cache happens to miss still comes from repo.maven.apache.org, and
+// GitHub's hosted runners share their egress addresses with everyone else's
+// jobs - so Sonatype returns 429 for traffic this repository did not cause.
+// Gradle will not retry (gradle/gradle#39083 is closed as not planned), and
+// a 429 fails the whole configure phase before a single Kotlin line is
+// compiled, so retrying the workflow only re-buys the same refusal. The
+// mirrors are listed in Maven Central's own repository-metadata.xml.
+//
+// Maven Central stays in the list, last: the mirror is a daily copy, so a
+// dependency released hours ago answers 404 there. It is an unsupported
+// product with no SLA, which is why it replaces rather than supplants.
+//
+// Gradle 8.7 is this project's wrapper, so the <mirror> support added in 9.8
+// is not available; an init script is the mechanism that works here.
+
+def central = ~/^https:\/\/(repo\.maven\.apache\.org|repo1\.maven\.org)\/maven2\/?/
+def mirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+def fallback = 'mavenCentralBehindMirror'
+
+def addFallback = { repositories ->
+    repositories.maven {
+        name = fallback
+        url = 'https://repo.maven.apache.org/maven2/'
+    }
+}
+
+// Rewrites a Maven Central URL to the mirror in place, so google() and the
+// other repositories keep their order.
+def toMirror = { repositories ->
+    def hasFallback = false
+    // all, not configureEach: a configureEach action may not add or move a
+    // repository.
+    repositories.all { repository ->
+        if (repository.name == fallback) {
+            return
+        }
+        if (repository instanceof MavenArtifactRepository) {
+            def url = repository.url.toString()
+            if (url =~ central) {
+                repository.url = url.replaceFirst(central, mirror)
+                if (!hasFallback) {
+                    hasFallback = true
+                    addFallback(repositories)
+                    return
+                }
+            }
+        }
+        // Keep Maven Central last when the build adds a repository later.
+        def last = repositories.findByName(fallback)
+        if (hasFallback && !repositories.last().is(last)) {
+            repositories.remove(last)
+            repositories.add(last)
+        }
+    }
+}
+
+// settings.buildscript is the plugin classpath this workflow resolves first,
+// and it is where run #26 (47130651651) got its 429 - so it is rewritten along
+// with the rest.
+beforeSettings { settings ->
+    toMirror(settings.buildscript.repositories)
+    toMirror(settings.pluginManagement.repositories)
+    toMirror(settings.dependencyResolutionManagement.repositories)
+}
+
+// The Gradle Plugin Portal answers 303 See Other with an address on
+// repo.maven.apache.org for every artifact it does not host itself, and
+// Gradle follows that redirect silently - the build log only shows
+// plugins.gradle.org. Merely rewriting the declared repositories never sees
+// those trips, so when a build declares no plugin repositories the mirror and
+// Maven Central go in front of the portal. The portal itself is left as it is:
+// the mirror carries only Maven Central, and pointing the portal at it fails
+// on the first plugin.
+settingsEvaluated { settings ->
+    if (settings.pluginManagement.repositories.isEmpty()) {
+        settings.pluginManagement.repositories { repositories ->
+            repositories.maven { url = mirror }
+            addFallback(repositories)
+        }
+    }
+}
+
+allprojects { project ->
+    toMirror(project.buildscript.repositories)
+    toMirror(project.repositories)
+}
