@@ -32,5 +32,21 @@ app/src/main/jniLibs/
 .idea/
 *.iml
 
+# Local drafts and experiment checkouts. A second working tree inside the
+# repository (a sibling build, a scratch copy for testing a signing config)
+# carries the same keystore and signing-config.properties the gitignore above
+# protects, so an ignored name under it protects nothing: the folder is a
+# copy of the repo that a `git add -A` would commit wholesale. Naming the
+# scratch folder, not a pattern inside it, is what keeps it out.
+experimental/
+scratch/
+
+# Editor and shell leftovers, plus the backups an in-place edit leaves.
+*.bak
+*.orig
+*.rej
+*.swp
+*~
+
 # Written by scripts/fetch-gateway.sh: the tag the build actually downloaded.
 gateway-version.txt

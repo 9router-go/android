@@ -63,15 +63,49 @@ jobs:
       # luqman-v1/9router-go is what starts a new app build. The resolved tag is
       # written to gateway-version.txt, which is what BuildConfig.GATEWAY_VERSION
       # reports - the APK names the version it actually carries.
-      - name: Fetch the latest gateway release
-        run: bash scripts/fetch-gateway.sh
-      - name: Report the gateway version
-        run: echo "gateway $(cat gateway-version.txt)"
+      #
+      # A pull request is the one case that must not resolve. Resolving answers
+      # "does the newest gateway build", which is a release question, not a PR
+      # question: a new tag upstream turns every open PR red with no change
+      # under test, and the red is indistinguishable from a real break. The
+      # daily release schedule already answers the newest-gateway question, so
+      # here a PR pins the committed fallback in gradle.properties and builds
+      # against that instead. The newest upstream tag is still read and
+      # reported, so drift between the two is visible rather than silent.
+      # main keeps resolving: its pushes are what validate the newest tag.
+      - name: Resolve the gateway version
+        run: |
+          set -euo pipefail
+          EVENT="${{ github.event_name }}"
+          if [ "$EVENT" = "pull_request" ]; then
+            PIN="$(sed -n 's/^gatewayVersion=//p' gradle.properties | tr -d '[:space:]')"
+            if [ -z "$PIN" ]; then
+              echo "gradle.properties names no gatewayVersion fallback; a PR cannot pin one" >&2
+              exit 1
+            fi
+            echo "pinning v$PIN for the pull_request event"
+            NEWEST="$(curl -fsSL "https://api.github.com/repos/luqman-v1/9router-go/releases?per_page=1" | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -1 || true)"
+            if [ -n "$NEWEST" ] && [ "v$PIN" != "$NEWEST" ]; then
+              echo "::notice::newest upstream gateway is $NEWEST, this PR pins v$PIN (gradle.properties)"
+              echo "note: newest upstream is $NEWEST, this build tests v$PIN"
+            fi
+            GATEWAY_VERSION="v$PIN" bash scripts/fetch-gateway.sh
+            echo "gateway $(cat gateway-version.txt) (pinned)"
+          else
+            bash scripts/fetch-gateway.sh
+            echo "gateway $(cat gateway-version.txt) (resolved newest)"
+          fi
       # The tunnel binary has to ship inside the APK: nativeLibraryDir is the
       # only directory an app may exec() from since API 29. Built static so it
       # runs under Bionic.
       - name: Build the bundled cloudflared
         run: bash scripts/build-cloudflared.sh
+
+      # A declaration nobody reads is dead weight the app ships. It runs before
+      # the expensive steps because it is one file and a Python walk, and a red
+      # answer there saves a compile nobody needed.
+      - name: Check for orphan strings
+        run: bash scripts/check-strings.sh
 
       - name: Compile
         run: ./gradlew :app:compileDebugKotlin --no-daemon

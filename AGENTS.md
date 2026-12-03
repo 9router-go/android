@@ -45,7 +45,7 @@ consumes its releases. That has one consequence worth stating plainly:
 | UI | AppCompat + Material, Fragments | no Compose |
 | Async | Kotlin coroutines + `lifecycleScope` | |
 | HTTP | OkHttp 4.12 | |
-| Tests | JUnit 4.13.2 + Robolectric 4.13 | 30 suites, JVM only |
+| Tests | JUnit 4.13.2 + Robolectric 4.13 | 34 suites, 248 tests, JVM only |
 | Default port | `20130` | operator-configurable |
 
 ## 3. Commands
@@ -60,13 +60,38 @@ GATEWAY_VERSION=v1.9.18-exp.3 bash scripts/fetch-gateway.sh   # pin one build
 bash scripts/build-cloudflared.sh
 CLOUDFLARED_SRC=/path/to/cloudflared bash scripts/build-cloudflared.sh
 
-./gradlew :app:testDebugUnitTest      # the gate: 30 suites
+./gradlew :app:testDebugUnitTest      # the gate: 34 suites
 ./gradlew :app:assembleDebug          # APK at app/build/outputs/apk/debug/
 ./gradlew :app:compileDebugKotlin     # fastest syntax/type check
+bash scripts/check-strings.sh         # no orphan string, and no layout referencing a removed one
+bash scripts/verify-device.sh         # device: install, listen, five assertions (needs adb + a device)
 ```
 
 `local.properties` with `sdk.dir=` is required and gitignored. CI does not need
 it — the workflow points at the runner's SDK.
+
+### 3.1 Determinism in CI
+
+A `pull_request` build pins the gateway version from the `gatewayVersion=`
+fallback in `gradle.properties`; a push to `main` resolves the newest release.
+Resolving on a PR answers a release question on a change under test: a new
+gateway tag upstream turns every open PR red with nothing in that PR to blame,
+and the red is indistinguishable from a real break. The pin is what keeps a red
+build attributable to the diff.
+
+Two rules follow, and both are load-bearing:
+
+- **MUST** keep `gatewayVersion=` in `gradle.properties` at a tag that exists.
+  A PR with a blank or missing fallback fails the resolve step outright, because
+  there is nothing honest to pin — the build would rather refuse than resolve.
+- **MUST** bump that fallback when you want a PR tested against a newer
+  gateway. The daily release schedule is what follows upstream; the pin is what
+  a PR is tested against, and the `::notice` the step emits when the two differ
+  is the drift signal, not a warning to suppress.
+
+Local builds without `scripts/fetch-gateway.sh` already fall back to the same
+value, so an IDE sync, a `testDebugUnitTest` run and a PR all report the same
+version.
 
 ## 4. Golden rules
 
@@ -105,8 +130,23 @@ app home is write-xor-execute, and a process started from there dies with
 - **MUST** build it static: `CGO_ENABLED=0 GOOS=linux GOARCH=arm64`. That is the
   same recipe as the gateway binary, for the same reason — a static Go binary has
   no libc to resolve.
-- `NATIVE_LIB_DIR` is how the gateway learns where to look. `GatewayLaunch.env`
-  sets it; do not drop it.
+- The gateway finds cloudflared by `exec.LookPath`, then `DATA_DIR/bin`. Neither
+  works here on its own: the APK ships it as `jniLibs/arm64-v8a/libcloudflared.so`,
+  which the installer extracts to `nativeLibraryDir`, and `DATA_DIR` may be an
+  operator-chosen folder on external storage, which is mounted `noexec`.
+- So `GatewayLaunch.stageCloudflared` copies it to **`filesDir/bin`** and
+  `GatewayLaunch.env` prepends that directory to **`PATH`**. That is the hook —
+  there is no `NATIVE_LIB_DIR` anywhere in this repository, and an earlier version
+  of this file said otherwise; an agent acting on it would look for a variable
+  that does not exist and might "restore" it into the wrong place. Read
+  `GatewayLaunch.kt` for the rest of the environment the tunnel needs:
+  `TMPDIR` (Go falls back to `/data/local/tmp`, which an app cannot create in),
+  `TUNNEL_DNS_RESOLVER_ADDRS` (cloudflared has no `/etc/resolv.conf`, so it dials
+  `[::1]:53` and every lookup refuses) and `SSL_CERT_DIR` (Go looks for a Linux CA
+  bundle Android does not have). All three fail *before* cloudflared ever
+  connects, and each one reads as a broken tunnel rather than its real cause.
+- **MUST NOT** stage it under external storage or `DATA_DIR/bin`: `noexec` there
+  means the binary is found and then refused at `exec`.
 
 ### 4.4 Fragment lifecycle
 
@@ -175,6 +215,9 @@ app home is write-xor-execute, and a process started from there dies with
 | `GatewayBinary.kt` | resolves the executable | must return the installer copy only | never reintroduce a staged path |
 | `app/build.gradle` | SDK levels, jniLibs packaging | `targetSdk` and `useLegacyPackaging` are load-bearing | see §4.1 |
 | `scripts/fetch-gateway.sh` | version resolution | must resolve, not pin | run it, read `gateway-version.txt` |
+| `GatewayService.kt`'s `execFallback` | the retry-with-bundled decision | the one `RETHROW` case is the bundled binary failing; retrying that reruns the same bytes and reads as a hang. The effects around it (delete, sidecar clear, command rewrite) are device-only | `ExecFallbackTest`; see §4.1 |
+| `scripts/check-strings.sh` | string corpus | removes a string a layout reads → aapt fails; removing a layout reference → orphan returns silently | run it before every `values/` edit |
+| `gradle.properties` | the `gatewayVersion=` fallback | it is what a pull request pins and what a local build without `fetch-gateway.sh` reports; a tag that does not exist makes every PR refuse to build (§3.1) | keep it at a real tag; bump it deliberately |
 | `app/src/main/java/go/ninerouter/InAppUpdater.kt` | the app's own update feed | `REPO` is this repo, `parseReleases` must still find the APK, `sha256For` is keyed by the exact asset name | 30 tests in `UpdateLogicTest`; see §4.8 |
 | `app/build.gradle` | release signing | `signingConfig` falls back to the debug key when `signing-config.properties` is absent — a per-machine key, so two builds cannot upgrade each other | a release build must report `CN=9router` |
 | `.github/workflows/release.yml` | resolve, sign, publish, prune | a release is a public artifact; `signing-config.properties` and the keystore must never be committed | `git check-ignore -v signing-config.properties` and `*.jks` |
@@ -207,6 +250,15 @@ app home is write-xor-execute, and a process started from there dies with
 - A layout test asserts what the screen must contain; a behaviour test asserts
   what the operator sees. Neither replaces a device check for anything that
   spawns a process, writes a file, or touches the WebView.
+- **A device-only decision belongs in a pure function.** When behaviour turns
+  on something a JVM cannot produce — `exec()` permission, a SELinux domain, a
+  real child process — extract the *decision* (which branch, which input) and
+  test that, leaving the effects with the device-only caller. `execFallback` is
+  the pattern: `GatewayService.startProcess` owns the delete, the sidecar clear,
+  the command rewrite and the retry, all of which need a device; the function
+  answers only "retry with the bundled binary, or rethrow". That split is what
+  lets `ExecFallbackTest` assert the `RETHROW` case — the one that, untested,
+  would rerun the same bytes and read as a hang.
 - **A changed assertion is a question, not an answer.** If a test is edited to
   match new behaviour, say which contract changed and why.
 
@@ -217,19 +269,18 @@ app home is write-xor-execute, and a process started from there dies with
    expected `lib/arm64-v8a/*.so`.
 3. Anything that starts a process, writes a file, or renders a WebView was
    checked **on a device**. The target is a Redmi 4 (`santoni`), Android 10,
-   API 29, non-root.
-4. The crash buffer is empty after the exercise:
-   `adb shell logcat -d -b crash | grep go.ninerouter.app`.
-5. CI is green (`Build and test` on `main`).
+   API 29, non-root. `bash scripts/verify-device.sh` runs the whole exercise
+   — install, listener, child process, foreground service, crash buffer — and
+   exits 1 on any failure, so a green run is the evidence rather than a
+   remembered sequence of `adb` commands.
+4. CI is green (`Build and test` on `main`).
 
 ## 9. Known debt
 
 | Item | Why it is still there |
 | --- | --- |
-| `TunnelRunner`, `TunnelRegistry`, `TunnelTokenConfig` | unreferenced since tunnels moved to the gateway API. Dead, not removed. |
-| `assets/webui/index.html` | the Tenants page, unreferenced by any code. Dead, and it is the out-of-scope selling surface. |
-| tenant strings in `values/strings.xml` | orphaned; no layout or code reads them. |
 | `targetSdk 28` | see §4.1 — vestigial but not free to change. |
+| `verify-device.sh` stops with `am force-stop` | SIGKILL, which cuts a SQLite write mid-transaction. The graceful stop cannot be reached from a shell: `GatewayService` is `exported="false"`, so no `am` intent arrives, and the drain needs the in-app button or the notification action. The script says so where it does it and offers `--keep` | export a stop action, or have the script drive the UI |
 | Release obligations live only in the workflow | signing, checksum, publish and asset prune are shell in `.github/workflows/release.yml`, nothing in Gradle. `./gradlew assembleRelease` alone produces none of them, so a local release build can silently omit a step the workflow performs. |
 | Channel switch on a device needs `-d` | `versionCode` is one sequence across channels, so `exp → stable` is a genuine downgrade the installer refuses by default. Android's behaviour, not a bug — but it means the two channels are not freely switchable. |
 | `openwrt` tags overlap the gateway's | `9router-go/openwrt` publishes under the same tags as `luqman-v1/9router-go` without carrying the Android binary. Only `luqman-v1` is a valid release source (§1). |

@@ -82,7 +82,7 @@ app/
   build.gradle                       minSdk 29, targetSdk 28 (deliberate), Kotlin
   proguard-rules.pro
   src/main/AndroidManifest.xml       permissions, service, host activity
-  src/main/java/go/ninerouter/       56 Kotlin files, grouped:
+  src/main/java/go/ninerouter/       53 Kotlin files, grouped:
     host & navigation
       AppHostActivity.kt             one host: bottom nav (App + Dashboard), drawer
       PermissionFlow.kt              the notification ask and its API-level branches
@@ -112,8 +112,7 @@ app/
       InAppUpdater.kt               APK install and gateway-binary staging
       UpdateConfig.kt               the stable/experimental channel filter
     tunnels
-      TunnelRegistry.kt / TunnelModel.kt / TunnelApiClient.kt / TunnelRunner.kt
-      TunnelTokenConfig.kt / TunnelBackup.kt
+      TunnelModel.kt / TunnelApiClient.kt / TunnelBackup.kt
     data & logs
       DataDirStore.kt / DataDirMigrator.kt / DataDirBackup.kt
       CliToken.kt                  token derivation parity with the Go side
@@ -125,14 +124,16 @@ app/
       ChangelogDialog.kt / DonateDialog.kt / ExitDialog.kt / RemoveLocationDialog.kt
       DnsProxy.kt / DnsServers.kt   loopback resolver for the child's lookups
       TelegramClient.kt             release notifications
-  src/main/assets/                   CHANGELOG.md (byte-identical to upstream), marked.min.js
+  src/main/assets/                   marked.min.js (the changelog is fetched, not shipped)
   src/main/res/                      layout, strings, theme, drawable, vector icon
-    font/                            Plus Jakarta Sans (OFL), JetBrains Mono, Inter
+    font/                            Plus Jakarta Sans (OFL), JetBrains Mono
   src/main/jniLibs/arm64-v8a/        lib9router.so, libcloudflared.so (build output, gitignored)
-  src/test/java/go/ninerouter/       32 Robolectric + JVM test suites
+  src/test/java/go/ninerouter/       34 Robolectric + JVM test suites
 scripts/
   fetch-gateway.sh                   downloads + SHA-256 verifies the pinned release
   build-cloudflared.sh               builds the bundled tunnel daemon
+  check-strings.sh                   no orphan string, and no layout referencing a removed one
+  verify-device.sh                   the device check: install, listen, five assertions
 ```
 
 ## One host, two tabs
@@ -306,7 +307,7 @@ one in full.
 
 ## Tests
 
-32 unit tests (`app/src/test/`) cover the logic that is invisible at runtime:
+34 unit test suites (248 tests, `app/src/test/`) cover the logic that is invisible at runtime:
 the channel filter, the numeric version compare, the release-feed parser against
 both JSON shapes GitHub returns, the checksum lookup both install paths share,
 the staged-binary lifecycle (version record, zero-length file refused, second
@@ -362,6 +363,15 @@ tag's `9router-go-android-arm64`, verifies its `SHA256SUMS.txt`, and writes the
 tag to `gateway-version.txt`. `gradle.properties` keeps a fallback for a build
 that runs without the script. `GATEWAY_VERSION=v<tag>` pins one build.
 
+**A pull request is the one case that does not resolve.** It pins the
+`gradle.properties` fallback instead, because resolving there answers a release
+question on a change under test: a new gateway tag upstream turns every open PR
+red with nothing in that PR to blame, and the red is indistinguishable from a
+real break. The step still reads the newest upstream tag and emits a
+`::notice` when the two differ, so the drift is visible rather than silent.
+A push to `main` keeps resolving — that is what validates the newest tag, and it
+is what the daily release schedule runs on.
+
 Requirements: JDK 17, Android SDK (platform 34 + build-tools 34.0.0), and
 `ANDROID_HOME` pointing at the SDK. `sdk.dir` in `local.properties` overrides it, and that file is gitignored
 because the path is per-machine.
@@ -392,21 +402,26 @@ minSdk and its locale-independent formatting.
 ## Install and verify
 
 ```bash
-adb install -r app/build/outputs/apk/debug/app-debug.apk
-adb shell am start -n go.ninerouter.app/.AppHostActivity
+bash scripts/verify-device.sh
 ```
 
-There is no `scripts/verify-android.sh`. What replaced it is the build itself
-plus what it proves: the APK's `lib/arm64-v8a/lib9router.so` is the gateway this
-app actually runs, and `fetch-gateway.sh` already verified its SHA-256 against
-the release's `SHA256SUMS.txt` before it was ever packaged, so a device
-verification is a smoke check rather than a provenance proof. To confirm the
-child process and its listener on a device:
+One script does the whole device check: install (`-r`, so data and the stored
+dashboard password survive), start the host, wait for the listener, and report
+five checks — the gateway's `/health`, the child process, the foreground
+service, and a crash buffer that does not name this app. It exits 1 on any
+failure, so it can gate a release. `--apk`, `--port`, `--serial` (`ANDROID_SERIAL`
+also works), `--no-install`, `--keep` skip steps that need no repeat.
 
 ```bash
 adb shell run-as go.ninerouter.app cat files/gateway.log | head   # gateway log
 adb shell dumpsys activity services go.ninerouter.app            # foreground service
 ```
+
+What the script does **not** prove is provenance. The APK's
+`lib/arm64-v8a/lib9router.so` is the gateway this app actually runs, and
+`fetch-gateway.sh` verified its SHA-256 against the release's
+`SHA256SUMS.txt` before it was ever packaged — the script checks the process is
+serving, not that the binary is the one that was published.
 
 The gateway's own `/health` on `127.0.0.1:<PORT>` answers from the device's
 shell, which needs the port, not DNS — DNS is broken in an `adb shell` (see Known
@@ -478,7 +493,7 @@ Two things forced it, both found here rather than assumed:
   could not start, on a repository whose blobs were already correct and whose CI,
   checking out on Linux, was unaffected. Declaring the ending in the repository
   overrides the machine's setting, which is why it is needed even so.
-- **Four of the six fonts were not fonts.** `plus_jakarta_sans_{regular,medium,
+- **Four of the five fonts were not fonts.** `plus_jakarta_sans_{regular,medium,
   semibold,bold}.ttf` were GitHub "Page not found" HTML pages, committed by a
   fetch that failed silently and were then checked out with `.ttf` in a binary
   rule's absence. They were referenced by 64 `android:fontFamily` attributes
@@ -490,9 +505,6 @@ actually use — 26 KB each where the originals were 226 KB of HTML. Each was
 verified as static (no `fvar`), with the correct `OS/2.usWeightClass`, the right
 name records, and monotonically wider `A` bounds from 400 to 700 so the four are
 demonstrably distinct weights rather than four copies of one.
-
-`inter_regular.ttf` is a valid font but is referenced by nothing; it is kept
-because it is correct and small, not because a screen needs it.
 
 `fonts-OFL.txt` carries the SIL Open Font License the two of them require. It
 lives at the repository root, not under `res/font/`: a non-resource file inside a
