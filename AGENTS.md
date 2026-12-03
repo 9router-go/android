@@ -70,7 +70,23 @@ bash scripts/verify-device.sh         # device: install, listen, five assertions
 `local.properties` with `sdk.dir=` is required and gitignored. CI does not need
 it — the workflow points at the runner's SDK.
 
-### 3.1 Determinism in CI
+### 3.1 Committing and landing changes
+
+**MUST** land work through a pull request. This repository is shared: more than
+one person and one agent commit to `main`, so a direct push is a change nobody
+reviewed and CI never ran on. Commit locally, push a branch, open the PR.
+
+**MUST NOT** push `main` (or any branch) without the operator naming the branch
+and authorising the push in that turn. "Update the repo" is not that
+authorisation.
+
+- Branch, commit, push the branch: `git push -u origin <branch>`
+- Open the PR: `gh pr create --fill` (or `--title`/`--body`)
+- If the push is refused as non-fast-forward, **do not force**: fetch, read the
+  foreign commit, then rebase onto it and re-run the gate before pushing the
+  branch again. A foreign commit on `main` is the case a PR exists to expose.
+
+### 3.2 Determinism in CI
 
 A `pull_request` build pins the gateway version from the `gatewayVersion=`
 fallback in `gradle.properties`; a push to `main` resolves the newest release.
@@ -217,7 +233,7 @@ app home is write-xor-execute, and a process started from there dies with
 | `scripts/fetch-gateway.sh` | version resolution | must resolve, not pin | run it, read `gateway-version.txt` |
 | `GatewayService.kt`'s `execFallback` | the retry-with-bundled decision | the one `RETHROW` case is the bundled binary failing; retrying that reruns the same bytes and reads as a hang. The effects around it (delete, sidecar clear, command rewrite) are device-only | `ExecFallbackTest`; see §4.1 |
 | `scripts/check-strings.sh` | string corpus | removes a string a layout reads → aapt fails; removing a layout reference → orphan returns silently | run it before every `values/` edit |
-| `gradle.properties` | the `gatewayVersion=` fallback | it is what a pull request pins and what a local build without `fetch-gateway.sh` reports; a tag that does not exist makes every PR refuse to build (§3.1) | keep it at a real tag; bump it deliberately |
+| `gradle.properties` | the `gatewayVersion=` fallback | it is what a pull request pins and what a local build without `fetch-gateway.sh` reports; a tag that does not exist makes every PR refuse to build (§3.2) | keep it at a real tag; bump it deliberately |
 | `app/src/main/java/go/ninerouter/InAppUpdater.kt` | the app's own update feed | `REPO` is this repo, `parseReleases` must still find the APK, `sha256For` is keyed by the exact asset name | 30 tests in `UpdateLogicTest`; see §4.8 |
 | `app/build.gradle` | release signing | `signingConfig` falls back to the debug key when `signing-config.properties` is absent — a per-machine key, so two builds cannot upgrade each other | a release build must report `CN=9router` |
 | `.github/workflows/release.yml` | resolve, sign, publish, prune | a release is a public artifact; `signing-config.properties` and the keystore must never be committed | `git check-ignore -v signing-config.properties` and `*.jks` |
