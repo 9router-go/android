@@ -332,6 +332,24 @@ class DashboardApi(private val api: ApiClient) {
         const val DETAILS_LIMIT = 20
 
         /**
+         * The gateway's batch CLI-tool status route.
+         *
+         * `all-statuses`, not `statuses`: the gateway registers
+         * `GET /api/cli-tools/all-statuses` (internal/handlers/router.go).
+         * A call to the shorter spelling 404s.
+         */
+        internal const val PATH_CLI_TOOL_STATUSES = "/api/cli-tools/all-statuses"
+
+        /**
+         * The gateway's per-connection usage route, with the connection id
+         * appended.
+         *
+         * The usage read lives under `/api/usage/{connectionId}`
+         * (internal/handlers/dashboard/routes.go), not under `/api/connections/`.
+         */
+        internal const val PATH_CONNECTION_USAGE = "/api/usage/"
+
+        /**
          * Percent-encodes a query value.
          *
          * Named because a period string is the only value this class puts in a
@@ -348,7 +366,7 @@ class DashboardApi(private val api: ApiClient) {
 
     // ── Quota ───────────────────────────────────────────────────────────
 
-    suspend fun connectionUsage(connectionId: String): ConnectionUsage = when (val r = api.get("/api/connections/$connectionId/usage")) {
+    suspend fun connectionUsage(connectionId: String): ConnectionUsage = when (val r = api.get("$PATH_CONNECTION_USAGE$connectionId")) {
         is ApiClient.Result.Ok -> ConnectionUsage.from(r.body)
         else -> ConnectionUsage.empty()
     }
@@ -687,7 +705,7 @@ class DashboardApi(private val api: ApiClient) {
 
     // ── CLI Tools ───────────────────────────────────────────────────────
 
-    suspend fun cliToolsStatuses(): ApiClient.Result = api.get("/api/cli-tools/statuses")
+    suspend fun cliToolsStatuses(): ApiClient.Result = api.get(PATH_CLI_TOOL_STATUSES)
 }
 
 // ── Response data classes ───────────────────────────────────────────────
