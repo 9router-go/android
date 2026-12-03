@@ -86,6 +86,14 @@ authorisation.
   foreign commit, then rebase onto it and re-run the gate before pushing the
   branch again. A foreign commit on `main` is the case a PR exists to expose.
 
+**MUST** follow the organisation's commit and PR title convention, which is
+Conventional Commits: `type(scope): subject`, lowercase, imperative, no trailing
+period. `feat`, `fix`, `docs`, `chore`, `perf`, `refactor`, `test`, `style`, `ci`
+are all in use upstream. The scope is the area touched (`api`, `agents`, `tunnel`,
+`ci`, `updater`, `db`, `web`), and it is omitted when the change is repo-wide.
+Closed issues are named the way the other repositories name them: a trailing
+`(Closes #N)` for an issue, a trailing `(#N)` for another PR.
+
 ### 3.2 Determinism in CI
 
 A `pull_request` build pins the gateway version from the `gatewayVersion=`
