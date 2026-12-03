@@ -3,7 +3,33 @@ plugins {
     id 'org.jetbrains.kotlin.android'
 }
 
+// One keystore for every build. A debug keystore is generated per machine, so
+// two builds of the same signing identity are impossible: each new machine
+// got a new private key, and the two release builds of the same tag could only
+// replace each other on a device after an uninstall - which is also what the
+// updater cannot do.
+//
+// `signing-config.properties` (never committed - see .gitignore) names that
+// keystore. When it is absent the build keeps using the development key, so an
+// IDE sync still works; it is only a *release* build that needs the file.
+// CI writes the file from the repository secret before assembling.
+def signingPropsFile = rootProject.file("signing-config.properties")
+def signingProps = new Properties()
+if (signingPropsFile.exists()) {
+    signingPropsFile.withInputStream { signingProps.load(it) }
+}
+
 android {
+    signingConfigs {
+        release {
+            if (signingPropsFile.exists()) {
+                storeFile rootProject.file(signingProps['RELEASE_STORE_FILE'])
+                storePassword signingProps['RELEASE_STORE_PASSWORD']
+                keyAlias signingProps['RELEASE_KEY_ALIAS']
+                keyPassword signingProps['RELEASE_KEY_PASSWORD']
+            }
+        }
+    }
     namespace 'go.ninerouter.app'
     // androidx.core 1.12 requires compiling against API 34. The runtime floor
     // stays at 29 because that is what the target device runs.
@@ -110,19 +136,12 @@ android {
         release {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
-            // No repository keystore, so the release is signed with the SDK's
-            // well-known debug key. That is deliberate and safe here: the
-            // well-known private key is public, which means anyone can sign
-            // the same way, so the signature proves nothing about provenance -
-            // but it *is* a signature, and an unsigned `app-release-unsigned.apk`
-            // cannot be installed at all, would break the updater's APK-install
-            // path.
-            //
-            // Moving to a real keystore later means adding `signingConfigs` with
-            // a `storeFile` from a repository secret, and switching the line
-            // below to it. The CI release job picks whichever key is configured
-            // here; nothing else in the pipeline names a keystore.
-            signingConfig = signingConfigs.debug
+            // The shared keystore when signing-config.properties names it, the
+            // SDK's debug key otherwise. Both are real signatures, so the APK
+            // is installable either way; only the shared one is *the same*
+            // signature across machines, which is what lets a stable build and
+            // an experimental build of the same app upgrade each other.
+            signingConfig = signingPropsFile.exists() ? signingConfigs.release : signingConfigs.debug
         }
     }
 

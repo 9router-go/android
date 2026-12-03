@@ -5,6 +5,14 @@
 build/
 local.properties
 captures/
+
+# The shared release keystore and its credentials. Never committed: a keystore
+# is the private half of the app's signing identity, and one in the history is
+# one anyone with a clone can use to publish an update under this app's name.
+# CI builds from the base64 of this file in the repository secret.
+*.jks
+*.keystore
+signing-config.properties
 .externalNativeBuild/
 .cxx/
 

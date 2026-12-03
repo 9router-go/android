@@ -108,6 +108,7 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Set up JDK 17
+        id: java
         uses: actions/setup-java@v6
         with:
           distribution: temurin
@@ -134,11 +135,31 @@ jobs:
       - name: Compile and test
         run: ./gradlew :app:testDebugUnitTest --no-daemon
 
-      # Release build, not debug. The debug keystore is the Android SDK's
-      # well-known one, so a release APK signed with it is still installable by
-      # anyone - and it is what lets the updater's APK-install path replace an
-      # app it installed itself, which a keystore this repository does not hold
-      # would not.
+      # One signing identity for every runner. Without this the release APK is
+      # signed with a debug keystore that is generated per machine, so a build
+      # on one runner could not upgrade a build from another - the updater
+      # would ask the user to uninstall first, which it cannot do.
+      - name: Decode the release keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.RELEASE_KEYSTORE_B64 }}
+          STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$KEYSTORE_B64" || { echo "RELEASE_KEYSTORE_B64 is empty" >&2; exit 1; }
+
+          printf '%s' "$KEYSTORE_B64" | base64 -d > 9router-release.jks
+          printf 'RELEASE_STORE_FILE=9router-release.jks\n'          >  signing-config.properties
+          printf 'RELEASE_STORE_PASSWORD=%s\n' "$STORE_PASSWORD"    >> signing-config.properties
+          printf 'RELEASE_KEY_ALIAS=9router\n'                       >> signing-config.properties
+          printf 'RELEASE_KEY_PASSWORD=%s\n' "$KEY_PASSWORD"         >> signing-config.properties
+
+          # Prove the decoded keystore opens before spending a build on it. The
+          # JDK path comes from setup-java's `path` output, which is the only
+          # usable handle this action offers; there is no JAVA_HOME to rely on.
+          "${{ steps.java.outputs.path }}/bin/keytool" -list -alias 9router \
+            -keystore 9router-release.jks -storepass "$STORE_PASSWORD" >/dev/null
+
       - name: Assemble the release APK
         run: ./gradlew :app:assembleRelease --no-daemon
 
