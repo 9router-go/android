@@ -163,11 +163,20 @@ jobs:
       - name: Assemble the release APK
         run: ./gradlew :app:assembleRelease --no-daemon
 
-      - name: Rename the APK by channel
+      - name: Rename the APK
         run: |
           set -euo pipefail
           SRC="app/build/outputs/apk/release/app-release.apk"
-          DST="${{ matrix.channel }}.apk"
+          # One filename for every channel: the download a user takes off a
+          # release should not depend on which channel they picked. The channel
+          # is recorded in the release tag and title instead, so a release of
+          # each channel holds the same asset name rather than two that differ
+          # only by a label the user has to interpret.
+          #
+          # The artifact name below still carries the channel, because both
+          # channels build in the same run and artifacts are named per run -
+          # if this file were named by channel too, the two would collide.
+          DST="9router-go.apk"
           mv "$SRC" "$DST"
           echo "built $DST ($(wc -c < "$DST") bytes)"
           test -s "$DST"
@@ -175,7 +184,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: apk-${{ matrix.channel }}
-          path: ${{ matrix.channel }}.apk
+          path: 9router-go.apk
           if-no-files-found: error
 
   publish:
@@ -201,6 +210,8 @@ jobs:
         with:
           name: apk-${{ matrix.channel }}
           path: out
+          # The artifact holds 9router-go.apk, so it lands as out/9router-go.apk
+          # under one name - the path below does not need to reencode the channel.
 
       # The tag is the gateway tag, which is the whole point: versionName is
       # derived from it, so naming the app release with the same string keeps
@@ -211,10 +222,14 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          DST="${{ matrix.channel }}.apk"
+          # The same asset name as the build job: the download a user takes
+          # off a release does not depend on which channel they picked, and the
+          # channel names stay identities (v1.9.18-exp.6) rather than labels
+          # that could collide. The release title still names the channel.
+          DST="9router-go.apk"
           test -s "out/$DST" || { echo "missing artifact $DST" >&2; exit 1; }
 
-          ARGS=(--title "${{ matrix.tag }}" --notes "Android companion build for gateway ${{ matrix.tag }} (${{ matrix.channel }} channel)." )
+          ARGS=(--title "9router-go ${{ matrix.tag }} (${{ matrix.channel }})" --notes "Android companion build for gateway ${{ matrix.tag }} (${{ matrix.channel }} channel)." )
           # An experimental build must be a prerelease. Without the flag
           # GitHub publishes it as a full release, marks it "Latest", and it
           # displaces the stable build in every default view - which is the

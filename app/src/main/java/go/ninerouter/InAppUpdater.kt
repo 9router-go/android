@@ -24,9 +24,9 @@ import java.util.concurrent.TimeUnit
  *
  * What is shared is the *source*: the GitHub Releases feed for this repository,
  * filtered by channel. The feed carries assets for every platform, and the one
- * this class looks for is the `android-arm64` APK. An asset that is missing is
- * reported as "no update", not as an error, because a release that ships only
- * desktop binaries is a release this device legitimately cannot take.
+ * this class looks for is the `9router-go.apk` asset. An asset that is missing
+ * is reported as "no update", not as an error, because a release that ships
+ * only desktop binaries is a release this device legitimately cannot take.
  */
 class InAppUpdater(private val context: Context) {
     private val client = OkHttpClient.Builder()
@@ -574,8 +574,13 @@ internal fun parseReleases(json: String): List<Release> {
             .find(chunk)?.groupValues?.get(1)
             ?.let { unescapeJson(it) }
         val assets = parseAssets(chunk)
+        // The APK's asset name is `9router-go.apk`, shared by both channels,
+        // so "android" no longer appears in it. The `.apk` suffix alone is the
+        // identifier: the gateway binaries the release also carries are named
+        // `9router-go-android-<arch>` with no extension, and a digest file
+        // would be `...apk.sha`, which this also excludes.
         val android = assets.firstOrNull {
-            it.name.contains("android", ignoreCase = true) && it.name.endsWith(".apk")
+            it.name.endsWith(".apk", ignoreCase = true)
         }
         Release(tag, body, android, assets = assets)
     }
