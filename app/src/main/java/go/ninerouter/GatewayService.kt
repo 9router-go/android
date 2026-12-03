@@ -310,23 +310,25 @@ class GatewayService : Service() {
             return builder.start()
         } catch (e: IOException) {
             val bundled = runCatching { GatewayBinary.bundled(this) }.getOrNull() ?: throw e
-            if (binary.absolutePath == bundled.absolutePath) throw e
-            AppLog.w(
-                "GatewayService",
-                "updated gateway cannot be executed (${e.message}); falling back to the bundled one",
-            )
-            binary.delete()
-            // The recorded version described the file just deleted, so the
-            // update check must compare against the bundled version again.
-            // This is what makes the stale-copy path self-healing: without the
-            // sidecar's removal the next check would read the failed binary's
-            // version and report "up to date" over a gateway that is not
-            // running that version at all.
-            GatewayBinaryStage.clear(this)
-            builder.command().let { command ->
-                command[0] = bundled.absolutePath
+            when (execFallback(attempted = binary, bundled = bundled)) {
+                Fallback.RETHROW -> throw e
+                Fallback.RETRY_WITH_BUNDLED -> {
+                    AppLog.w(
+                        "GatewayService",
+                        "updated gateway cannot be executed (${e.message}); falling back to the bundled one",
+                    )
+                    binary.delete()
+                    // The recorded version described the file just deleted, so the
+                    // update check must compare against the bundled version again.
+                    // This is what makes the stale-copy path self-healing: without the
+                    // sidecar's removal the next check would read the failed binary's
+                    // version and report "up to date" over a gateway that is not
+                    // running that version at all.
+                    GatewayBinaryStage.clear(this)
+                    builder.command()[0] = bundled.absolutePath
+                    return builder.start()
+                }
             }
-            return builder.start()
         }
     }
 
@@ -534,3 +536,42 @@ class GatewayService : Service() {
         super.onTaskRemoved(rootIntent)
     }
 }
+
+/**
+ * What to do when `ProcessBuilder.start()` fails on the binary it was handed.
+ *
+ * Extracted from [GatewayService.startProcess] as a pure decision so the device
+ * behaviour it encodes - the one thing on the whole start path that cannot be
+ * exercised on a JVM, because `exec()` permission is a property of the SELinux
+ * domain rather than of the file - can still be asserted. The effects around it
+ * (logging, deleting the stale copy, clearing the version sidecar, rewriting
+ * the command and retrying) are owned by the caller and stay on the device;
+ * this answers only "should we retry with the bundled binary, or give up".
+ */
+internal enum class Fallback {
+    /** Retry `start()` with the bundled binary as the command. */
+    RETRY_WITH_BUNDLED,
+
+    /** The failure is not recoverable by swapping the binary; rethrow it. */
+    RETHROW,
+}
+
+/**
+ * Decides whether a failed `exec()` of [attempted] should be retried with
+ * [bundled].
+ *
+ * The one case that must rethrow rather than retry: [attempted] *is* the
+ * bundled binary. Retrying would run the same bytes that just failed, and a
+ * second identical `start()` call would fail again - which reads as a hang on a
+ * device rather than the honest "this binary cannot run" it already knew.
+ *
+ * Everything else retries. The staged copy failing is not a fact about the
+ * gateway binary; it is a fact about this device's policy, and the bundled
+ * copy comes from the installer's `nativeLibraryDir`, which every device grants.
+ */
+internal fun execFallback(attempted: File, bundled: File): Fallback =
+    if (attempted.absolutePath == bundled.absolutePath) {
+        Fallback.RETHROW
+    } else {
+        Fallback.RETRY_WITH_BUNDLED
+    }
