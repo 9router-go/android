@@ -251,5 +251,27 @@ jobs:
               gh release edit "${{ matrix.tag }}" --prerelease
             fi
           fi
+
+          # Remove assets this pipeline does not publish. An upload with --clobber
+          # overwrites an asset only when the name matches exactly, so a release
+          # renamed from stable.apk/experimental.apk to 9router-go.apk kept both
+          # old files: each still downloadable, each a file a user could install
+          # by mistake, and each counted by the feed's asset list.
+          #
+          # Keep the two names the pipeline owns rather than list every stale
+          # one. A whitelist also catches files no longer in the workflow at
+          # all, and it loses nothing: the in-app updater verifies `SHA256SUMS.txt`
+          # when a release has one, so that name survives here even though this
+          # workflow does not publish it today.
+          #
+          # Match on the asset *name*, never a URL: `gh release delete-asset`
+          # takes a tag plus a name.
+          DESTROYED=$(gh release view "${{ matrix.tag }}" --json assets \
+            --jq '[.assets[].name | select(. != "'"$DST"'" and . != "SHA256SUMS.txt")] | .[]')
+          for NAME in $DESTROYED; do
+            echo "deleting stale asset $NAME from ${{ matrix.tag }}"
+            gh release delete-asset "${{ matrix.tag }}" "$NAME" --yes
+          done
+
           gh release view "${{ matrix.tag }}" --json url,tagName,assets \
             --jq '{tag: .tagName, url, apk: [.assets[].name]}'
