@@ -49,13 +49,16 @@ android {
         // `avc: granted { execute }` in logcat. Targeting 28 keeps SELinux in
         // the `untrusted_app_27` domain, which still permits it.
         //
-        // The gateway binary must be replaceable without shipping a new APK
-        // (see GatewayBinaryUpdater), and the only writable place it can be
-        // executed from is the app's own data directory. So this value is load
-        // bearing: raising it to 29 or above silently breaks every gateway
-        // update, and GatewayBinary falls back to the bundled copy with a
-        // warning when it does. Termux keeps the same floor for the same
-        // reason.
+        // That is what makes GatewayBinaryStage work at all: it stages an
+        // updated gateway under filesDir/bin and starts it from there, which is
+        // the only sequence that lets a downloaded gateway run without a new
+        // APK. This is the value the whole design was measured against - the
+        // audit above is from this app on a Redmi 4 - so raising it is a
+        // device-verified decision, not a cleanup: startProcess's
+        // `execFallback` catches the EACCES and falls back to the bundled copy
+        // (deleting the staged file and its version sidecar), so a raise
+        // degrades to "no in-place updates" rather than a crash, silently.
+        // Termux keeps the same floor for the same reason.
         targetSdk 28
         // The app is a companion to a gateway release, so its version *is* the
         // gateway's: a stable APK carries a stable tag and an experimental one
