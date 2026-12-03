@@ -181,10 +181,34 @@ jobs:
           echo "built $DST ($(wc -c < "$DST") bytes)"
           test -s "$DST"
 
+      - name: Write SHA256SUMS.txt
+        run: |
+          set -euo pipefail
+          DST="9router-go.apk"
+          # The in-app updater verifies the download before it opens an install
+          # session, and refuses a download with no checksum. The digest is
+          # keyed by the asset's name, so the line names $DST exactly - the same
+          # string the updater will look up - and two spaces separate the fields,
+          # which is what parseChecksums splits on.
+          sha256sum "$DST" > SHA256SUMS.txt
+          echo "--- SHA256SUMS.txt ---"
+          cat SHA256SUMS.txt
+          # Prove the file parses the way the updater reads it: the digest
+          # must match the APK the release will publish, and the name on the
+          # line must be the asset name. A stale or mis-keyed line is a refused
+          # install on the device, which is the expensive kind of wrong.
+          SUM=$(awk '{print $1}' SHA256SUMS.txt)
+          NAME=$(awk '{print $NF}' SHA256SUMS.txt)
+          [ "$NAME" = "$DST" ] || { echo "checksum names $NAME, expected $DST" >&2; exit 1; }
+          [ "$SUM" = "$(sha256sum "$DST" | awk '{print $1}')" ] || { echo "checksum digest mismatch" >&2; exit 1; }
+          echo "checksum and name verified against $DST"
+
       - uses: actions/upload-artifact@v7
         with:
           name: apk-${{ matrix.channel }}
-          path: 9router-go.apk
+          path: |
+            9router-go.apk
+            SHA256SUMS.txt
           if-no-files-found: error
 
   publish:
@@ -228,6 +252,10 @@ jobs:
           # that could collide. The release title still names the channel.
           DST="9router-go.apk"
           test -s "out/$DST" || { echo "missing artifact $DST" >&2; exit 1; }
+          # The checksum the in-app updater verifies against. It has to travel
+          # with the APK or the updater refuses the download as unsigned.
+          SUMS="SHA256SUMS.txt"
+          test -s "out/$SUMS" || { echo "missing artifact $SUMS" >&2; exit 1; }
 
           ARGS=(--title "9router-go ${{ matrix.tag }} (${{ matrix.channel }})" --notes "Android companion build for gateway ${{ matrix.tag }} (${{ matrix.channel }} channel)." )
           # An experimental build must be a prerelease. Without the flag
@@ -239,14 +267,14 @@ jobs:
             ARGS+=(--prerelease)
           fi
           if [ "${{ matrix.publish }}" = "true" ]; then
-            gh release create "${{ matrix.tag }}" "out/$DST" "${ARGS[@]}"
+            gh release create "${{ matrix.tag }}" "out/$DST" "out/$SUMS" "${ARGS[@]}"
           else
             # Already published: replace the asset so a re-run after a failed
             # upload finishes the release rather than reporting a pass, and
             # re-assert the prerelease flag - a release published by the
             # workflow before this line existed is a full release, and this
             # is what corrects it.
-            gh release upload "${{ matrix.tag }}" "out/$DST" --clobber
+            gh release upload "${{ matrix.tag }}" "out/$DST" "out/$SUMS" --clobber
             if [ "${{ matrix.channel }}" = "experimental" ]; then
               gh release edit "${{ matrix.tag }}" --prerelease
             fi
