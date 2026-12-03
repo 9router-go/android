@@ -318,7 +318,7 @@ class InAppUpdater(private val context: Context) {
         private const val TAG = "InAppUpdater"
 
         /** The repository whose releases carry the APK. */
-        const val REPO = "luqman-v1/9router-go"
+        const val REPO = "9router-go/android"
 
         /**
          * True when [candidate] is strictly newer than [current].

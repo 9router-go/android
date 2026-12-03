@@ -246,9 +246,9 @@ class UpdateLogicTest {
 
     @Test
     fun `two releases are parsed independently`() {
-        // The asset names must contain "android" for the filter to pick them;
-        // an earlier version of this test used a.apk and asserted a URL the
-        // filter was never going to return.
+        // The filter picks the `.apk` asset, so these exercise that rather than
+        // an "android" substring: the released APK is named 9router-go.apk and
+        // carries no arch token at all.
         val json = """
             [
               {"tag_name":"v1.9.15-exp.17","assets":[{"name":"9router-go-android-arm64.apk","browser_download_url":"u1","size":1}]},
