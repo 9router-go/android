@@ -203,6 +203,17 @@ class ReachabilitySection(
             if (!busy) renderTailscaleSupport()
             val status = api.status()
             lastKnownLive = status.live
+            // Logged at info, not warning: a status read that comes back empty
+            // is the normal cold-open state, and flooding the log with warnings
+            // for it would bury the one line that matters - the enable that was
+            // requested and never answered. `tunnelState` is the gateway's own
+            // word for where the connector is, which is what a failed start
+            // leaves behind.
+            AppLog.i(
+                "Reachability",
+                "tunnel: status live=${status.live} mode='${status.mode}' url='${status.address}'" +
+                    if (status.error.isNotBlank()) " error='${status.error}'" else "",
+            )
             render(status)
             if (autoStart && !status.live && !busy) {
                 maybeStartQuick()
@@ -235,8 +246,16 @@ class ReachabilitySection(
         busy = true
         renderState(R.string.tunnel_state_starting)
         scope.launch {
+            // Logged at every branch, not only on failure: a tunnel that never
+            // publishes a URL leaves nothing in the app log to distinguish
+            // "the request was refused" from "the request never arrived", and
+            // the two have different fixes. Measured on a Redmi 4, where an
+            // enable attempt produced no log line at all and the gateway had a
+            // healthy listener - the silence was the whole diagnosis.
+            AppLog.i("Reachability", "quick tunnel: enable requested")
             when (val result = api.enable()) {
                 is TunnelApiClient.Result.Ok -> {
+                    AppLog.i("Reachability", "quick tunnel: enable accepted")
                     Toast.makeText(host, R.string.tunnel_started, Toast.LENGTH_SHORT).show()
                     refresh(autoStart = false)
                 }
@@ -269,6 +288,7 @@ class ReachabilitySection(
                     val message = host.getString(R.string.tunnel_unauthorized)
                     render(TunnelStatus(error = message))
                     Toast.makeText(host, message, Toast.LENGTH_LONG).show()
+                    AppLog.w("Reachability", "quick tunnel: enable unauthorized")
                 }
                 is TunnelApiClient.Result.Unreachable -> {
                     // The gateway is not up, and a tunnel needs it: cloudflared
@@ -277,6 +297,7 @@ class ReachabilitySection(
                     // Say which thing to start, because the operator came here
                     // to be reachable and this is the step in the way.
                     render(TunnelStatus(error = host.getString(R.string.tunnel_unreachable)))
+                    AppLog.w("Reachability", "quick tunnel: enable unreachable")
                 }
             }
             busy = false
@@ -515,17 +536,31 @@ class ReachabilitySection(
     ) {
         busy = true
         renderState(R.string.tunnel_state_stopping)
+        // Logged for the same reason as the start path: a stop that leaves a
+        // tunnel published, or fails to, is undiagnosable from the UI alone.
+        AppLog.i("Reachability", "tunnel: disable requested")
         when (val result = stop()) {
-            is TunnelApiClient.Result.Ok ->
+            is TunnelApiClient.Result.Ok -> {
+                AppLog.i("Reachability", "tunnel: disable accepted")
                 Toast.makeText(host, R.string.tunnel_stopped, Toast.LENGTH_SHORT).show()
-            is TunnelApiClient.Result.Refused -> render(TunnelStatus(error = result.message))
+            }
+            is TunnelApiClient.Result.Refused -> {
+                AppLog.w("Reachability", "tunnel: disable refused — ${result.message}")
+                render(TunnelStatus(error = result.message))
+            }
             is TunnelApiClient.Result.NeedsAction -> {
+                AppLog.w("Reachability", "tunnel: disable action needed — ${result.message}")
                 render(TunnelStatus(error = result.message))
                 offerAction(result)
             }
-            is TunnelApiClient.Result.Unauthorized ->
+            is TunnelApiClient.Result.Unauthorized -> {
+                AppLog.w("Reachability", "tunnel: disable unauthorized")
                 render(TunnelStatus(error = host.getString(R.string.tunnel_unauthorized)))
-            is TunnelApiClient.Result.Unreachable -> render(TunnelStatus(error = result.reason))
+            }
+            is TunnelApiClient.Result.Unreachable -> {
+                AppLog.w("Reachability", "tunnel: disable unreachable — ${result.reason}")
+                render(TunnelStatus(error = result.reason))
+            }
         }
         busy = false
         refresh(autoStart = false)
@@ -541,6 +576,17 @@ class ReachabilitySection(
      */
     private fun startCloudflareFromForm() {
         val quick = modeGroup.checkedRadioButtonId == R.id.tunnel_mode_quick
+        // Named once here so every log line from this attempt carries the mode
+        // the operator actually selected. Earlier this was interpolated as an
+        // undefined `$mode`, which would not compile - and the failure it would
+        // have hidden is exactly the one worth reading: which of the three modes
+        // was asked for when the tunnel did not come up.
+        val mode = when (modeGroup.checkedRadioButtonId) {
+            R.id.tunnel_mode_quick -> "quick"
+            R.id.tunnel_mode_named -> "named"
+            R.id.tunnel_mode_auto -> "auto"
+            else -> "unknown"
+        }
         val token = tokenField.text?.toString()?.trim().orEmpty()
         val shortId = shortIdField.text?.toString()?.trim().orEmpty()
         val cfApi = cfApiField.text?.toString()?.trim().orEmpty()
@@ -575,8 +621,12 @@ class ReachabilitySection(
                 cfZone = cfZone,
                 workerUrl = workerUrlField.text?.toString()?.trim().orEmpty(),
             )
+            // Logged with the mode, because "the tunnel did not start" without
+            // knowing which of the three modes was asked for is not actionable.
+            AppLog.i("Reachability", "tunnel: enable requested (mode=$mode)")
             when (result) {
                 is TunnelApiClient.Result.Ok -> {
+                    AppLog.i("Reachability", "tunnel: enable accepted (mode=$mode)")
                     Toast.makeText(host, R.string.tunnel_started, Toast.LENGTH_SHORT).show()
                     refresh(autoStart = false)
                 }
@@ -594,10 +644,12 @@ class ReachabilitySection(
                         host.getString(R.string.tunnel_failed, result.message),
                         Toast.LENGTH_LONG,
                     ).show()
+                    AppLog.w("Reachability", "tunnel: enable refused (mode=$mode) — ${result.message}")
                 }
                 is TunnelApiClient.Result.NeedsAction -> {
                     render(TunnelStatus(error = result.message))
                     offerAction(result)
+                    AppLog.w("Reachability", "tunnel: action needed (mode=$mode) — ${result.message}")
                 }
                 is TunnelApiClient.Result.Unauthorized -> {
                     // Not a password problem and never reported as one. The
@@ -609,9 +661,12 @@ class ReachabilitySection(
                     val message = host.getString(R.string.tunnel_unauthorized)
                     render(TunnelStatus(error = message))
                     Toast.makeText(host, message, Toast.LENGTH_LONG).show()
+                    AppLog.w("Reachability", "tunnel: enable unauthorized (mode=$mode)")
                 }
-                is TunnelApiClient.Result.Unreachable ->
+                is TunnelApiClient.Result.Unreachable -> {
                     render(TunnelStatus(error = host.getString(R.string.tunnel_unreachable)))
+                    AppLog.w("Reachability", "tunnel: enable unreachable (mode=$mode)")
+                }
             }
             busy = false
             // Same reason as the auto-start path: "Starting…" outlived its
