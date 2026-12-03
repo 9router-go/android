@@ -680,11 +680,10 @@
     <string name="tailscale_key_hint">Auth key (tskey-auth-…)</string>
     <string name="tailscale_enable">Start Tailscale</string>
     <string name="tailscale_disable">Stop Tailscale</string>
-    <string name="tailscale_unavailable">This build has no embedded Tailscale.</string>
+    <string name="tailscale_unavailable">This gateway has no Tailscale available.</string>
     <string name="tailscale_waiting">Waiting for the gateway to answer…</string>
+    <string name="tailscale_node_running">The node is running.</string>
     <!-- Two reachabilities look alike in a URL field, so the label says which one this is. A tailnet address cannot be opened by a customer. -->
-    <string name="tailscale_mode_public">Public — anyone with this link can reach the gateway</string>
-    <string name="tailscale_mode_tailnet">Tailnet only — your own Tailscale devices can reach it. To publish it on the internet, add the `funnel` node attribute under Access controls and enable HTTPS certificates.</string>
     <string name="tailscale_needs_key">Paste an auth key from the Tailscale admin console first.</string>
     <string name="tailscale_funnel_off">Funnel is not enabled on your tailnet. Enable it, then try again.</string>
     <string name="tailscale_key_note">The key is stored so the node can re-authenticate itself after a restart.</string>

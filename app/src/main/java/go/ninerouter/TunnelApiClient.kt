@@ -82,7 +82,6 @@ class TunnelApiClient(context: Context) {
         cfApiToken: String = "",
         cfAccountId: String = "",
         cfZone: String = "",
-        workerUrl: String = "",
     ): Result {
         ensureSecurityGate()
         return call(
@@ -94,11 +93,24 @@ class TunnelApiClient(context: Context) {
                 if (cfApiToken.isNotBlank()) put("cfApiToken", cfApiToken)
                 if (cfAccountId.isNotBlank()) put("cfAccountId", cfAccountId)
                 if (cfZone.isNotBlank()) put("cfZone", cfZone)
-                if (workerUrl.isNotBlank()) put("tunnelWorkerUrl", workerUrl)
             },
             long = true,
         )
     }
+
+    /**
+     * Persists the mapping-service URL.
+     *
+     * The enable request has no `tunnelWorkerUrl` field: the gateway reads the
+     * value from its stored settings row (`tunnelWorkerUrl` in
+     * HandleTunnelEnable), so sending it in the body is silently dropped and
+     * the tunnel keeps mapping the previous service while the form advertises
+     * the new one. The dashboard writes the same key through
+     * `PUT /api/settings`; this is that write, over the same store the
+     * Settings screen uses.
+     */
+    suspend fun setWorkerUrl(workerUrl: String): ApiClient.Result =
+        api.put("/api/settings", JSONObject().put("tunnelWorkerUrl", workerUrl))
 
     /** Stops the tunnel. */
     suspend fun disable(): Result = call("api/tunnel/disable", JSONObject())
@@ -160,16 +172,13 @@ class TunnelApiClient(context: Context) {
     data class TailscaleState(
         val installed: Boolean,
         val loggedIn: Boolean,
-        val embedded: Boolean,
         val tunnelUrl: String,
-        /** "funnel" (public) or "tailnet" (operator's devices only), or "". */
-        val mode: String,
         /**
          * Whether the gateway answered at all.
          *
-         * Without it "no embedded Tailscale" and "the gateway was not up yet"
-         * are the same four false fields, and the card told an operator whose
-         * gateway was still booting that their build was the wrong one. The
+         * Without it "no Tailscale on this gateway" and "the gateway was not up
+         * yet" are the same empty fields, and the card told an operator whose
+         * gateway was still booting a verdict it could not take back. The
          * screen repaints on every refresh now, so this is what lets it say
          * "waiting" instead of a wrong permanent verdict.
          */
@@ -179,22 +188,20 @@ class TunnelApiClient(context: Context) {
     /**
      * Reads the Tailscale node's state.
      *
-     * [embedded] is the interesting field on this platform: it says the binary
-     * carries its own node, which is what makes the card usable at all. A
-     * device with no embedded node and no CLI would otherwise offer a Start
-     * button that can only fail.
+     * [installed] is the field the card gates on: the gateway reports whether
+     * it found a tailscale binary, and it is the only availability answer on
+     * the wire. The node's URL arrives with it, so a running node paints
+     * without a second round trip.
      */
     suspend fun tailscaleCheck(): TailscaleState = withContext(Dispatchers.IO) {
         when (val r = api.get("api/tunnel/tailscale-check")) {
             is ApiClient.Result.Ok -> TailscaleState(
                 installed = r.body.optBoolean("installed"),
                 loggedIn = r.body.optBoolean("loggedIn"),
-                embedded = r.body.optBoolean("embedded"),
                 tunnelUrl = r.body.optString("tunnelUrl"),
-                mode = r.body.optString("mode"),
                 reachable = true,
             )
-            else -> TailscaleState(false, false, false, "", mode = "", reachable = false)
+            else -> TailscaleState(false, false, "", reachable = false)
         }
     }
 
@@ -278,8 +285,6 @@ data class TunnelStatus(
     val workerUrl: String = "",
     val token: String = "",
     val cfApiToken: String = "",
-    val cfZone: String = "",
-    val cfAccountId: String = "",
     /**
      * The Tailscale auth key the gateway has stored, from the sibling
      * `tailscale` object.
@@ -350,8 +355,11 @@ data class TunnelStatus(
                 rotatedAt = tunnel.optString("rotatedAt"),
                 token = tunnel.optString("token"),
                 cfApiToken = tunnel.optString("cfApiToken"),
-                cfZone = tunnel.optString("cfZone"),
-                cfAccountId = tunnel.optString("cfAccountId"),
+                // No cfZone/cfAccountId here: the gateway's tunnel object does
+                // not carry them. The zone and the account id reach the
+                // gateway through the enable body and its settings row, and
+                // an exported backup takes them from the form, so this object
+                // stays to what the status route actually answers.
                 // The other connector's object, not `tunnel`: absent on any
                 // response that predates it, which optJSONObject turns into a
                 // null that `optString` then reports as "".

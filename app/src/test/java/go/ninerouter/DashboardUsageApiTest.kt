@@ -136,6 +136,74 @@ class DashboardUsageApiTest {
         assertEquals(24, session.usedPercent)
     }
 
+    /**
+     * The commandCode / codex / minimax windows do not carry
+     * `remainingPercentage`: they carry `percentage` (the used share, signed
+     * by `percentageIsUsed`) and `remaining` as a count
+     * (`internal/handlers/dashboard/usage_providers.go`, `commandCodeWindow`).
+     * A row that reads the count as the share showed "40% left" on a window
+     * 20% used; the web's `getRemainingPercentage` order is what fixes it.
+     */
+    @Test
+    fun `window rows read the used percentage inverted into a remaining share`() {
+        val body = JSONObject(
+            """
+            {
+              "quotas": {
+                "messages": {
+                  "used": 10, "total": 50,
+                  "remaining": 40,
+                  "percentage": 20, "colorPercentage": 80,
+                  "percentageIsUsed": true
+                },
+                "credits": {
+                  "used": 60, "total": 100,
+                  "remaining": 40,
+                  "percentage": 60,
+                  "percentageIsUsed": false
+                }
+              }
+            }
+            """.trimIndent(),
+        )
+
+        val rows = QuotaRow.listFrom(body.optJSONObject("quotas"))
+
+        assertEquals(80, rows.first { it.name == "messages" }.remainingPercent)
+        assertEquals(20, rows.first { it.name == "messages" }.usedPercent)
+        // A percentage that is already the remaining share passes through.
+        assertEquals(60, rows.first { it.name == "credits" }.remainingPercent)
+    }
+
+    /**
+     * `isCreditBalance` is the gateway's flag (`usage_providers.go`), and the
+     * only one it writes. The old spelling (`isCredit`) parsed false on every
+     * real row, so a wallet balance drew as an ordinary quota bar.
+     */
+    @Test
+    fun `credit balance rows are marked from the gateway flag`() {
+        val body = JSONObject(
+            """
+            {
+              "quotas": {
+                "Balance (USD)": {
+                  "used": 3.5, "total": 10,
+                  "remainingPercentage": 100,
+                  "isCreditBalance": true,
+                  "currency": "USD"
+                },
+                "session (5h)": {"used": 120, "total": 500, "remainingPercentage": 76}
+              }
+            }
+            """.trimIndent(),
+        )
+
+        val rows = QuotaRow.listFrom(body.optJSONObject("quotas"))
+
+        assertTrue(rows.first { it.name == "Balance (USD)" }.isCredit)
+        assertFalse(rows.first { it.name == "session (5h)" }.isCredit)
+    }
+
     @Test
     fun `live usage with only a message explains instead of listing quotas`() {
         // The web hides the quota table whenever a message is set; this class

@@ -637,8 +637,8 @@ class DashboardApi(private val api: ApiClient) {
 
     // ── Plans ───────────────────────────────────────────────────────────
 
-    suspend fun plans(): List<PlanEntry> = when (val r = api.getArray("/api/plans")) {
-        is ArrayResult.Ok -> PlanEntry.listFrom(r.items)
+    suspend fun plans(): List<PlanEntry> = when (val r = api.get("/api/plans")) {
+        is ApiClient.Result.Ok -> PlanEntry.listFrom(r.body.optJSONArray("plans") ?: JSONArray())
         else -> emptyList()
     }
 
@@ -1033,26 +1033,43 @@ data class RequestDetailRow(
     val detailError: String,
 ) {
     companion object {
-        fun from(body: JSONObject): RequestDetailRow = RequestDetailRow(
-            id = body.optString("id", body.optString("requestId", "")),
-            timestamp = body.optString("timestamp", body.optString("createdAt", "")),
-            provider = body.optString("provider", ""),
-            model = body.optString("model", ""),
-            account = body.optString("account", body.optString("accountEmail", "")),
-            person = body.optString("person", body.optString("persona", "")),
-            statusCode = body.optInt("statusCode", body.optInt("status", 0)),
-            status = body.optString("status", ""),
-            durationMs = body.optLong("durationMs", 0),
-            ttftMs = if (body.isNull("ttftMs")) null else body.optLong("ttftMs", 0).takeIf { it > 0 },
-            cost = body.optDouble("cost", 0.0),
-            promptTokens = body.optLong("promptTokens", 0),
-            completionTokens = body.optLong("completionTokens", 0),
-            savedTokens = body.optLong("savedTokens", 0),
-            loopWarning = body.optBoolean("loopWarning", false),
-            // The web has 14 status codes and a separate error field; a row's
-            // error is whichever of the two the gateway filled in.
-            detailError = body.optString("error", body.optString("detailError", "")),
-        )
+        fun from(body: JSONObject): RequestDetailRow {
+            // The gateway nests both measurements (`internal/handlers/usage_stats.go`,
+            // `detailListItem`): `latency` is an object with `ttft` and `total`,
+            // and `tokens` holds the prompt/completion counts. Reading them off
+            // the top level parsed every row as zero duration and zero tokens.
+            val latency = body.optJSONObject("latency")
+            val tokens = body.optJSONObject("tokens")
+            return RequestDetailRow(
+                id = body.optString("id", body.optString("requestId", "")),
+                timestamp = body.optString("timestamp", body.optString("createdAt", "")),
+                provider = body.optString("provider", ""),
+                model = body.optString("model", ""),
+                account = body.optString("account", body.optString("accountEmail", "")),
+                person = body.optString("person", body.optString("persona", "")),
+                statusCode = body.optInt("statusCode", body.optInt("status", 0)),
+                status = body.optString("status", ""),
+                durationMs = latency?.optLong("total", body.optLong("durationMs", 0))
+                    ?: body.optLong("durationMs", 0),
+                ttftMs = latency?.optLong("ttft", 0)
+                    ?.takeIf { it > 0 }
+                    ?: body.optLong("ttftMs", 0).takeIf { it > 0 },
+                cost = body.optDouble("cost", 0.0),
+                promptTokens = tokens?.optLong("promptTokens", 0)
+                    ?: body.optLong("promptTokens", 0),
+                completionTokens = tokens?.optLong("completionTokens", 0)
+                    ?: body.optLong("completionTokens", 0),
+                savedTokens = tokens?.optLong("savedTokens", 0)
+                    ?: body.optLong("savedTokens", 0),
+                // A loop warning is the gateway's text, not a flag: a row
+                // either carries the explanation or nothing.
+                loopWarning = body.optString("loopWarning").isNotEmpty() ||
+                    body.optBoolean("loopWarning", false),
+                // The web has 14 status codes and a separate error field; a row's
+                // error is whichever of the two the gateway filled in.
+                detailError = body.optString("error", body.optString("detailError", "")),
+            )
+        }
 
         fun listFrom(arr: JSONArray): List<RequestDetailRow> =
             (0 until arr.length()).map { from(arr.getJSONObject(it)) }
@@ -1201,27 +1218,71 @@ data class QuotaRow(
             quotas ?: return emptyList()
             return quotas.keys().asSequence().map { name ->
                 val obj = quotas.optJSONObject(name) ?: JSONObject()
-                val remaining = when {
-                    obj.has("remainingPercentage") -> obj.optInt("remainingPercentage", -1)
-                    obj.has("remaining") -> obj.optInt("remaining", -1)
-                    else -> -1
-                }
                 QuotaRow(
                     name = name,
                     used = obj.optDouble("used", 0.0),
                     total = obj.optDouble("total", 0.0),
-                    remainingPercent = if (remaining >= 0) remaining else null,
+                    remainingPercent = remainingPercent(obj),
                     unlimited = obj.optBoolean("unlimited", false),
                     // The gateway sends either an absolute ISO reset time or a
                     // remaining duration; both mean "when this window turns
                     // over", and the card shows whichever it has.
                     resetInMs = resetMillis(obj),
                     // A credit balance is not a window: the web renders it as a
-                    // blue line, never as a consumed bar.
-                    isCredit = obj.optBoolean("isCredit", false) ||
+                    // blue line, never as a consumed bar. The gateway's flag is
+                    // `isCreditBalance` (`usage_providers.go`); `isCredit` and a
+                    // `type: "credit"` row are older spellings, kept so a
+                    // gateway this app still runs against parses the same.
+                    isCredit = obj.optBoolean("isCreditBalance", false) ||
+                        obj.optBoolean("isCredit", false) ||
                         obj.optString("type").equals("credit", true),
                 )
             }.sortedBy { it.name }.toList()
+        }
+
+        /**
+         * The remaining share of one row, 0–100, or null when the row does not
+         * say.
+         *
+         * This is the web dashboard's `getRemainingPercentage`
+         * (`web/src/components/quota/types.ts`) ported, precedence and all,
+         * because the gateway writes several shapes and the order decides which
+         * one wins:
+         *
+         * 1. `percentage` is the **used** share whenever `percentageIsUsed` is
+         *    set, and a remaining share otherwise. Rows from the codex,
+         *    commandCode and minimax windows carry this pair; reading them as a
+         *    remaining number directly is what showed "40 messages left" on a
+         *    window 80% full.
+         * 2. `remaining` — a count on window rows, the web reads it as the
+         *    share next.
+         * 3. `remainingPercentage`, the claude-style explicit share.
+         * 4. `used`/`total`, derived.
+         *
+         * A row with none of them stays null: an unknown is grey, not red.
+         */
+        private fun remainingPercent(obj: JSONObject): Int? {
+            if (obj.has("percentage")) {
+                val pct = obj.optDouble("percentage", -1.0)
+                if (pct >= 0) {
+                    val value = if (obj.optBoolean("percentageIsUsed", false)) 100.0 - pct else pct
+                    return Math.round(value).coerceIn(0, 100).toInt()
+                }
+            }
+            if (obj.has("remaining")) {
+                val rem = obj.optDouble("remaining", -1.0)
+                if (rem >= 0) return Math.round(rem).coerceIn(0, 100).toInt()
+            }
+            if (obj.has("remainingPercentage")) {
+                val rem = obj.optDouble("remainingPercentage", -1.0)
+                if (rem >= 0) return Math.round(rem).coerceIn(0, 100).toInt()
+            }
+            if (obj.optDouble("total", 0.0) > 0) {
+                val share = (obj.optDouble("total", 0.0) - obj.optDouble("used", 0.0)) /
+                    obj.optDouble("total", 1.0) * 100
+                return Math.round(share).coerceIn(0, 100).toInt()
+            }
+            return null
         }
 
         /** The reset time of one row, in milliseconds from now. */
@@ -1358,19 +1419,26 @@ data class JailbreakPreset(
     }
 }
 
-/** One plan (policy template for API keys). */
+/**
+ * One plan (policy template for API keys).
+ *
+ * Field names are the gateway's (`internal/handlers/dashboard/plans.go`,
+ * `planResponse`): `limitTokens` for the token quota and `rpmLimit` for the
+ * request-per-minute cap. The list endpoint wraps them in a `plans` envelope,
+ * which [plans] unwraps.
+ */
 data class PlanEntry(
     val id: String,
     val name: String,
-    val tokenQuota: Long,
-    val rpm: Int,
+    val limitTokens: Long,
+    val rpmLimit: Int,
 ) {
     companion object {
         fun from(body: JSONObject) = PlanEntry(
             id = body.optString("id", ""),
             name = body.optString("name", ""),
-            tokenQuota = body.optLong("tokenQuota", 0),
-            rpm = body.optInt("rpm", 0),
+            limitTokens = body.optLong("limitTokens", 0),
+            rpmLimit = body.optInt("rpmLimit", 0),
         )
 
         fun listFrom(arr: JSONArray): List<PlanEntry> = (0 until arr.length())

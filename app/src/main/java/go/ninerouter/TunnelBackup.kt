@@ -59,10 +59,7 @@ object TunnelBackup {
      * stores it under, in the raw text the operator sees (blanks included).
      * The form wins over the gateway for the boxes they share: the operator
      * has been editing, and an export that ignored what the operator sees
-     * would export the address they are not about to start. A field only the
-     * gateway knows - the zone name, the account id - is filled from
-     * [status] when the form left it blank, because the form has no such box
-     * and the restore needs it to provision into the same account.
+     * would export the address they are not about to start.
      *
      * Blank values are dropped rather than written as empty strings, so the
      * document carries only what the tunnel actually has.
@@ -81,10 +78,11 @@ object TunnelBackup {
             for ((key, raw) in fields) {
                 raw.trim().takeIf { it.isNotBlank() }?.let { put(key, it) }
             }
-            status.cfZone.trim().takeIf { it.isNotBlank() }
-                ?.let { zone -> if (!has("cfZone")) put("cfZone", zone) }
-            status.cfAccountId.trim().takeIf { it.isNotBlank() }
-                ?.let { id -> if (!has("cfAccountId")) put("cfAccountId", id) }
+            // No fallback from [status] here: the gateway's status route answers
+            // no zone or account id, so a backup filled from it would carry
+            // empty fields and an export would claim to save values that never
+            // left the gateway. The form's own boxes are the only real source,
+            // and the caller passes them in [fields].
             put("requireLogin", requireLogin)
             put("requireApiKey", requireApiKey)
             put("exportedAt", Instant.now().toString())
