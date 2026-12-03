@@ -236,8 +236,11 @@ through the package installer. So the Android path is separate and shares only t
 
 What it does:
 
-1. Reads the feed and keeps the newest release carrying an
-   `android-arm64` APK asset that passes the channel filter.
+1. Reads the feed — **this** repository's releases at `9router-go/android`, not
+   the gateway's — and keeps the newest release carrying a `9router-go.apk`
+   asset that passes the channel filter. The match is on the `.apk` suffix: the
+   asset name carries no arch token, and the gateway binaries on the same feed
+   have no extension.
 2. Fetches that release's `SHA256SUMS.txt` — lazily, only once a real update is
    on offer, because it is a separate request per release.
 3. Verifies the downloaded APK's digest **before** creating the install session.

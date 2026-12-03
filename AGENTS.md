@@ -6,6 +6,11 @@ The Android companion app for **9router-go**. It runs the gateway as a real
 arm64 child process on the device and shows the gateway's own dashboard in a
 WebView. It is a **supervisor**, not a second implementation of anything.
 
+This repository is published as **`9router-go/android`**. The path
+`helmiau/9router-go-android` redirects to it — same repository id
+(`1479303197`), not a second repo — so a clone, push or `gh` call through the
+old name still works. `origin` and the branches here already use the new path.
+
 It is **not** the gateway. The Go source lives in
 [`luqman-v1/9router-go`](https://github.com/luqman-v1/9router-go), and this repo
 consumes its releases. That has one consequence worth stating plainly:
@@ -14,10 +19,14 @@ consumes its releases. That has one consequence worth stating plainly:
 > `9router-go/openwrt`, publishes under the same tags but ships OpenWrt `.ipk`
 > packages only and *downloads* its binaries from `luqman-v1/9router-go` (see
 > its `docs/RELEASE-ASSETS.md` and `version.json`). No release there carries
-> `9router-go-android-arm64`. Pointing `fetch-gateway.sh`, the release
-> workflow's `resolve`, or the in-app updater at it fails with
-> "release reports no android-arm64 asset" — a missing-asset error that reads
-> like a version problem and is not.
+> `9router-go-android-arm64`. Pointing `fetch-gateway.sh` or the release
+> workflow's `resolve` at it fails with a missing-asset error that reads like a
+> version problem and is not.
+>
+> **But the app's own APK feed is this repository.** `InAppUpdater.REPO` reads
+> `9router-go/android`, *not* the gateway: the updater's job is finding a newer
+> companion APK. Leaving it pointing at the gateway buys a feed of desktop
+> binaries, and an update check then reports "no Android asset" forever.
 
 > **The gateway is the source of truth for every wire contract.** An endpoint
 > path, a request field, a status code or a response shape is not decided here.
@@ -133,6 +142,26 @@ app home is write-xor-execute, and a process started from there dies with
   `InstanceRegistry` is not that — it is the gateway process record read by
   `GatewayService`, and it stays.
 
+### 4.8 Releases and signing
+
+- **MUST** sign every release with the shared keystore. A debug keystore is
+  generated per machine, so two builds cannot upgrade each other on a device —
+  the updater asks for an uninstall it cannot do.
+- **MUST NOT** commit `signing-config.properties`, `*.jks` or `*.keystore`; they
+  are gitignored because the private half of the signing identity cannot be
+  recovered once it leaks. CI decodes the keystore from
+  `RELEASE_KEYSTORE_B64`.
+- **MUST** publish the APK as `9router-go.apk` on both channels, alongside
+  `SHA256SUMS.txt`. The updater keys its digest by the exact asset name and
+  refuses a download with no checksum.
+- **MUST NOT** match the APK by a name token such as `android` in
+  `parseReleases` — the asset name carries no arch token. Match the `.apk`
+  suffix.
+- Release follows upstream **automatically**: the workflow runs on a daily
+  `schedule` and its `resolve` step picks the newest tag per channel with no
+  input. A manual run on one channel releases only that one. Nothing needs to be
+  edited to follow a new gateway tag.
+
 ## 5. File risk
 
 | File | Role | Risk | Check before commit |
@@ -146,6 +175,9 @@ app home is write-xor-execute, and a process started from there dies with
 | `GatewayBinary.kt` | resolves the executable | must return the installer copy only | never reintroduce a staged path |
 | `app/build.gradle` | SDK levels, jniLibs packaging | `targetSdk` and `useLegacyPackaging` are load-bearing | see §4.1 |
 | `scripts/fetch-gateway.sh` | version resolution | must resolve, not pin | run it, read `gateway-version.txt` |
+| `app/src/main/java/go/ninerouter/InAppUpdater.kt` | the app's own update feed | `REPO` is this repo, `parseReleases` must still find the APK, `sha256For` is keyed by the exact asset name | 30 tests in `UpdateLogicTest`; see §4.8 |
+| `app/build.gradle` | release signing | `signingConfig` falls back to the debug key when `signing-config.properties` is absent — a per-machine key, so two builds cannot upgrade each other | a release build must report `CN=9router` |
+| `.github/workflows/release.yml` | resolve, sign, publish, prune | a release is a public artifact; `signing-config.properties` and the keystore must never be committed | `git check-ignore -v signing-config.properties` and `*.jks` |
 
 ## 6. Landmines
 
@@ -160,6 +192,11 @@ app home is write-xor-execute, and a process started from there dies with
 | An edit script reports "not found" on a line you can see | the file is CRLF and the pattern is LF. Detect the ending, or match line-by-line. |
 | `cloudflared` starts then exits immediately | a glibc build. Rebuild static (§4.3). |
 | The APK names a gateway version it does not carry | `gateway-version.txt` is stale. Re-run `fetch-gateway.sh`. |
+| Two release APKs cannot install over each other | they were signed with **different debug keystores** — `INSTALL_FAILED_UPDATE_INCOMPATIBLE`. Both channels must come from the shared keystore (§4.8). |
+| An in-app update says "release reports no android-arm64 asset" | `parseReleases` filters on a name token that no longer exists. The APK is `9router-go.apk`; match the `.apk` suffix (§4.8). |
+| A release says it has a checksum, the device refuses to install | `SHA256SUMS.txt` was not published alongside the APK. The updater refuses a download with no checksum. |
+| `gh release view` answers 404 for a tag that exists | the job never checked the repository out; `gh` reads `.git` from the working directory and answers 404 with none there. Use the API directly. |
+| `gh release upload --clobber` did not remove a renamed asset | it overwrites a name, it does not delete the old one. The publish job prunes by whitelist for this reason. |
 
 ## 7. Testing
 
@@ -193,3 +230,6 @@ app home is write-xor-execute, and a process started from there dies with
 | `assets/webui/index.html` | the Tenants page, unreferenced by any code. Dead, and it is the out-of-scope selling surface. |
 | tenant strings in `values/strings.xml` | orphaned; no layout or code reads them. |
 | `targetSdk 28` | see §4.1 — vestigial but not free to change. |
+| Release obligations live only in the workflow | signing, checksum, publish and asset prune are shell in `.github/workflows/release.yml`, nothing in Gradle. `./gradlew assembleRelease` alone produces none of them, so a local release build can silently omit a step the workflow performs. |
+| Channel switch on a device needs `-d` | `versionCode` is one sequence across channels, so `exp → stable` is a genuine downgrade the installer refuses by default. Android's behaviour, not a bug — but it means the two channels are not freely switchable. |
+| `openwrt` tags overlap the gateway's | `9router-go/openwrt` publishes under the same tags as `luqman-v1/9router-go` without carrying the Android binary. Only `luqman-v1` is a valid release source (§1). |
