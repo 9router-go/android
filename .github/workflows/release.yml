@@ -194,12 +194,26 @@ jobs:
           test -s "out/$DST" || { echo "missing artifact $DST" >&2; exit 1; }
 
           ARGS=(--title "${{ matrix.tag }}" --notes "Android companion build for gateway ${{ matrix.tag }} (${{ matrix.channel }} channel)." )
+          # An experimental build must be a prerelease. Without the flag
+          # GitHub publishes it as a full release, marks it "Latest", and it
+          # displaces the stable build in every default view - which is the
+          # opposite of what a prerelease is for, and what made an `-exp` build
+          # the release the updater was offered first.
+          if [ "${{ matrix.channel }}" = "experimental" ]; then
+            ARGS+=(--prerelease)
+          fi
           if [ "${{ matrix.publish }}" = "true" ]; then
             gh release create "${{ matrix.tag }}" "out/$DST" "${ARGS[@]}"
           else
             # Already published: replace the asset so a re-run after a failed
-            # upload finishes the release rather than reporting a pass.
+            # upload finishes the release rather than reporting a pass, and
+            # re-assert the prerelease flag - a release published by the
+            # workflow before this line existed is a full release, and this
+            # is what corrects it.
             gh release upload "${{ matrix.tag }}" "out/$DST" --clobber
+            if [ "${{ matrix.channel }}" = "experimental" ]; then
+              gh release edit "${{ matrix.tag }}" --prerelease
+            fi
           fi
           gh release view "${{ matrix.tag }}" --json url,tagName,assets \
             --jq '{tag: .tagName, url, apk: [.assets[].name]}'
