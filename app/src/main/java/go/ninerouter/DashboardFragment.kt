@@ -223,22 +223,18 @@ class DashboardFragment : Fragment() {
         }
     }
 
+    /**
+     * Waits for the gateway's answer, polling the shared readiness probe.
+     *
+     * The readiness rule itself lives in [GatewayProbe.answersBlocking]; this
+     * loop owns only the budget. It used to carry a second copy of the probe
+     * inline, and the two drifted: a fix to one left the dashboard — the screen
+     * operators look at — running the stale one.
+     */
     private fun waitForListener(timeoutMs: Long = 20_000): Boolean {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {
-            var conn: java.net.HttpURLConnection? = null
-            try {
-                val url = java.net.URL("${dashboardUrl}health")
-                conn = (url.openConnection() as java.net.HttpURLConnection).apply {
-                    connectTimeout = 500
-                    readTimeout = 500
-                    requestMethod = "GET"
-                }
-                if (conn.responseCode == 200) return true
-            } catch (_: Exception) {
-            } finally {
-                conn?.disconnect()
-            }
+            if (GatewayProbe.answersBlocking(requireContext())) return true
             try {
                 Thread.sleep(250)
             } catch (_: InterruptedException) {
