@@ -715,7 +715,19 @@ class DashboardApi(
 
     // ── CLI Tools ───────────────────────────────────────────────────────
 
-    suspend fun cliToolsStatuses(): ApiClient.Result = api.get(PATH_CLI_TOOL_STATUSES)
+    /**
+     * The install status of every CLI tool the gateway can probe on its own
+     * host (`internal/handlers/media/clitools.go`, `HandleAllStatuses`).
+     *
+     * One read answers the whole card: the gateway probes each binary with
+     * `LookPath` on its side, and a per-tool read would be twenty requests
+     * for a screen that only shows a chip per tool.
+     */
+    suspend fun cliToolStatuses(): List<CliToolStatus> =
+        when (val r = api.get(PATH_CLI_TOOL_STATUSES)) {
+            is ApiClient.Result.Ok -> CliToolStatus.listFrom(r.body)
+            else -> emptyList()
+        }
 }
 
 // ── Change log sources ───────────────────────────────────────────────
@@ -1874,5 +1886,37 @@ data class ModelBreakerRow(
             arr ?: return emptyList()
             return (0 until arr.length()).map { from(arr.getJSONObject(it)) }
         }
+    }
+}
+
+/**
+ * One CLI tool's status on the gateway's own host, from
+ * `GET /api/cli-tools/all-statuses`.
+ *
+ * The gateway answers with a flat map of tool id to `{installed, version,
+ * has9Router}`, or JSON null for a tool whose probe failed.
+ * [installed] is null for that case: an unprobed tool is unknown rather than
+ * uninstalled, and the row paints it grey instead of claiming a state the
+ * gateway did not report. Go writes map keys in random order, so [listFrom]
+ * sorts by id - the rows are otherwise shuffled on every read.
+ */
+data class CliToolStatus(
+    val id: String,
+    val installed: Boolean?,
+    val version: String,
+    val has9Router: Boolean,
+) {
+    companion object {
+        fun listFrom(body: JSONObject): List<CliToolStatus> =
+            body.keys().asSequence().map { id ->
+                val obj = body.optJSONObject(id)
+                CliToolStatus(
+                    id = id,
+                    installed = obj?.opt("installed") as? Boolean,
+                    version = obj?.takeIf { !it.isNull("version") }
+                        ?.optString("version", "").orEmpty(),
+                    has9Router = obj?.optBoolean("has9Router", false) ?: false,
+                )
+            }.sortedBy { it.id }.toList()
     }
 }
