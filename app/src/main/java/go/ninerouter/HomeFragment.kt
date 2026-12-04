@@ -75,6 +75,7 @@ class HomeFragment : Fragment() {
     private lateinit var headroomStart: Button
     private lateinit var headroomStop: Button
     private lateinit var headroomRestart: Button
+    private lateinit var modelHealth: ModelHealthSection
 
     /**
      * Reads the publisher's state straight from the gateway, for the address
@@ -238,6 +239,11 @@ class HomeFragment : Fragment() {
         headroomStart.setOnClickListener { headroomAction(HeadroomAction.START) }
         headroomStop.setOnClickListener { headroomAction(HeadroomAction.STOP) }
         headroomRestart.setOnClickListener { headroomAction(HeadroomAction.RESTART) }
+        modelHealth = ModelHealthSection(
+            requireContext(),
+            viewLifecycleOwner.lifecycleScope,
+            view.findViewById(R.id.model_health_card),
+        )
         return view
     }
 
@@ -254,6 +260,7 @@ class HomeFragment : Fragment() {
         loadSystemStats()
         loadApiKeys()
         loadHeadroom()
+        modelHealth.start()
         loadCliTools()
         requireView().findViewById<com.google.android.material.button.MaterialButton>(
             R.id.api_keys_create,
@@ -1032,6 +1039,10 @@ class HomeFragment : Fragment() {
         // is in the background, so the list is re-read from the gateway rather
         // than trusted from what this screen last drew.
         loadApiKeys()
+        // A breaker can trip while this screen is in the background - a
+        // provider that starts failing does it on its own schedule - so the
+        // rows are re-read rather than trusted from what was last drawn.
+        modelHealth.start()
         // Same reason: a CLI installed on the gateway's host while this screen
         // was in the background has to show up as installed on resume.
         loadCliTools()

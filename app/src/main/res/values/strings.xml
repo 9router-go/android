@@ -459,6 +459,21 @@
     <string name="headroom_log_empty">No install log yet.</string>
     <string name="headroom_action_failed">Headroom request failed</string>
     <string name="action_start">Start</string>
+    <!-- Model health card. Every value is read from the gateway's own
+         /api/models/health and /api/model-breakers routes, so the rows state
+         what the dashboard's own resilience panel states - this is a read
+         surface, not a second implementation. -->
+    <string name="model_health_heading">Model Health</string>
+    <string name="model_health_loop_on">Model health loop: on</string>
+    <string name="model_health_loop_off">Model health loop: off</string>
+    <string name="model_health_row_format">%1$s — %2$s</string>
+    <string name="model_health_failures">%1$d failures</string>
+    <string name="model_health_retry_in">retry in %1$ds</string>
+    <string name="model_health_empty">No breaker has tripped. Every model is serving.</string>
+    <string name="model_health_reset">Close breaker</string>
+    <string name="model_health_reset_all">Close all breakers</string>
+    <string name="model_health_reset_done">Breaker closed</string>
+    <string name="model_health_reset_failed">The gateway refused the reset</string>
     <!-- API Keys card. A key\'s plaintext is returned once, when it is created,
          so the list shows the masked secret and the copy button is offered only
          where a real value still exists. -->

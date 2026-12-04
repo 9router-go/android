@@ -256,6 +256,46 @@ class DashboardUsageApiTest {
         assertTrue(health.failures.isEmpty())
     }
 
+    @Test
+    fun `model health failure counters read either the bare count or a count object`() {
+        val body = JSONObject(
+            """
+            {
+              "config": {"enabled": true},
+              "failures": {
+                "glm/glm-5": 2,
+                "claude/claude-opus": {"count": 1}
+              }
+            }
+            """.trimIndent(),
+        )
+
+        val health = ModelHealth.from(body)
+
+        assertEquals(2, health.failures["glm/glm-5"])
+        // `count` is the gateway's other spelling of the same counter; a
+        // screen showing "2 of 3 failures" reads it either way.
+        assertEquals(1, health.failures["claude/claude-opus"])
+    }
+
+    @Test
+    fun `an audit entry reads its time from the timestamp field`() {
+        val body = JSONObject(
+            """
+            {
+              "config": {"enabled": true},
+              "audit": [
+                {"action":"probe","provider":"glm","model":"glm-5","reason":"healthy","timestamp":"2026-12-02T08:30:00Z"}
+              ]
+            }
+            """.trimIndent(),
+        )
+
+        val entry = ModelHealth.from(body).audit.single()
+
+        assertEquals("2026-12-02T08:30:00Z", entry.at)
+    }
+
     // ── model breakers ───────────────────────────────────────────────────
 
     /**
