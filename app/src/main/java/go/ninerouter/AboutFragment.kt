@@ -17,6 +17,9 @@ import kotlinx.coroutines.launch
  * versions are not one number. The gateway's carries the `-exp` marker the
  * update channel filters on, the app's is the package version Android shows,
  * and a bug report that quotes only one of them is missing half the answer.
+ * The gateway row reports the staged release when one has been downloaded -
+ * the copy the next start actually runs, marked as staged - and the bundled
+ * release otherwise.
  *
  * The screen also carries the addresses and the source repository, because
  * they are the three things an operator needs the moment they want to use the
@@ -34,7 +37,7 @@ class AboutFragment : Fragment() {
         val view = inflater.inflate(R.layout.fragment_about, container, false)
         view.findViewById<TextView>(R.id.about_app_version).text =
             "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"
-        view.findViewById<TextView>(R.id.about_gateway_version).text = BuildConfig.GATEWAY_VERSION
+        view.findViewById<TextView>(R.id.about_gateway_version).text = gatewayVersion()
         // The docs row opens the published documentation in the browser.
         view.findViewById<TextView>(R.id.about_url_docs).setOnClickListener {
             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(WIKI_URL)))
@@ -75,6 +78,22 @@ class AboutFragment : Fragment() {
     private fun showAccess() {
         val config = GatewayConfig(requireContext())
         requireView().findViewById<TextView>(R.id.about_url_local).text = config.dashboardUrl()
+    }
+
+    /**
+     * The gateway version this screen reports: the staged release when one
+     * exists, the bundled one otherwise.
+     *
+     * The staged copy is what the next start runs. Showing only the bundled
+     * number after a binary-only update is what made an operator read the
+     * update as having done nothing (see [GatewayBinaryStage]), and a version
+     * this APK does not carry is marked rather than shown bare, so the two
+     * can be told apart at a glance.
+     */
+    private fun gatewayVersion(): String {
+        val staged = GatewayBinaryStage.stagedVersion(requireContext())
+            ?: return BuildConfig.GATEWAY_VERSION
+        return getString(R.string.about_gateway_staged, staged)
     }
 
     private companion object {

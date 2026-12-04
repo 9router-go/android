@@ -1,6 +1,9 @@
 package go.ninerouter.app
 
 import android.content.Context
+import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLEncoder
@@ -23,7 +26,10 @@ import java.net.URLEncoder
  * the same file, and the screen that uses it. Do not add a method to
  * [ApiClient] — that class is the transport, not the vocabulary.
  */
-class DashboardApi(private val api: ApiClient) {
+class DashboardApi(
+    private val api: ApiClient,
+    private val changelogCache: ChangelogCache,
+) {
 
     /**
      * An API bound to the gateway the operator's settings point at.
@@ -35,7 +41,10 @@ class DashboardApi(private val api: ApiClient) {
      * silently default to the primary gateway, which is the wrong one for a
      * screen that just said which instance it was acting on.
      */
-    constructor(context: Context) : this(ApiClient(context))
+    constructor(context: Context) : this(
+        ApiClient(context),
+        ChangelogCache(File(context.filesDir, CHANGELOG_FILE)),
+    )
 
     // ── Settings ────────────────────────────────────────────────────────
 
@@ -45,13 +54,14 @@ class DashboardApi(private val api: ApiClient) {
         else -> null
     }
     /**
-     * The project change log as markdown, from the same source the dashboard's
-     * Change Log modal reads: the gateway's `/api/changelog`, with the GitHub
-     * raw file as the fallback when the gateway is down.
+     * The project change log as markdown — from the gateway's
+     * `/api/changelog` alone. AGENTS.md §4.6 forbids loading anything from
+     * a third-party origin, so the GitHub raw file the fallback used is
+     * gone: the last copy the gateway answered, cached locally, is what a
+     * silent gateway falls to, and nothing when there is none.
      */
     suspend fun changelog(): String? =
-        api.getText("/api/changelog")
-            ?: api.getText("https://raw.githubusercontent.com/luqman-v1/9router-go/main/CHANGELOG.md")
+        changelogFrom(fetch = { api.getText(it) }, cache = changelogCache)
 
     /**
      * Patches a subset of the gateway's settings.
@@ -646,14 +656,6 @@ class DashboardApi(private val api: ApiClient) {
 
     suspend fun deletePlan(id: String): ApiClient.Result = api.delete("/api/plans/$id")
 
-    // ── Media Providers ─────────────────────────────────────────────────
-
-    suspend fun mediaConnections(kind: String): List<ProviderConnection> =
-        when (val r = api.getArray("/api/connections?kind=$kind")) {
-            is ArrayResult.Ok -> ProviderConnection.listFrom(r.items)
-            else -> emptyList()
-        }
-
     // ── Proxy Pools ─────────────────────────────────────────────────────
 
     /**
@@ -705,7 +707,83 @@ class DashboardApi(private val api: ApiClient) {
 
     // ── CLI Tools ───────────────────────────────────────────────────────
 
-    suspend fun cliToolsStatuses(): ApiClient.Result = api.get(PATH_CLI_TOOL_STATUSES)
+    /**
+     * The install status of every CLI tool the gateway can probe on its own
+     * host (`internal/handlers/media/clitools.go`, `HandleAllStatuses`).
+     *
+     * One read answers the whole card: the gateway probes each binary with
+     * `LookPath` on its side, and a per-tool read would be twenty requests
+     * for a screen that only shows a chip per tool.
+     */
+    suspend fun cliToolStatuses(): List<CliToolStatus> =
+        when (val r = api.get(PATH_CLI_TOOL_STATUSES)) {
+            is ApiClient.Result.Ok -> CliToolStatus.listFrom(r.body)
+            else -> emptyList()
+        }
+}
+
+// ── Change log sources ───────────────────────────────────────────────
+
+/**
+ * The one file the locally cached change-log copy lives in, under
+ * `filesDir` — not `cacheDir`, so a low-storage purge costs a download
+ * rather than the last known text.
+ */
+internal const val CHANGELOG_FILE = "changelog.md"
+
+/**
+ * The gateway's change-log route — the only permitted source of the text
+ * (§4.6: the dashboard is served by the gateway on loopback, and nothing
+ * may be loaded from a third-party origin).
+ */
+internal const val CHANGELOG_PATH = "/api/changelog"
+
+/**
+ * Chooses the text for the Change Log: the gateway's answer, else the
+ * locally cached copy, else null.
+ *
+ * Pure — it is the decision the device-only caller ([changelogFrom]) makes
+ * its effects on, the way `execFallback` is for `startProcess`. A blank
+ * answer counts as silence: the gateway answers 200 with an empty body when
+ * it has no changelog, and that is the case that used to reach GitHub.
+ */
+internal fun chooseChangelog(gateway: String?, cached: String?): String? =
+    gateway?.takeIf { it.isNotBlank() } ?: cached?.takeIf { it.isNotBlank() }
+
+/**
+ * Reads the change log: fetch [CHANGELOG_PATH] through [fetch], cache a
+ * live answer, and fall to the cached copy when the gateway is silent.
+ *
+ * [fetch] is the only thing that touches the network and its callers pass
+ * the gateway-bound `ApiClient.getText` — no other host is reachable through
+ * this path. The cache file read is bounded to the silent case, so an open
+ * modal with a gateway that answers does not read a 1.5 MB file for nothing.
+ */
+internal suspend fun changelogFrom(
+    fetch: suspend (String) -> String?,
+    cache: ChangelogCache,
+): String? = withContext(Dispatchers.IO) {
+    val gateway = fetch(CHANGELOG_PATH)?.also { cache.save(it) }
+    chooseChangelog(gateway, if (gateway == null) cache.read() else null)
+}
+
+/**
+ * The last copy of the change log the gateway answered, on disk, so a
+ * gateway that has no changelog (or is down) still shows what it last had
+ * instead of a dead end.
+ *
+ * Public only because [DashboardApi] takes it as a constructor parameter;
+ * the two sources it mediates are what callers care about.
+ */
+class ChangelogCache(private val file: File) {
+
+    fun read(): String? = runCatching {
+        file.takeIf { it.isFile }?.readText()?.takeIf { it.isNotBlank() }
+    }.getOrNull()
+
+    fun save(markdown: String) {
+        runCatching { file.writeText(markdown) }
+    }
 }
 
 // ── Response data classes ───────────────────────────────────────────────
@@ -1800,5 +1878,37 @@ data class ModelBreakerRow(
             arr ?: return emptyList()
             return (0 until arr.length()).map { from(arr.getJSONObject(it)) }
         }
+    }
+}
+
+/**
+ * One CLI tool's status on the gateway's own host, from
+ * `GET /api/cli-tools/all-statuses`.
+ *
+ * The gateway answers with a flat map of tool id to `{installed, version,
+ * has9Router}`, or JSON null for a tool whose probe failed.
+ * [installed] is null for that case: an unprobed tool is unknown rather than
+ * uninstalled, and the row paints it grey instead of claiming a state the
+ * gateway did not report. Go writes map keys in random order, so [listFrom]
+ * sorts by id - the rows are otherwise shuffled on every read.
+ */
+data class CliToolStatus(
+    val id: String,
+    val installed: Boolean?,
+    val version: String,
+    val has9Router: Boolean,
+) {
+    companion object {
+        fun listFrom(body: JSONObject): List<CliToolStatus> =
+            body.keys().asSequence().map { id ->
+                val obj = body.optJSONObject(id)
+                CliToolStatus(
+                    id = id,
+                    installed = obj?.opt("installed") as? Boolean,
+                    version = obj?.takeIf { !it.isNull("version") }
+                        ?.optString("version", "").orEmpty(),
+                    has9Router = obj?.optBoolean("has9Router", false) ?: false,
+                )
+            }.sortedBy { it.id }.toList()
     }
 }

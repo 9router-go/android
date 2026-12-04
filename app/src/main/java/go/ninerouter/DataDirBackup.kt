@@ -85,11 +85,12 @@ object DataDirBackup {
     /**
      * Replaces [dbDir]'s database with the one in [input].
      *
-     * The archive is unpacked into a sibling directory first and only moved into
-     * place once it has been validated. That ordering is the whole safety
-     * property: an archive that is not a database, or that is truncated, must not
-     * destroy the live one. Restoring is destructive, so the failure mode has to
-     * be "nothing happened".
+     * The archive is unpacked into a sibling directory first and swapped into
+     * place only once it has been validated, and the swap moves the live
+     * database aside instead of deleting it. That ordering is the whole safety
+     * property: an archive that is not a database, or that is truncated, or a
+     * rename that fails, must not destroy the live one. Restoring is
+     * destructive, so the failure mode has to be "nothing happened".
      */
     fun restore(input: InputStream, dbDir: File): Result {
         // A sibling, not a child of dbDir: the staging directory must survive the
@@ -125,17 +126,34 @@ object DataDirBackup {
             }
             // The live database is replaced wholesale, sidecars included: leaving
             // an old WAL behind would apply yesterday's pages on top of the
-            // restored database.
+            // restored database. The swap is two renames and no delete: the
+            // live directory is moved to `old` first, and it is removed only
+            // once the restored one is in place and complete. A rename that
+            // fails in between is put back, so the failure mode stays "nothing
+            // happened" — deleting the live database first cannot promise that.
             dbDir.parentFile?.mkdirs()
-            dbDir.deleteRecursively()
-            staging.renameTo(dbDir)
-            if (!dbDir.isDirectory) {
+            val old = File(dbDir.parentFile, "${dbDir.name}.restore-old")
+            val hadLive = dbDir.isDirectory
+            if (hadLive && !dbDir.renameTo(old)) {
+                throw IOException("could not move the live database aside")
+            }
+            if (!staging.renameTo(dbDir) || !dbDir.isDirectory) {
+                // The staging copy could not take the place. Put the live
+                // database back: a restore that fails has to leave the previous
+                // database exactly where it was.
+                if (hadLive && !old.renameTo(dbDir)) {
+                    // Nothing was deleted — the live database is safe in `old` —
+                    // but the operator must be told where it went.
+                    throw IOException("restore failed, the live database is in ${old.path}")
+                }
                 throw IOException("could not move the restored database into place")
             }
+            old.deleteRecursively()
             return Result.Restored
         } catch (e: Exception) {
             // Best effort: the staging directory is this run's own, and the live
-            // database is either untouched or already replaced by a complete one.
+            // database was never deleted — it is either untouched or back in
+            // place.
             staging.deleteRecursively()
             return Result.Failed(e.message ?: e.javaClass.simpleName)
         }

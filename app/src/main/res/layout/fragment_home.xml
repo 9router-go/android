@@ -195,6 +195,54 @@
 
 
             <!--
+              CLI Tools. Which agent CLIs the gateway's host can actually run,
+              one chip per tool: installed, or grey when the gateway could not
+              probe it. Read-only - the binaries live on the gateway's machine,
+              not on the phone, and nothing here acts on them.
+
+              It answers "why does my CLI hit the gateway's key and not mine",
+              so it sits beside the addresses rather than on a screen of its
+              own: the operator looking for where their traffic enters Home
+              first. The gateway probes each tool on its side (`LookPath`, then a
+              version probe), so the rows are the host's binaries
+              rather than anything this app installed.
+
+              Rows are added at runtime by HomeFragment.renderCliTools(); a
+              gateway that could not be read leaves the card empty rather than
+              showing a tool as missing it never checked.
+            -->
+            <LinearLayout
+                android:id="@+id/cli_tools_card"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:background="@drawable/bg_card"
+                android:orientation="vertical"
+                android:padding="16dp">
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/nav_cli_tools"
+                    android:textAppearance="?attr/textAppearanceTitleSmall" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:text="@string/cli_tools_hint"
+                    android:textAppearance="?attr/textAppearanceBodySmall"
+                    android:textColor="?attr/colorOnSurfaceVariant" />
+
+                <LinearLayout
+                    android:id="@+id/cli_tools_list"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:orientation="vertical" />
+            </LinearLayout>
+
+            <!--
               Active Configuration. The settings that decide what the operator
               is looking at, on the screen that shows the result.
 
@@ -523,6 +571,64 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
                     android:orientation="vertical" />
+            </LinearLayout>
+
+            <!--
+              Model health, after the diagnostics: the gateway's own breaker
+              state read through the app's existing DashboardApi client
+              (/api/models/health and /api/model-breakers), plus the two reset
+              actions the same routes expose. Read-only apart from those two
+              resets - the dashboard's panel stays the place to edit the loop,
+              and this card only reports what it is doing and closes a breaker
+              that is holding a model back.
+            -->
+            <LinearLayout
+                android:id="@+id/model_health_card"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:background="@drawable/bg_card"
+                android:orientation="vertical"
+                android:padding="16dp">
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/model_health_heading"
+                    android:textAppearance="?attr/textAppearanceTitleSmall" />
+
+                <TextView
+                    android:id="@+id/model_health_summary"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:textAppearance="?attr/textAppearanceBodySmall"
+                    android:textColor="?attr/colorOnSurfaceVariant" />
+
+                <LinearLayout
+                    android:id="@+id/model_health_list"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="vertical" />
+
+                <TextView
+                    android:id="@+id/model_health_empty"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="@string/model_health_empty"
+                    android:textAppearance="?attr/textAppearanceBodySmall"
+                    android:textColor="?attr/colorOnSurfaceVariant" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/model_health_reset_all"
+                    style="@style/Widget.App.Button.Compact.Secondary"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:text="@string/model_health_reset_all"
+                    android:visibility="gone" />
             </LinearLayout>
 
         </LinearLayout>
