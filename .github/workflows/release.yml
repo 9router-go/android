@@ -48,26 +48,51 @@ jobs:
             CHANNELS="stable experimental"
           fi
 
-          # Newest release whose tag matches each channel, via /releases rather
-          # than /releases/latest: the gateway publishes experimental tags as
+          # Newest release per channel, via /releases rather than
+          # /releases/latest: the gateway publishes experimental tags as
           # prereleases, and "latest" skips those.
+          #
+          # The max runs per channel, not over the union: a single max_by
+          # over every candidate collapses both channels to one tag, and
+          # because [patch, exp-number] ranks `1.9.18-exp.7` above every
+          # stable, the scheduled "both channels" run then released the
+          # experimental forever and a new stable tag stayed unpublished
+          # until a strictly larger base shipped. An empty channel selects
+          # nothing; the literal string `null` it used to emit would have
+          # been built and published as a tag.
           TAGS=$(curl -fsSL "https://api.github.com/repos/luqman-v1/9router-go/releases?per_page=100" \
             | jq -r --arg c "$CHANNELS" '
                 [ .[]
                   | select([.assets[]?.name] | index("9router-go-android-arm64") != null)
                   | (.tag_name | contains("-exp")) as $isExp
                   | select(($c | split(" ") | index(if $isExp then "experimental" else "stable" end)) != null)
-                  | .tag_name
+                  | {tag: .tag_name, ch: (if $isExp then "experimental" else "stable" end)}
                 ]
+                | group_by(.ch)[]
+                | map(.tag)
                 # Newest by [patch, exp-number]: `1.9.18-exp.6` outranks
                 # `1.9.18-exp.1`, and comparing the patch alone picks `exp.1`
                 # because `max_by` stops at the first field it is handed.
                 | max_by([ (split(".")[2] | split("-")[0] | tonumber),
-                           (capture("-exp\\.(?<n>[0-9]+)$") | .n | tonumber)? // 0 ])')
+                           (capture("-exp\\.(?<n>[0-9]+)$") | .n | tonumber)? // 0 ])
+                | select(. != null)
+              ')
+
+          if [ -z "$TAGS" ]; then
+            echo "no release of luqman-v1/9router-go carries 9router-go-android-arm64 for channels: $CHANNELS" >&2
+            exit 1
+          fi
 
           MATRIX="[]"
           for TAG in $TAGS; do
-            CHANNEL=$([ "${TAG#*-}" != "$TAG" ] && echo "experimental" || echo "stable")
+            # The same definition of "experimental" the app's channel filter
+            # uses (`-exp`, UpdateConfig.kt): classifying any dashed tag as
+            # experimental here would publish a future `-rc` tag as a
+            # prerelease the app's stable filter still accepts.
+            case "$TAG" in
+              *-exp*) CHANNEL="experimental" ;;
+              *) CHANNEL="stable" ;;
+            esac
             # An existing release with the same tag means this run has nothing
             # to add; the later jobs still run so a re-run after a failed upload
             # can finish the job rather than reporting a pass.
@@ -288,9 +313,9 @@ jobs:
           #
           # Keep the two names the pipeline owns rather than list every stale
           # one. A whitelist also catches files no longer in the workflow at
-          # all, and it loses nothing: the in-app updater verifies `SHA256SUMS.txt`
-          # when a release has one, so that name survives here even though this
-          # workflow does not publish it today.
+          # all, and it loses nothing: the in-app updater verifies
+          # `SHA256SUMS.txt` when a release has one, and both publish paths
+          # above upload it under that name.
           #
           # Match on the asset *name*, never a URL: `gh release delete-asset`
           # takes a tag plus a name.
