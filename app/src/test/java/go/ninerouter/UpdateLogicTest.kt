@@ -263,6 +263,32 @@ class UpdateLogicTest {
     }
 
     @Test
+    fun `a bracket in an asset label does not truncate the asset array`() {
+        // The failure mode this pins: the assets slice ran to the first `]`
+        // after the `"assets"` key, so a label like "beta [v2]" ended the
+        // array before the APK, the asset was never found, and the update
+        // check reported "no update available" over a release that had one —
+        // silently, forever.
+        val json = """
+            [
+              {
+                "tag_name": "v1.9.15-exp.17",
+                "assets": [
+                  {"label":"beta [v2]","name":"9router-go-linux-amd64","browser_download_url":"https://x/linux","size":10},
+                  {"name":"9router-go-android-arm64.apk","browser_download_url":"https://x/android","size":67179034}
+                ]
+              }
+            ]
+        """.trimIndent()
+
+        val release = parseReleases(json).first()
+        assertEquals("v1.9.15-exp.17", release.tagName)
+        assertEquals(2, release.assets.size)
+        assertEquals("https://x/android", release.androidAsset?.url)
+        assertEquals(67179034L, release.androidAsset?.size)
+    }
+
+    @Test
     fun `a release whose body contains a quote and a newline is unescaped`() {
         val json = """[{"tag_name":"v1.9.14","body":"say \"hi\"\nthen stop","assets":[]}]"""
 
