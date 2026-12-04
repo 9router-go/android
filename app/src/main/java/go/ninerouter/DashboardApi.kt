@@ -656,14 +656,6 @@ class DashboardApi(
 
     suspend fun deletePlan(id: String): ApiClient.Result = api.delete("/api/plans/$id")
 
-    // ── Media Providers ─────────────────────────────────────────────────
-
-    suspend fun mediaConnections(kind: String): List<ProviderConnection> =
-        when (val r = api.getArray("/api/connections?kind=$kind")) {
-            is ArrayResult.Ok -> ProviderConnection.listFrom(r.items)
-            else -> emptyList()
-        }
-
     // ── Proxy Pools ─────────────────────────────────────────────────────
 
     /**
