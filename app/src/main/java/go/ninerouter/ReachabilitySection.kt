@@ -26,8 +26,9 @@ import org.json.JSONObject
  * operator already opens to find the gateway's address. Publishing that
  * address is the same job, and a screen that required walking away from the
  * address in order to change it was a second place for the two to drift. The
- * host activity owns the [androidx.lifecycle.lifecycleScope] passed in, so
- * every coroutine here dies with the screen that shows it.
+ * host passes in the scope of the screen that shows it —
+ * `viewLifecycleOwner.lifecycleScope` — so every coroutine here dies with the
+ * view it paints, per §4.4: the fragment's own scope outlives that view.
  *
  * It reads and writes [TunnelApiClient] - the same routes the dashboard uses -
  * so there is one tunnel and one description of it. This section used to hold
@@ -149,6 +150,14 @@ class ReachabilitySection(
      * both were last known.
      */
     val lastStatus: TunnelStatus get() = currentStatus
+
+    /**
+     * The scope this section launches on, read-only, for the test that pins it
+     * to the view's. A section on the fragment's scope outlives the view it
+     * paints, which is the §4.4 landmine; identity against the host's
+     * `viewLifecycleOwner.lifecycleScope` is the whole assertion.
+     */
+    internal val scopeForTest: CoroutineScope get() = scope
 
     /** Wires the controls. Idempotent per instance; called once from `onCreate`. */
     fun attach() {

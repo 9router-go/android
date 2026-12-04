@@ -56,6 +56,44 @@ class DashboardContractTest {
     }
 
     /**
+     * Every row of the envelope maps, not only the first.
+     *
+     * [PlanEntry.listFrom] walks the array, and a screen that renders a list
+     * off a one-row parse loses every plan after the first while still looking
+     * correct for a gateway with only the default plan - which is what the
+     * test above pins.
+     */
+    @Test
+    fun `plans list maps every row of the envelope`() {
+        val payload = JSONObject(
+            """
+            {
+              "plans": [
+                {
+                  "id": "default", "name": "Default",
+                  "limitTokens": 200000, "rpmLimit": 60,
+                  "tpmLimit": 100000, "period": "monthly",
+                  "allowedModels": []
+                },
+                {
+                  "id": "pro", "name": "Pro",
+                  "limitTokens": 1000000, "rpmLimit": 600,
+                  "tpmLimit": 400000, "period": "monthly",
+                  "allowedModels": ["claude-sonnet-4"]
+                }
+              ]
+            }
+            """.trimIndent(),
+        )
+
+        val plans = PlanEntry.listFrom(payload.optJSONArray("plans") ?: error("no plans array"))
+
+        assertEquals(listOf("default", "pro"), plans.map { it.id })
+        assertEquals(1_000_000L, plans[1].limitTokens)
+        assertEquals(600, plans[1].rpmLimit)
+    }
+
+    /**
      * One request-details row nests its latency in `latency.{ttft,total}` and
      * its token counts in `tokens.*` (`detailListItem`), and its loop warning
      * is text. The flat-field parser read 0 ms and 0 tokens off a row the

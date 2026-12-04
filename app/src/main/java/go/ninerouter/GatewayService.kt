@@ -87,12 +87,14 @@ class GatewayService : Service() {
         fun startedAt(): Long = InstanceRegistry.startedAt
     }
 
-    /** Guards [restarting]; see [restartAsync]. */
-    private val restartLock = Any()
+    /** Guards [commandState]; see [submitCommand]. */
+    private val commandLock = Any()
 
-    /** True while a restart is running, so a second request is dropped. */
-    @Volatile
-    private var restarting = false
+    /**
+     * State of the single command path: the stop, restart or destroy command
+     * running now and the one queued behind it. Guarded by [commandLock].
+     */
+    private var commandState = CommandState()
 
     private val binder = LocalBinder()
 
@@ -127,18 +129,11 @@ class GatewayService : Service() {
 
         when (intent?.action) {
             ACTION_STOP -> {
-                stopGateway()
+                submitCommand(ServiceCommand.STOP)
                 return START_NOT_STICKY
             }
             ACTION_RESTART -> {
-                // Off the main thread. stopGateway waits up to 8s for the
-                // shutdown acknowledgement and then up to 10s for the exit,
-                // and onStartCommand runs on the main thread: a Set that
-                // changed the port blocked the UI for the whole budget, which
-                // on device is long enough for Android to show "9router-go
-                // isn't responding". The notification says the work is
-                // happening, so nothing is lost by not blocking.
-                restartAsync()
+                submitCommand(ServiceCommand.RESTART)
                 return START_STICKY
             }
             else -> startGateway()
@@ -168,39 +163,101 @@ class GatewayService : Service() {
     }
 
     /**
-     * Runs [restartGateway] on a worker thread, one restart at a time.
+     * Puts [command] on the service's one command path and returns.
      *
-     * Two restarts are issued by one Set on purpose: the bind change restarts
-     * the gateway, and the tunnel re-enable in the new process needs the
-     * listener to exist. Letting them overlap is what produced a service with
-     * no live child earlier, so a second request that arrives while one is in
-     * flight is dropped - the restart already reads the configuration as it
-     * stands, so a queued duplicate would only restart the same values again.
+     * Stop, restart and destroy each ran wherever they landed before this: a
+     * restart on a worker thread of its own, a stop on the main thread from
+     * [onStartCommand], onDestroy on a thread it spawned. Nothing ordered
+     * them, so a stop that arrived while a restart was in flight addressed the
+     * child the restart had already torn down - and its `stopSelf()` then took
+     * the service down before, or just after, the restart's replacement
+     * existed. The operator asked for a restart and the gateway stopped itself
+     * one command later.
+     *
+     * [planCommand] decides what the incoming command does against whatever is
+     * running, and only a command that runs now reaches [runCommand]. A
+     * command that must apply to the state the running one produces is queued
+     * by that decision itself and is picked up when the running command
+     * finishes, so it acts on the new child rather than on the state the
+     * running command replaced.
+     *
+     * Neither caller can wait: [onStartCommand] runs on the main thread, where
+     * a stop's drain is long enough for Android to show "9router-go isn't
+     * responding", and onDestroy cannot block. Both return at once; the
+     * command thread keeps the process alive while it drains, because the
+     * system does not reap a process that still has a live thread.
      */
-    private fun restartAsync() {
-        synchronized(restartLock) {
-            if (restarting) {
-                AppLog.w("GatewayService", "restart already in progress; request dropped")
-                return
-            }
-            restarting = true
+    private fun submitCommand(command: ServiceCommand) {
+        val decision = synchronized(commandLock) {
+            planCommand(commandState, command).also { commandState = it.state }
         }
-        updateNotification(getString(R.string.gateway_restarting))
-        Thread {
-            try {
-                restartGateway()
-            } catch (e: Exception) {
-                AppLog.e("GatewayService", "restart failed", e)
-                fail(getString(R.string.gateway_failed), e)
-            } finally {
-                synchronized(restartLock) { restarting = false }
-            }
-        }.apply {
-            name = "gateway-restart"
+        when (decision.plan) {
+            CommandPlan.RUN -> runCommand(command)
+            CommandPlan.QUEUED -> AppLog.w(
+                TAG,
+                "$command queued; it applies to the state the running command produces",
+            )
+            CommandPlan.DROPPED -> AppLog.w(TAG, "$command dropped; a command is in flight")
+        }
+    }
+
+    /**
+     * Runs [command] on a worker thread, then whatever it handed over to.
+     *
+     * Off the main thread for the reason [submitCommand] gives: the stop
+     * waits up to 8s for the shutdown acknowledgement and then up to 10s for
+     * the exit. The handover is read inside the lock, so a command submitted
+     * while this one ran either finds the queue slot taken or finds the path
+     * idle - both are [planCommand]'s decision, not this one's.
+     */
+    private fun runCommand(command: ServiceCommand) {
+        Thread(
+            {
+                var current = command
+                while (true) {
+                    try {
+                        executeCommand(current)
+                    } catch (e: Exception) {
+                        AppLog.e(TAG, "$current failed", e)
+                        fail(getString(R.string.gateway_failed), e)
+                    }
+                    val next = synchronized(commandLock) {
+                        val queued = commandState.queued
+                        commandState = commandFinished(commandState)
+                        queued
+                    }
+                    if (next == null) break
+                    current = next
+                }
+            },
+            "gateway-command",
+        ).apply {
             isDaemon = true
             start()
         }
     }
+
+    /**
+     * Performs [command]'s device effects. Everything here needs the device -
+     * a child process, the notification manager, `stopSelf()` - and the
+     * decision of when it may run was already made by [planCommand].
+     */
+    private fun executeCommand(command: ServiceCommand) {
+        when (command) {
+            ServiceCommand.RESTART -> {
+                updateNotification(getString(R.string.gateway_restarting))
+                restartGateway()
+            }
+            // A destroy is a stop the service asked for: the child teardown and
+            // the stopSelf are the same effects, and the precedence that makes
+            // it a separate command was decided in planCommand.
+            ServiceCommand.STOP, ServiceCommand.DESTROY -> stopGateway(stopService = true)
+        }
+    }
+
+    /** True while a stop, restart or destroy command is in flight. */
+    private fun commandInFlight(): Boolean =
+        synchronized(commandLock) { commandState.running != null }
 
     /**
      * Starts the gateway, if it is not already running.
@@ -515,13 +572,16 @@ class GatewayService : Service() {
         // A foreground service dying while its gateway keeps running leaves a
         // process nothing can reach, which is a leak that outlives the app.
         //
-        // Off the main thread: stopGateway waits for the child to drain, and
-        // Android kills an ANR-ing service on top of whatever the drain was
-        // protecting. The thread is not joined - onDestroy cannot wait - but
-        // the process stays alive while it runs because the system does not
-        // reap a process that still has a live thread.
-        if (InstanceRegistry.isRunning) {
-            Thread({ stopGateway() }, "gateway-destroy-stop").start()
+        // The destroy goes through the same command path as the stop and the
+        // restart, so one that arrives while a restart is in flight is applied
+        // to the child that restart starts rather than tearing it down
+        // mid-flight - and is queued by planCommand when that is the right
+        // answer. submitCommand returns at once, so onDestroy still cannot
+        // wait for the drain; the command thread keeps the process alive while
+        // it runs because the system does not reap a process that still has a
+        // live thread.
+        if (InstanceRegistry.isRunning || commandInFlight()) {
+            submitCommand(ServiceCommand.DESTROY)
         }
         // Nothing left to forward for: the only consumer is the cloudflared
         // this service spawns, and the next start rebinds the same port.
@@ -536,6 +596,116 @@ class GatewayService : Service() {
         super.onTaskRemoved(rootIntent)
     }
 }
+
+/**
+ * A command on [GatewayService]'s single command path.
+ *
+ * STOP and DESTROY have the same effects - tear the child down, then stop the
+ * service - and are separate commands only because their precedence differs: a
+ * destroy is the service itself going away, so it wins against a restart that
+ * is mid-flight, where a stop does not.
+ *
+ * START is deliberately absent. It is idempotent - `startGateway` returns when
+ * a child is already running - and it keeps running on the main thread.
+ */
+internal enum class ServiceCommand {
+    /** Replaces the child with a fresh one: `ACTION_RESTART`. */
+    RESTART,
+
+    /** Tears the child down and stops the service: `ACTION_STOP`. */
+    STOP,
+
+    /** The service is being destroyed while a command is in flight. */
+    DESTROY,
+}
+
+/**
+ * What an incoming command does against the command path's current state.
+ */
+internal enum class CommandPlan {
+    /** Nothing is running: execute this command now. */
+    RUN,
+
+    /**
+     * A command is running and this one must be applied to the state that
+     * command produces, not the state it replaced: run it next.
+     */
+    QUEUED,
+
+    /**
+     * The outcome is already owned by the running or queued command: drop
+     * this one.
+     */
+    DROPPED,
+}
+
+/**
+ * The state of the command path: the command executing now and the one waiting
+ * for it. At most one command runs at a time and at most one waits.
+ */
+internal data class CommandState(
+    val running: ServiceCommand? = null,
+    val queued: ServiceCommand? = null,
+)
+
+/** The plan for an incoming command and the state the path moves to. */
+internal data class CommandDecision(
+    val plan: CommandPlan,
+    val state: CommandState,
+)
+
+/**
+ * Decides what [incoming] does against [state].
+ *
+ * This is the sequencing the service used to leave to chance, with each
+ * command running wherever it landed. The rules the device behaviour needs,
+ * in the order they are checked:
+ *
+ * - A **stop during a restart** is queued, not dropped: it must apply to the
+ *   child the restart starts, not the one it replaced.
+ * - A **restart during a stop** is dropped: the stop is draining the child the
+ *   operator asked to remove, and a restart would resurrect exactly that. A
+ *   restart behind a running restart is dropped for the reason the old restart
+ *   path dropped it - one Set issues two restarts on purpose, and the one in
+ *   flight already reads the configuration as it stands.
+ * - A **destroy** beats everything: it is queued behind a restart, and it
+ *   replaces a queued stop, because the service is going away and nothing the
+ *   restart produces survives it.
+ */
+internal fun planCommand(state: CommandState, incoming: ServiceCommand): CommandDecision {
+    val queued = state.queued
+    if (queued != null) {
+        // Something is already waiting for the running command, and it already
+        // answers a stop or a restart. Only a destroy takes its place.
+        val next = if (incoming == ServiceCommand.DESTROY && queued != ServiceCommand.DESTROY) {
+            ServiceCommand.DESTROY
+        } else {
+            queued
+        }
+        val plan = if (next === queued) CommandPlan.DROPPED else CommandPlan.QUEUED
+        return CommandDecision(plan, state.copy(queued = next))
+    }
+    val running = state.running
+        ?: return CommandDecision(CommandPlan.RUN, CommandState(incoming))
+    return when {
+        incoming == ServiceCommand.DESTROY -> CommandDecision(
+            CommandPlan.QUEUED,
+            state.copy(queued = ServiceCommand.DESTROY),
+        )
+
+        running == ServiceCommand.RESTART && incoming == ServiceCommand.STOP ->
+            CommandDecision(CommandPlan.QUEUED, state.copy(queued = ServiceCommand.STOP))
+
+        else -> CommandDecision(CommandPlan.DROPPED, state)
+    }
+}
+
+/**
+ * The state after [CommandState.running] finishes: the queued command, if there
+ * is one, takes its place. The idle state when nothing is queued.
+ */
+internal fun commandFinished(state: CommandState): CommandState =
+    state.queued?.let { CommandState(it) } ?: CommandState()
 
 /**
  * What to do when `ProcessBuilder.start()` fails on the binary it was handed.

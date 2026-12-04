@@ -111,8 +111,13 @@ class SettingsFragment : Fragment() {
      * lifecycle, and Home's Addresses card still reads [ReachabilitySection.
      * lastStatus] and `tailscaleUrl` from it - so this is a move of the
      * *controls*, not a second tunnel surface.
+     *
+     * Internal with a private setter, the way [dashboardSettings] is: the
+     * section is constructed in `onCreateView` and read only here, but the
+     * scope it runs on is a §4.4 contract a test has to be able to see.
      */
-    private lateinit var reachability: ReachabilitySection
+    internal lateinit var reachability: ReachabilitySection
+        private set
 
     private lateinit var dataDirList: LinearLayout
     private lateinit var addDataDirButton: Button
@@ -297,7 +302,10 @@ class SettingsFragment : Fragment() {
         refreshValidation()
         reachability = ReachabilitySection(
             requireActivity(),
-            lifecycleScope,
+            // The view's own scope, not the fragment's: the fragment outlives its
+            // view on the back stack, and a network callback that outlives the
+            // switch that sent it paints a destroyed view — the §4.4 landmine.
+            viewLifecycleOwner.lifecycleScope,
             view.findViewById(R.id.reachability),
             tunnelBackupLaunchers,
         )
@@ -911,7 +919,7 @@ class SettingsFragment : Fragment() {
         // dialog, and holding a DashboardApi for the whole fragment's life
         // would be a dependency the page does not otherwise need.
         //
-        val resetApi = DashboardApi(ApiClient(requireContext()))
+        val resetApi = DashboardApi(requireContext())
         val view = layoutInflater.inflate(R.layout.dialog_password_reset_cli, null)
         val dot = view.findViewById<View>(R.id.reset_dot)
         val transcript = view.findViewById<TextView>(R.id.reset_transcript)
@@ -1664,7 +1672,7 @@ class SettingsFragment : Fragment() {
     /**
      * Asks before an import, then replaces the database.
      *
-     * The confirmation is not ceremony: [DataDirBackup.restore] deletes the
+     * The confirmation is not ceremony: [DataDirBackup.restore] replaces the
      * live database, so a mis-tapped row would otherwise destroy a week of
      * usage history with no intermediate step. What the archive contains is
      * unknown to this screen, so the message says what is replaced rather than

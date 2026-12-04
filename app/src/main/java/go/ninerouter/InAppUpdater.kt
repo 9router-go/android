@@ -259,8 +259,13 @@ class InAppUpdater(private val context: Context) {
      *
      * A fresh session per install, closed immediately after the write: a session
      * left open holds the APK's bytes and blocks a second update attempt until
-     * the process dies. The session name is fixed for the same reason — two
-     * concurrent updates would each create a session and only one could win.
+     * the process dies. So a write that fails abandons the session instead of
+     * leaving it open — [commitOrAbandon] owns that decision — because an
+     * exception mid-install is exactly when nobody would clean it up otherwise:
+     * the next update attempt then fails with a broken session and no way back
+     * short of killing the process. The session name is fixed for the same
+     * reason — two concurrent updates would each create a session and only one
+     * could win.
      */
     private fun installApk(apk: File) {
         val installer = context.packageManager.packageInstaller
@@ -271,21 +276,35 @@ class InAppUpdater(private val context: Context) {
         }
         val sessionId = installer.createSession(params)
         installer.openSession(sessionId).use { session ->
-            apk.inputStream().use { input ->
-                session.openWrite("9router.apk", 0, apk.length()).use { output ->
-                    input.copyTo(output)
+            // The three session calls live behind [SessionSink] so the failure
+            // path around them is testable on the JVM; the session itself, its
+            // confirmation intent and the abandon are device-only and stay here.
+            val sink = object : SessionSink {
+                override fun write(apk: File) {
+                    apk.inputStream().use { input ->
+                        session.openWrite("9router.apk", 0, apk.length()).use { output ->
+                            input.copyTo(output)
+                        }
+                    }
                 }
+
+                override fun commit() {
+                    // The intent the system shows its confirmation from. Without
+                    // it the install completes silently on some builds and not at
+                    // all on others.
+                    session.commit(
+                        PendingIntent.getActivity(
+                            context,
+                            0,
+                            Intent(context, AppHostActivity::class.java),
+                            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                        ).intentSender,
+                    )
+                }
+
+                override fun abandon() = installer.abandonSession(sessionId)
             }
-            // The intent the system shows its confirmation from. Without it the
-            // install completes silently on some builds and not at all on
-            // others.
-            val statusIntent = PendingIntent.getActivity(
-                context,
-                0,
-                Intent(context, AppHostActivity::class.java),
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-            )
-            session.commit(statusIntent.intentSender)
+            commitOrAbandon(sink, apk)
         }
     }
 
@@ -540,6 +559,55 @@ internal fun stagedOrBundledVersion(context: Context, currentVersion: String): S
     GatewayBinaryStage.stagedVersion(context) ?: currentVersion
 
 /**
+ * The calls an install makes into an open [PackageInstaller.Session], behind an
+ * interface: the write, the commit, and the abandon a failed write owes.
+ *
+ * The seam exists for [commitOrAbandon]. Which of commit and abandon ends a
+ * session is a decision a JVM can make; opening a real session, writing the
+ * APK and showing the confirmation are device-only, so they stay in
+ * [InAppUpdater.installApk] with the caller that owns them.
+ */
+internal interface SessionSink {
+    /** Copies [apk] into the open session. */
+    fun write(apk: File)
+
+    /** Commits the session with the confirmation intent the system shows. */
+    fun commit()
+
+    /**
+     * Releases the APK bytes the session holds. Only reachable after a failed
+     * [write] or [commit]; its own failure must not replace theirs.
+     */
+    fun abandon()
+}
+
+/**
+ * Writes the APK into an install session, abandoning the session when either
+ * step throws.
+ *
+ * A commit or an abandon is what ends a session. An exception in between
+ * leaves neither, and PackageInstaller keeps the APK bytes until the process
+ * dies — so one failed write turns every later update attempt into a failure,
+ * with no message that names the session. The abandon is therefore mandatory
+ * on the failure path, and its own failure is suppressed rather than
+ * rethrown: the caller's error is the one that explains what happened, and
+ * losing it to a second exception during cleanup hides the real bug.
+ */
+internal fun commitOrAbandon(sink: SessionSink, apk: File) {
+    try {
+        sink.write(apk)
+        sink.commit()
+    } catch (failure: Throwable) {
+        try {
+            sink.abandon()
+        } catch (abandonFailure: Throwable) {
+            failure.addSuppressed(abandonFailure)
+        }
+        throw failure
+    }
+}
+
+/**
  * Reads a `SHA256SUMS.txt` body into name → digest pairs.
  *
  * One parser for every install path, because they differ only in how they learn
@@ -640,7 +708,28 @@ private fun unescapeJson(raw: String): String {
 private fun parseAssets(obj: String): List<Release.Asset> {
     val assetsStart = obj.indexOf("\"assets\"")
     if (assetsStart < 0) return emptyList()
-    val assetsEnd = obj.indexOf(']', assetsStart)
+    // Bounded at the `]` that closes the assets array, not the first `]` after
+    // the key: a label or asset name carrying `]` ended the slice there, hid
+    // the `.apk` asset after it, and the check then reported "no update
+    // available" over a release that had one. Brackets inside a JSON string
+    // literal do not open or close the array, so the scan skips literals.
+    var depth = 0
+    var inString = false
+    var assetsEnd = -1
+    var i = assetsStart
+    while (i < obj.length && assetsEnd < 0) {
+        val c = obj[i]
+        when {
+            inString -> if (c == '\\') i++ else if (c == '"') inString = false
+            c == '"' -> inString = true
+            c == '[' -> depth++
+            c == ']' && depth > 0 -> {
+                depth--
+                if (depth == 0) assetsEnd = i + 1
+            }
+        }
+        i++
+    }
     val assetsBlock = if (assetsEnd < 0) obj.substring(assetsStart) else obj.substring(assetsStart, assetsEnd)
 
     return assetsBlock.split(Regex("\"name\""))

@@ -126,6 +126,15 @@ jobs:
       - name: Check for orphan strings
         run: bash scripts/check-strings.sh
 
+      # The release workflow resolves the newest gateway tag per channel with
+      # a jq selector, and a key that ranks on the patch alone picks v1.9.30
+      # over v1.10.0 - the daily run then publishes an older tag as the
+      # channel's newest. The step runs the selector release.yml actually
+      # ships against a fixture, so an edit to the selector fails here
+      # instead of shipping a release nobody expected.
+      - name: Test the release tag selector
+        run: bash scripts/test-release-tag-sort.sh
+
       - name: Compile
         run: ./gradlew :app:compileDebugKotlin --no-daemon
 
