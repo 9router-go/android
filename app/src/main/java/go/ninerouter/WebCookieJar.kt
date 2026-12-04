@@ -24,20 +24,15 @@ class WebCookieJar : okhttp3.CookieJar {
     private val web: CookieManager = CookieManager.getInstance()
 
     override fun saveFromResponse(url: HttpUrl, cookies: List<okhttp3.Cookie>) {
+        // One now per response: the cookies in it were issued together, so a
+        // per-cookie clock read could give the same expiry two lifetimes.
+        val now = System.currentTimeMillis()
         for (cookie in cookies) {
             // setCookie takes a value, not a Cookie, so the attributes have to
             // be rendered by hand. Only the path/domain the server sent are
             // carried, because a bridge that invents its own scope writes a
             // cookie the gateway would not have.
-            val value = buildString {
-                append(cookie.name).append('=').append(cookie.value)
-                if (cookie.path.isNotEmpty()) append("; Path=").append(cookie.path)
-                if (cookie.domain.isNotEmpty()) append("; Domain=").append(cookie.domain)
-                if (cookie.expiresAt > 0) append("; Max-Age=").append(cookie.expiresAt / 1000)
-                if (cookie.secure) append("; Secure")
-                if (cookie.httpOnly) append("; HttpOnly")
-            }
-            web.setCookie(url.toString(), value)
+            web.setCookie(url.toString(), renderCookie(cookie, now))
         }
         web.flush()
     }
@@ -73,6 +68,36 @@ class WebCookieJar : okhttp3.CookieJar {
     }
 
     companion object {
+        /**
+         * Renders one cookie as the `name=value; Attr=…` string
+         * [CookieManager.setCookie] accepts, with [now] the epoch millis
+         * Max-Age is measured from.
+         *
+         * OkHttp's [Cookie.expiresAt] is an absolute epoch time in millis,
+         * while the WebView store reads Max-Age as seconds *from now*.
+         * Rendering `expiresAt / 1000` therefore hands the store a number
+         * near 1.7 billion, which the store reads as ~54 years: every cookie
+         * this jar writes — the login session included — survives in the
+         * WebView store long after the gateway deleted its session. So a
+         * persistent cookie is rendered as its remaining lifetime, clamped at
+         * zero once it has passed, and a session cookie carries no Max-Age at
+         * all, because emitting one is what pinned these forever.
+         */
+        internal fun renderCookie(cookie: Cookie, now: Long): String = buildString {
+            append(cookie.name).append('=').append(cookie.value)
+            if (cookie.path.isNotEmpty()) append("; Path=").append(cookie.path)
+            if (cookie.domain.isNotEmpty()) append("; Domain=").append(cookie.domain)
+            if (cookie.persistent) {
+                // Compare before subtracting: an expiry OkHttp normalised to
+                // Long.MIN_VALUE (a "delete me" cookie) would wrap the
+                // subtraction positive and read as a far-future Max-Age.
+                val remaining = if (cookie.expiresAt <= now) 0L else (cookie.expiresAt - now) / 1000
+                append("; Max-Age=").append(remaining)
+            }
+            if (cookie.secure) append("; Secure")
+            if (cookie.httpOnly) append("; HttpOnly")
+        }
+
         /**
          * The process-wide jar. Both clients must share one instance or a
          * cookie saved by the login client is invisible to the API client.
