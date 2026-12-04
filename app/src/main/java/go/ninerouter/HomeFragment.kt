@@ -64,6 +64,20 @@ class HomeFragment : Fragment() {
     private lateinit var telemetryList: LinearLayout
 
     /**
+     * The headroom proxy card: its rows, its three verbs, and its log preview.
+     *
+     * Views rather than a section object, because nothing here is written by
+     * the operator - the rows are rebuilt from one gateway answer and the only
+     * actions are three requests to that same gateway.
+     */
+    private lateinit var headroomList: LinearLayout
+    private lateinit var headroomLog: TextView
+    private lateinit var headroomStart: Button
+    private lateinit var headroomStop: Button
+    private lateinit var headroomRestart: Button
+    private lateinit var modelHealth: ModelHealthSection
+
+    /**
      * Reads the publisher's state straight from the gateway, for the address
      * rows on this screen's own card.
      *
@@ -75,6 +89,8 @@ class HomeFragment : Fragment() {
     private val tunnelApi by lazy { TunnelApiClient(requireContext()) }
 
     private lateinit var addressList: LinearLayout
+    /** The CLI Tools card's row list; chips are rows in [addConfigRow]'s style. */
+    private lateinit var cliToolsList: LinearLayout
     /**
      * The Active Configuration card's three parts: the always-visible rows,
      * the disclosure row that opens the second tier, and the rows it opens.
@@ -169,6 +185,7 @@ class HomeFragment : Fragment() {
             GatewayService.stop(requireContext())
         }
         addressList = view.findViewById(R.id.address_list)
+        cliToolsList = view.findViewById(R.id.cli_tools_list)
         configList = view.findViewById(R.id.active_config_list)
         configBody = view.findViewById(R.id.active_config_body)
         configChevron = view.findViewById(R.id.active_config_chevron)
@@ -232,6 +249,21 @@ class HomeFragment : Fragment() {
         // to reconcile rather than read.
         addSystemRow(telemetryList, getString(R.string.telemetry_sqlite), "modernc.org/sqlite")
         addSystemRow(telemetryList, getString(R.string.telemetry_abi), telemetry.abi())
+        // The headroom card's rows are built on every read, so the views it
+        // writes into are the only things found here.
+        headroomList = view.findViewById(R.id.headroom_list)
+        headroomLog = view.findViewById(R.id.headroom_log)
+        headroomStart = view.findViewById(R.id.button_headroom_start)
+        headroomStop = view.findViewById(R.id.button_headroom_stop)
+        headroomRestart = view.findViewById(R.id.button_headroom_restart)
+        headroomStart.setOnClickListener { headroomAction(HeadroomAction.START) }
+        headroomStop.setOnClickListener { headroomAction(HeadroomAction.STOP) }
+        headroomRestart.setOnClickListener { headroomAction(HeadroomAction.RESTART) }
+        modelHealth = ModelHealthSection(
+            requireContext(),
+            viewLifecycleOwner.lifecycleScope,
+            view.findViewById(R.id.model_health_card),
+        )
         return view
     }
 
@@ -250,9 +282,17 @@ class HomeFragment : Fragment() {
         // One read, on the same edge the settings card uses: the vault answer
         // only moves when the gateway restarts with a different master key.
         loadVaultStatus()
+        loadCombos()
+        loadPlans()
+        loadHeadroom()
+        modelHealth.start()
+        loadCliTools()
         requireView().findViewById<com.google.android.material.button.MaterialButton>(
             R.id.api_keys_create,
         ).setOnClickListener { askCreateApiKey() }
+        requireView().findViewById<com.google.android.material.button.MaterialButton>(
+            R.id.combos_create,
+        ).setOnClickListener { askCreateCombo() }
     }
 
     private fun humanBytes(bytes: Long): String {
@@ -295,7 +335,14 @@ class HomeFragment : Fragment() {
      * `null` is "Unset", which is deliberately not coloured either: the gateway
      * has not told us, and a green or grey pill would guess.
      */
-    private fun addConfigRow(list: LinearLayout, label: String, value: Any?) {
+    private fun addConfigRow(
+        list: LinearLayout,
+        label: String,
+        value: Any?,
+        onText: Int = R.string.active_config_on,
+        offText: Int = R.string.active_config_off,
+        unknownText: Int = R.string.active_config_unset,
+    ) {
         val density = resources.displayMetrics.density
         fun px(value: Int) = (value * density).toInt()
         val row = LinearLayout(requireContext()).apply {
@@ -309,8 +356,8 @@ class HomeFragment : Fragment() {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         })
         val view = when (value) {
-            is Boolean -> pill(value)
-            null -> pill(null)
+            is Boolean -> pill(value, onText, offText, unknownText)
+            null -> pill(null, onText, offText, unknownText)
             else -> TextView(requireContext()).apply {
                 text = value.toString()
                 typeface = android.graphics.Typeface.MONOSPACE
@@ -322,16 +369,26 @@ class HomeFragment : Fragment() {
     }
 
     /**
-     * The [On]/[Off] chip. On is the success green, Off is the muted grey, and
+     * The chip. On is the success green, Off is the muted grey, and
      * an unknown value takes Off's shape with Off's colour - see [addConfigRow].
+     *
+     * The three labels are parameters so the card around it names its own
+     * states: the configuration rows say On/Off/Unset, the CLI tool rows say
+     * Installed/Not installed/Unknown, and the colours stay the same because
+     * the pair (green, grey) is the design system's, not a row's.
      */
-    private fun pill(value: Boolean?): TextView {
+    private fun pill(
+        value: Boolean?,
+        onText: Int = R.string.active_config_on,
+        offText: Int = R.string.active_config_off,
+        unknownText: Int = R.string.active_config_unset,
+    ): TextView {
         val on = value == true
         return TextView(requireContext()).apply {
             text = when (value) {
-                true -> getString(R.string.active_config_on)
-                false -> getString(R.string.active_config_off)
-                null -> getString(R.string.active_config_unset)
+                true -> getString(onText)
+                false -> getString(offText)
+                null -> getString(unknownText)
             }
             setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_LabelMedium)
             setTextColor(
@@ -422,6 +479,136 @@ class HomeFragment : Fragment() {
                 is ApiClient.Result.Unreachable ->
                     addSystemRow(list, getString(R.string.system_unreadable), stats.reason)
             }
+        }
+    }
+
+    /**
+     * Reads the headroom proxy's state and the tail of its install log.
+     *
+     * Two reads, because the gateway keeps them apart: `/api/headroom/status`
+     * for the process, and the extras route with `log=1` for the log. Both are
+     * loopback reads of this device's own gateway and both ride the edge the
+     * other cards use, so a cold start spends nothing trying to answer.
+     *
+     * A failure to read the status is not a failure to read the log, and the
+     * reverse: the two are independent, so each one is painted from its own
+     * answer rather than the card going blank because the other half failed.
+     */
+    private fun loadHeadroom() {
+        val api = DashboardApi(requireContext())
+        viewLifecycleOwner.lifecycleScope.launch {
+            val status = when (val read = api.headroomStatus()) {
+                is ApiClient.Result.Ok -> HeadroomStatus.from(read.body)
+                else -> null
+            }
+            val log = (api.headroomLog() as? ApiClient.Result.Ok)
+                ?.body
+                ?.let { installLogOf(it) }
+                .orEmpty()
+            // Detached while both requests were in flight: the render reaches
+            // for the context, and a detached fragment has none.
+            if (view == null) return@launch
+            renderHeadroom(status)
+            renderHeadroomLog(log)
+        }
+    }
+
+    /**
+     * Paints the headroom card from the status the gateway answered.
+     *
+     * A null status is the gateway that did not answer, which is the state the
+     * operator is most likely to be looking at this card in: the row says so,
+     * and the verbs that would ask it for something are disabled rather than
+     * failing one tap at a time.
+     *
+     * The rows are rebuilt rather than updated in place, because which rows
+     * exist depends on the answer - a stopped proxy has no pid - and a row
+     * left over from the previous read states a value the gateway no longer
+     * holds. That is also why the row read in a test is the row the gateway's
+     * own answer produces.
+     */
+    internal fun renderHeadroom(status: HeadroomStatus?) {
+        headroomList.removeAllViews()
+        if (status == null) {
+            addSystemRow(
+                headroomList,
+                getString(R.string.headroom_state),
+                getString(R.string.headroom_unreachable),
+            )
+            headroomStart.isEnabled = false
+            headroomStop.isEnabled = false
+            headroomRestart.isEnabled = false
+            return
+        }
+        addSystemRow(
+            headroomList,
+            getString(R.string.headroom_state),
+            getString(
+                when (HeadroomStatus.stateOf(status)) {
+                    HeadroomState.RUNNING -> R.string.headroom_state_running
+                    HeadroomState.STOPPED -> R.string.headroom_state_stopped
+                    HeadroomState.NOT_INSTALLED -> R.string.headroom_state_not_installed
+                },
+            ),
+        )
+        status.version?.let {
+            addSystemRow(headroomList, getString(R.string.headroom_version), it)
+        }
+        status.pid?.let {
+            addSystemRow(headroomList, getString(R.string.headroom_pid), it.toString())
+        }
+        if (status.url.isNotEmpty()) {
+            addSystemRow(headroomList, getString(R.string.headroom_url), status.url)
+        }
+        // Start is the one verb the gateway refuses by precondition: it answers
+        // EXTERNAL_PROXY for a non-loopback URL, because a proxy it cannot
+        // supervise is one the operator starts themselves. The state row still
+        // reports such a proxy, which is why only the verb is disabled.
+        headroomStart.isEnabled = status.canStart
+    }
+
+    /**
+     * The install log's tail. An empty answer is not an error: the gateway
+     * writes an empty string for a proxy that has never been installed, so the
+     * preview says there is no log rather than showing nothing.
+     */
+    private fun renderHeadroomLog(log: String) {
+        headroomLog.text = log.ifEmpty { getString(R.string.headroom_log_empty) }
+    }
+
+    /**
+     * Sends one headroom verb, then re-reads the card on the answer.
+     *
+     * The re-read is the confirmation, and it is not cosmetic: the gateway's
+     * start answers a pid, not a state, so "Running" painted from a fresh
+     * status read is the only thing on this card that reports what the verb
+     * actually did. The failure path keeps the gateway's own reason, because a
+     * headroom refusal is one of a small set (`NOT_INSTALLED`, `NO_PYTHON`,
+     * `EXTERNAL_PROXY`) and the operator's next step is in that word.
+     */
+    private fun headroomAction(action: HeadroomAction) {
+        val api = DashboardApi(requireContext())
+        viewLifecycleOwner.lifecycleScope.launch {
+            val result = when (action) {
+                HeadroomAction.START -> api.headroomStart()
+                HeadroomAction.STOP -> api.headroomStop()
+                HeadroomAction.RESTART -> api.headroomRestart()
+            }
+            if (view == null) return@launch
+            // Stop on a proxy that was not running is a 409 the gateway writes
+            // as `not_running`; that is an answer about state, not a failure to
+            // act, so it repaints like a success rather than reporting an error.
+            if (result !is ApiClient.Result.Ok) {
+                val reason = (result as? ApiClient.Result.Refused)?.message
+                if (reason != "not_running") {
+                    Toast.makeText(
+                        requireContext(),
+                        getString(R.string.headroom_action_failed) + ": " + reason,
+                        Toast.LENGTH_LONG,
+                    ).show()
+                }
+            }
+            loadHeadroom()
         }
     }
 
@@ -742,8 +929,50 @@ class HomeFragment : Fragment() {
      */
     private fun batteryExempt(): Boolean = PermissionFlow(requireContext()).isBatteryExempt()
 
+    /**
+     * Reads the gateway's CLI-tool statuses into the CLI Tools card.
+     *
+     * One read on the same edges the key list uses: the binaries are installed
+     * on the gateway's host, so the answer changes when the operator (or an
+     * updater) installs one there, and a re-read on resume is what keeps the
+     * chips honest. Nothing is drawn until the answer lands — an empty card on
+     * a failed read is a card that has not been filled yet, not a gateway with
+     * no CLIs.
+     */
+    private fun loadCliTools() {
+        val api = DashboardApi(requireContext())
+        viewLifecycleOwner.lifecycleScope.launch {
+            val tools = api.cliToolStatuses()
+            if (view == null) return@launch
+            renderCliTools(tools)
+        }
+    }
+
+    /**
+     * One row per tool, in the configuration card's own row shape: the tool's
+     * id on the left, the state chip on the right.
+     *
+     * A null [CliToolStatus.installed] means the gateway could not probe that
+     * tool at all, and it paints grey rather than "Not installed" — the gateway
+     * reported nothing, so claiming absence from a failed probe would send the
+     * operator to install something that may already be there.
+     */
+    private fun renderCliTools(tools: List<CliToolStatus>) {
+        cliToolsList.removeAllViews()
+        tools.forEach { tool ->
+            addConfigRow(
+                cliToolsList,
+                tool.id,
+                tool.installed,
+                R.string.cli_tools_installed,
+                R.string.cli_tools_missing,
+                R.string.cli_tools_unknown,
+            )
+        }
+    }
+
     private fun loadApiKeys() {
-        val api = DashboardApi(ApiClient(requireContext()))
+        val api = DashboardApi(requireContext())
         viewLifecycleOwner.lifecycleScope.launch {
             val keys = api.apiKeys()
             if (view == null) return@launch
@@ -819,6 +1048,65 @@ class HomeFragment : Fragment() {
             list.addView(row)
         }
     }
+    private fun loadPlans() {
+        val api = DashboardApi(ApiClient(requireContext()))
+        viewLifecycleOwner.lifecycleScope.launch {
+            val plans = api.plans()
+            if (view == null) return@launch
+            renderPlans(plans)
+        }
+    }
+
+    /**
+     * Draws the plan rows: the plan's name on the left, its two limits on the
+     * right. A plan with no name falls back to its id, which the gateway
+     * always writes.
+     *
+     * [loadPlans] under its own name, for the test only - same reason as
+     * [renderActiveConfigForTest]: the production path reads the gateway on a
+     * coroutine, so the row set for a gateway that answered is a direct
+     * input here rather than something a test waits for.
+     */
+    internal fun renderPlansForTest(plans: List<PlanEntry>) = renderPlans(plans)
+
+    private fun renderPlans(plans: List<PlanEntry>) {
+        val list = requireView().findViewById<LinearLayout>(R.id.plans_list)
+        val empty = requireView().findViewById<TextView>(R.id.plans_empty)
+        val count = requireView().findViewById<TextView>(R.id.plans_count)
+        list.removeAllViews()
+        count.text = getString(R.string.plans_count, plans.size)
+        empty.visibility = if (plans.isEmpty()) View.VISIBLE else View.GONE
+        val pad = (12 * resources.displayMetrics.density).toInt()
+        plans.forEach { plan ->
+            val row = LinearLayout(requireContext()).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                setPadding(0, pad / 2, 0, pad / 2)
+            }
+            val label = TextView(requireContext()).apply {
+                text = plan.name.ifEmpty { plan.id }
+                setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodyMedium)
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            row.addView(label)
+            // Zero is meaningful: an unlimited plan carries 0 for both caps,
+            // and the gateway writes the same 0, so the row states it rather
+            // than hiding the number.
+            val value = TextView(requireContext()).apply {
+                text = getString(R.string.plans_row_value, plan.limitTokens, plan.rpmLimit)
+                setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodySmall)
+                setTextColor(
+                    com.google.android.material.color.MaterialColors.getColor(
+                        this,
+                        com.google.android.material.R.attr.colorOnSurfaceVariant,
+                    ),
+                )
+            }
+            row.addView(value)
+            list.addView(row)
+        }
+    }
+
     /**
      * Asks for a name, then creates the key.
      *
@@ -853,7 +1141,7 @@ class HomeFragment : Fragment() {
             Toast.makeText(requireContext(), R.string.api_key_form_name_required, Toast.LENGTH_SHORT).show()
             return
         }
-        val api = DashboardApi(ApiClient(requireContext()))
+        val api = DashboardApi(requireContext())
         viewLifecycleOwner.lifecycleScope.launch {
             val result = api.createApiKey(name)
             if (view == null) return@launch
@@ -906,6 +1194,164 @@ class HomeFragment : Fragment() {
             .setNegativeButton(R.string.cancel, null)
             .show()
     }
+
+    /**
+     * Reads the combo list from the gateway and paints its rows.
+     *
+     * The list is re-read from scratch after every create or delete rather
+     * than edited in place: the row the gateway returns after a write is the
+     * only authoritative one (its model count is derived, its id was minted
+     * server-side), and a row this screen guessed at could disagree with the
+     * dashboard the operator checks it against.
+     */
+    private fun loadCombos() {
+        val api = DashboardApi(ApiClient(requireContext()))
+        viewLifecycleOwner.lifecycleScope.launch {
+            val combos = api.combos()
+            if (view == null) return@launch
+            renderCombos(combos)
+        }
+    }
+
+    /**
+     * Draws the combo rows: a name, its strategy and model count, and a
+     * delete button per row.
+     *
+     * The row is built in code rather than inflated from a row layout for the
+     * same reason the key rows are: a combo list is short and a row is three
+     * views. A strategy the gateway did not set renders as the telemetry dash
+     * rather than as an empty string, which reads as a rendering fault.
+     */
+    private fun renderCombos(combos: List<ComboEntry>) {
+        val list = requireView().findViewById<LinearLayout>(R.id.combos_list)
+        val empty = requireView().findViewById<TextView>(R.id.combos_empty)
+        val count = requireView().findViewById<TextView>(R.id.combos_count)
+        list.removeAllViews()
+        count.text = getString(R.string.combos_count, combos.size)
+        empty.visibility = if (combos.isEmpty()) View.VISIBLE else View.GONE
+        val pad = (12 * resources.displayMetrics.density).toInt()
+        combos.forEach { combo ->
+            val row = LinearLayout(requireContext()).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                setPadding(0, pad / 2, 0, pad / 2)
+            }
+            val label = TextView(requireContext()).apply {
+                text = combo.name.ifEmpty { combo.id }
+                setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodyMedium)
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            row.addView(label)
+            val value = TextView(requireContext()).apply {
+                text = getString(
+                    R.string.combos_row_format,
+                    combo.strategy.ifBlank { TELEMETRY_DASH },
+                    combo.modelCount,
+                )
+                setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodySmall)
+                setTextColor(
+                    com.google.android.material.color.MaterialColors.getColor(
+                        this,
+                        com.google.android.material.R.attr.colorOnSurfaceVariant,
+                    ),
+                )
+            }
+            row.addView(value)
+            val delete = ImageView(requireContext()).apply {
+                setImageResource(R.drawable.ic_delete)
+                val p = (10 * resources.displayMetrics.density).toInt()
+                setPadding(p, p, p, p)
+                contentDescription = getString(R.string.combos_delete)
+                setOnClickListener { confirmDeleteCombo(combo) }
+            }
+            row.addView(delete)
+            list.addView(row)
+        }
+    }
+
+    /**
+     * Asks for a name, then creates the combo.
+     *
+     * A name is the only field the gateway requires — its create handler
+     * defaults the strategy to `fallback` and stores whatever model list it
+     * is given, so a combo created here starts empty and takes its members
+     * from the dashboard's rules editor. That is a deliberate limit, not a
+     * missing feature: the rules editor is the dashboard's (§4.7), and
+     * accepting a model list here would be a second, thinner version of it.
+     * A blank name is refused by the gateway with a 400, so it is refused
+     * here first, with the reason in words rather than a failed request.
+     */
+    private fun askCreateCombo() {
+        val view = layoutInflater.inflate(R.layout.dialog_combo_create, null)
+        val input = view.findViewById<com.google.android.material.textfield.TextInputEditText>(
+            R.id.combo_name_input,
+        )
+        MaterialAlertDialogBuilder(requireContext())
+            .setTitle(R.string.combos_create)
+            .setView(view)
+            .setPositiveButton(R.string.combos_create) { _, _ ->
+                createCombo(input.text?.toString()?.trim().orEmpty())
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    /** Creates the combo and re-reads the list, reporting the gateway's answer. */
+    private fun createCombo(name: String) {
+        if (name.isEmpty()) {
+            Toast.makeText(requireContext(), R.string.combo_form_name_required, Toast.LENGTH_SHORT).show()
+            return
+        }
+        val api = DashboardApi(ApiClient(requireContext()))
+        viewLifecycleOwner.lifecycleScope.launch {
+            val result = api.createCombo(JSONObject().put("name", name))
+            if (view == null) return@launch
+            if (result is ApiClient.Result.Ok) {
+                Toast.makeText(requireContext(), R.string.combos_created, Toast.LENGTH_SHORT).show()
+                loadCombos()
+            } else {
+                Toast.makeText(
+                    requireContext(),
+                    R.string.combos_create_failed,
+                    Toast.LENGTH_LONG,
+                ).show()
+            }
+        }
+    }
+
+    /**
+     * Confirms before a delete, then deletes.
+     *
+     * The confirmation names the consequence rather than the row: a combo is
+     * addressed by name by every caller routing through it, so removing one
+     * breaks those callers, and "Delete combo?" alone does not say so.
+     */
+    private fun confirmDeleteCombo(combo: ComboEntry) {
+        MaterialAlertDialogBuilder(requireContext())
+            .setTitle(combo.name.ifEmpty { combo.id })
+            .setMessage(R.string.combos_delete_confirm)
+            .setPositiveButton(R.string.combos_delete) { _, _ -> deleteCombo(combo.id) }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    /** Deletes the combo and re-reads the list either way. */
+    private fun deleteCombo(id: String) {
+        val api = DashboardApi(ApiClient(requireContext()))
+        viewLifecycleOwner.lifecycleScope.launch {
+            val result = api.deleteCombo(id)
+            if (view == null) return@launch
+            Toast.makeText(
+                requireContext(),
+                if (result is ApiClient.Result.Ok) R.string.combos_deleted else R.string.combos_delete_failed,
+                if (result is ApiClient.Result.Ok) Toast.LENGTH_SHORT else Toast.LENGTH_LONG,
+            ).show()
+            // A refused delete leaves the row in place, and the only way the
+            // screen can show that is to ask the gateway again.
+            loadCombos()
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         startPoller()
@@ -918,6 +1364,17 @@ class HomeFragment : Fragment() {
         // is in the background, so the list is re-read from the gateway rather
         // than trusted from what this screen last drew.
         loadApiKeys()
+        // Same reason: a combo can be created or deleted from the dashboard's
+        // own combos view, and a row this screen still shows is one the gateway
+        // no longer has.
+        loadCombos()
+        // A breaker can trip while this screen is in the background - a
+        // provider that starts failing does it on its own schedule - so the
+        // rows are re-read rather than trusted from what was last drawn.
+        modelHealth.start()
+        // Same reason: a CLI installed on the gateway's host while this screen
+        // was in the background has to show up as installed on resume.
+        loadCliTools()
         // Same reason, sharper consequence: the configuration card states the
         // access policy, and an operator who were reading a stale "Require
         // login: on" after turning it off from the dashboard would be told the

@@ -1,6 +1,7 @@
 package go.ninerouter.app
 
 import java.io.File
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -97,6 +98,23 @@ class GatewayBinaryStageTest {
 
         assertFalse(
             "a leftover .tmp would be staged as the next binary",
+            GatewayBinary.stagedDir(context()).listFiles()!!.any { it.name.endsWith(".tmp") },
+        )
+    }
+
+    @Test
+    fun `staged file is executable, complete and leaves no temp`() {
+        // Pins the documented safety property: the replace leaves an
+        // executable copy with exactly the downloaded bytes, and nothing
+        // non-executable behind at the preferred path.
+        val bytes = ByteArray(16) { 7 }
+        val download = File.createTempFile("gateway", ".bin").apply { writeBytes(bytes) }
+        val file = stage().stage(context(), download, "v1.9.18-exp.7")
+
+        assertArrayEquals(bytes, file.readBytes())
+        assertTrue("staged binary must be executable", file.canExecute())
+        assertFalse(
+            "no temp file may remain at the preferred path",
             GatewayBinary.stagedDir(context()).listFiles()!!.any { it.name.endsWith(".tmp") },
         )
     }

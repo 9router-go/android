@@ -363,12 +363,23 @@
     <string name="nav_skills">Skills</string>
     <string name="nav_console_log">Console Log</string>
     <string name="nav_cli_tools">CLI Tools</string>
+    <string name="cli_tools_hint">CLI tools the gateway can run on its host</string>
+    <string name="cli_tools_installed">Installed</string>
+    <string name="cli_tools_missing">Not installed</string>
+    <string name="cli_tools_unknown">Unknown</string>
     <string name="nav_settings">Settings</string>
     <string name="nav_logs">Logs</string>
     <!-- Dashboard browser bar. -->
     <string name="dash_back">Back</string>
     <string name="dash_forward">Forward</string>
     <string name="dash_url_hint">Enter URL…</string>
+    <!--
+         Shown when the typed address is not the gateway (AGENTS.md §4.6).
+         Names the allowed set, because an operator who pasted an address from
+         a remote gateway needs to know which address the bar accepts rather
+         than that "the URL is invalid".
+    -->
+    <string name="dash_url_blocked">This address bar opens the gateway only: 127.0.0.1, localhost or [::1] with any port, or the gateway address itself.</string>
     <string name="dash_app">App</string>
     <!-- Active Configuration card. The dashboard settings this screen reports
          rather than edits: each row names the setting and states its current
@@ -442,6 +453,37 @@
     <string name="telemetry_pid">PID</string>
     <string name="telemetry_sqlite">SQLite Engine</string>
     <string name="telemetry_abi">Architecture</string>
+    <!-- Headroom proxy card. Every value is the gateway's own: the state and
+         the pid come from GET /api/headroom/status, the install log's tail is
+         that route's extras sibling with `log=1` (internal/handlers/media/
+         headroom.go), and nothing here is measured locally. -->
+    <string name="headroom_heading">Headroom Proxy</string>
+    <string name="headroom_state">State</string>
+    <string name="headroom_version">Version</string>
+    <string name="headroom_pid">PID</string>
+    <string name="headroom_url">URL</string>
+    <string name="headroom_state_running">Running</string>
+    <string name="headroom_state_stopped">Stopped</string>
+    <string name="headroom_state_not_installed">Not installed</string>
+    <string name="headroom_unreachable">Gateway did not answer</string>
+    <string name="headroom_log_empty">No install log yet.</string>
+    <string name="headroom_action_failed">Headroom request failed</string>
+    <string name="action_start">Start</string>
+    <!-- Model health card. Every value is read from the gateway's own
+         /api/models/health and /api/model-breakers routes, so the rows state
+         what the dashboard's own resilience panel states - this is a read
+         surface, not a second implementation. -->
+    <string name="model_health_heading">Model Health</string>
+    <string name="model_health_loop_on">Model health loop: on</string>
+    <string name="model_health_loop_off">Model health loop: off</string>
+    <string name="model_health_row_format">%1$s — %2$s</string>
+    <string name="model_health_failures">%1$d failures</string>
+    <string name="model_health_retry_in">retry in %1$ds</string>
+    <string name="model_health_empty">No breaker has tripped. Every model is serving.</string>
+    <string name="model_health_reset">Close breaker</string>
+    <string name="model_health_reset_all">Close all breakers</string>
+    <string name="model_health_reset_done">Breaker closed</string>
+    <string name="model_health_reset_failed">The gateway refused the reset</string>
     <!-- API Keys card. A key\'s plaintext is returned once, when it is created,
          so the list shows the masked secret and the copy button is offered only
          where a real value still exists. -->
@@ -460,6 +502,32 @@
     <string name="api_key_form_name">Key name</string>
     <string name="api_key_form_name_hint">What this key is for, in your own words (e.g. Production)</string>
     <string name="api_key_form_name_required">Give the key a name first</string>
+    <!-- Combos card, read from /api/combos. A combo is a named model group
+         the gateway routes through; the dashboard owns its rules editor, so
+         this card lists, creates and deletes only. -->
+    <string name="combos_heading">Combos</string>
+    <string name="combos_hint">A combo is a named group of models the gateway routes through. Create and delete here; edit its rules in the dashboard.</string>
+    <string name="combos_empty">No combos yet. Create one to group models under a single name.</string>
+    <string name="combos_create">Create combo</string>
+    <string name="combos_count">%1$d combos</string>
+    <string name="combos_row_format">%1$s · %2$d models</string>
+    <string name="combos_delete">Delete combo</string>
+    <string name="combos_delete_confirm">Delete this combo? Requests routed through its name stop working.</string>
+    <string name="combos_created">Combo created</string>
+    <string name="combos_create_failed">The gateway did not create the combo</string>
+    <string name="combos_deleted">Combo deleted</string>
+    <string name="combos_delete_failed">The gateway did not delete the combo</string>
+    <string name="combo_form_name">Combo name</string>
+    <string name="combo_form_name_hint">The name callers address this group by (e.g. coding)</string>
+    <string name="combo_form_name_required">Give the combo a name first</string>
+    <!-- Plans card, read from /api/plans. The row shows the plan's two limits
+         because those are what an operator checks a key against; the period and
+         allowed-models lists are the dashboard's edit surface, not read data. -->
+    <string name="plans_heading">Plans</string>
+    <string name="plans_hint">Policy templates keys are bound to. Read-only here — create and edit on the dashboard.</string>
+    <string name="plans_empty">No plans on this gateway.</string>
+    <string name="plans_count">%1$d plans</string>
+    <string name="plans_row_value">%1$d tokens · %2$d rpm</string>
     <!-- Edge Publishing card, read from /api/tunnel/status. -->
     <string name="nav_about">About</string>
     <!-- The About screen's section headers. Label-sized caps, per the design
@@ -468,6 +536,10 @@
     <string name="section_versions">Versions</string>
     <string name="section_access">Access</string>
     <string name="section_source">Source</string>
+    <!-- The About gateway row after a binary-only update: the staged release
+         is what the next start runs, and it is not the one this APK bundled,
+         so it is marked rather than shown bare. -->
+    <string name="about_gateway_staged">%1$s (staged)</string>
     <!-- The Endpoint & Key page. The endpoint URL is the address the gateway
          serves on; the tunnel card shows the public address that reaches the
          same gateway from outside the phone. -->
