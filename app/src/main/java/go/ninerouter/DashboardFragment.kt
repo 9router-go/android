@@ -159,12 +159,22 @@ class DashboardFragment : Fragment() {
 
     private fun navigateFromInput() {
         val input = dashUrl.text.toString().trim()
-        if (input.isEmpty()) return
-        val url = if (input.startsWith("http://") || input.startsWith("https://")) input
-        else "${dashboardUrl}$input"
+        // AGENTS.md §4.6: the dashboard is served by the gateway, so the bar
+        // loads nothing else. A rejection leaves the last good URL in place
+        // and shows the error view - the rejected address is never typed into
+        // a load call and never persisted.
+        val target = navigableTarget(input, dashboardUrl) ?: run {
+            dashUrl.setText(webView.url ?: lastUrl ?: dashboardUrl)
+            dashUrl.setSelection(dashUrl.text.length)
+            dashUrl.clearFocus()
+            hideKeyboard()
+            errorView.visibility = View.VISIBLE
+            errorText.text = getString(R.string.dash_url_blocked)
+            return
+        }
         dashUrl.clearFocus()
         hideKeyboard()
-        webView.loadUrl(url)
+        webView.loadUrl(target)
     }
 
     private fun syncNavButtons() {
@@ -289,4 +299,55 @@ class DashboardFragment : Fragment() {
                 .edit().remove(KEY_LAST_URL).apply()
         }
     }
+}
+
+/** Hosts that are always the operator's own machine, whatever the port. */
+private val LOOPBACK_HOSTS = setOf("127.0.0.1", "localhost", "::1")
+
+/** `scheme:` at the start, or nothing at all for a bare path. */
+private val SCHEME_PREFIX = Regex("^([a-zA-Z][a-zA-Z0-9+.-]*):")
+
+/**
+ * The one URL [DashboardFragment.navigateFromInput] may load for what the
+ * operator typed, or null when it is not the gateway.
+ *
+ * AGENTS.md §4.6 is the rule this enforces: the dashboard is served by the
+ * gateway, so the bar that carries the app's chrome may open the gateway and
+ * nothing else. A typed remote host loads inside chrome that looks like the
+ * dashboard - the operator cannot tell the two apart - which makes it a
+ * credential-phishing surface rather than a cosmetic one.
+ *
+ * Two things are allowed: loopback (127.0.0.1, localhost, ::1) on any port,
+ * because a developer runs the gateway somewhere of their own choosing, and
+ * the configured gateway origin derived from [baseUrl], because the operator
+ * may bind the gateway to a LAN address on purpose. Everything else - a
+ * remote host, a lookalike such as 127.0.0.1.evil.com, a scheme that is not
+ * http/https, an address carrying `user@`, an empty or unparsable string -
+ * returns null, and the caller shows the error view rather than loading it.
+ *
+ * A string with no scheme is a path, not a URL: it is resolved against the
+ * gateway origin and stays inside the dashboard, which is how the Svelte
+ * bundle's own pushState addresses are typed by hand.
+ *
+ * This is the decision half only: the fragment still owns the load and the
+ * prefs, because those need a device. The pure function is what lets a JVM
+ * test pin the rejected cases.
+ */
+internal fun navigableTarget(input: String, baseUrl: String): String? {
+    val typed = input.trim()
+    if (typed.isEmpty()) return null
+    val scheme = SCHEME_PREFIX.find(typed)?.groupValues?.get(1)?.lowercase()
+    if (scheme == null) return baseUrl + typed
+    if (scheme != "http" && scheme != "https") return null
+    val uri = runCatching { java.net.URI(typed) }.getOrNull() ?: return null
+    // `user@host` puts a trusted-looking host beside a foreign one. The
+    // gateway origin has no user, so an address that carries one is never
+    // the dashboard, whatever follows the `@`.
+    if (uri.userInfo != null) return null
+    val host = uri.host?.trim('[', ']')?.lowercase() ?: return null
+    if (host in LOOPBACK_HOSTS) return typed
+    val base = runCatching { java.net.URI(baseUrl) }.getOrNull() ?: return null
+    val baseHost = base.host?.trim('[', ']')?.lowercase() ?: return null
+    if (host == baseHost && uri.port == base.port) return typed
+    return null
 }

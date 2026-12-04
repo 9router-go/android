@@ -369,6 +369,13 @@
     <string name="dash_back">Back</string>
     <string name="dash_forward">Forward</string>
     <string name="dash_url_hint">Enter URL…</string>
+    <!--
+         Shown when the typed address is not the gateway (AGENTS.md §4.6).
+         Names the allowed set, because an operator who pasted an address from
+         a remote gateway needs to know which address the bar accepts rather
+         than that "the URL is invalid".
+    -->
+    <string name="dash_url_blocked">This address bar opens the gateway only: 127.0.0.1, localhost or [::1] with any port, or the gateway address itself.</string>
     <string name="dash_app">App</string>
     <!-- Active Configuration card. The dashboard settings this screen reports
          rather than edits: each row names the setting and states its current
