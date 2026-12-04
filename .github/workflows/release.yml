@@ -20,6 +20,19 @@ on:
         default: 'stable'
         type: choice
         options: [stable, experimental]
+  # The upstream gateway's release workflow dispatches here with the tag it just
+  # published, so a companion build follows the gateway in minutes instead of
+  # waiting for the next cron. Types are the event name the gateway sends;
+  # `client_payload` carries the tag and the channel.
+  #
+  # The cron stays. The dispatch is one upstream job away from working - the
+  # secret that authenticates it lives in the gateway repository - and a
+  # dispatch that never arrives must not silently become "no release today".
+  # Two triggers that mean the same thing: the schedule is the one that still
+  # answers when the other is unavailable, and `publish=false` below means an
+  # already-published tag costs a build and nothing more.
+  repository_dispatch:
+    types: [gateway-release]
 
 # `GITHUB_TOKEN` is scoped no wider than read-only by default, and creating a
 # release is a write. Without this the publish step answers
@@ -48,6 +61,37 @@ jobs:
             CHANNELS="stable experimental"
           fi
 
+          # A dispatch from the gateway's release workflow carries the tag it
+          # just published, so this run builds that tag instead of searching
+          # for the newest one. The channel comes from the payload too, with
+          # the tag's `-exp` as the check: the two have to agree, and if the
+          # gateway ever sent the wrong one, building the other channel of the
+          # same tag is a release published under a tag that does not match
+          # it - which the updater's channel filter then reads backwards.
+          #
+          # This is also why the run does not fall back to the newest tag when
+          # the payload is empty: an empty tag would publish whatever is
+          # newest, which is a different release than the one the gateway
+          # announced.
+          if [ "${{ github.event_name }}" = "repository_dispatch" ]; then
+            TAG="${{ github.event.client_payload.tag }}"
+            if [ -z "$TAG" ]; then
+              echo "a gateway-release dispatch carried no tag; building it would publish the newest tag instead of the announced one" >&2
+              exit 1
+            fi
+            case "$TAG" in
+              *-exp*) PAYLOAD_CHANNEL=experimental ;;
+              *) PAYLOAD_CHANNEL=stable ;;
+            esac
+            SENT_CHANNEL="${{ github.event.client_payload.channel }}"
+            if [ -n "$SENT_CHANNEL" ] && [ "$SENT_CHANNEL" != "$PAYLOAD_CHANNEL" ]; then
+              echo "dispatch says channel=$SENT_CHANNEL but tag $TAG reads as $PAYLOAD_CHANNEL" >&2
+              exit 1
+            fi
+            CHANNELS="$PAYLOAD_CHANNEL"
+            echo "dispatch: tag=$TAG channel=$CHANNELS"
+          fi
+
           # Newest release per channel, via /releases rather than
           # /releases/latest: the gateway publishes experimental tags as
           # prereleases, and "latest" skips those.
@@ -60,27 +104,36 @@ jobs:
           # until a strictly larger base shipped. An empty channel selects
           # nothing; the literal string `null` it used to emit would have
           # been built and published as a tag.
-          TAGS=$(curl -fsSL "https://api.github.com/repos/luqman-v1/9router-go/releases?per_page=100" \
-            | jq -r --arg c "$CHANNELS" '
-                [ .[]
-                  | select([.assets[]?.name] | index("9router-go-android-arm64") != null)
-                  | (.tag_name | contains("-exp")) as $isExp
-                  | select(($c | split(" ") | index(if $isExp then "experimental" else "stable" end)) != null)
-                  | {tag: .tag_name, ch: (if $isExp then "experimental" else "stable" end)}
-                ]
-                | group_by(.ch)[]
-                | map(.tag)
-                # Newest by [patch, exp-number]: `1.9.18-exp.6` outranks
-                # `1.9.18-exp.1`, and comparing the patch alone picks `exp.1`
-                # because `max_by` stops at the first field it is handed.
-                | max_by([ (split(".")[2] | split("-")[0] | tonumber),
-                           (capture("-exp\\.(?<n>[0-9]+)$") | .n | tonumber)? // 0 ])
-                | select(. != null)
-              ')
+          #
+          # A dispatch already knows its tag, so it skips the search: the
+          # newest tag and the announced tag are not necessarily the same one,
+          # and a dispatch that rebuilt on the newest would publish a release
+          # the gateway never announced.
+          if [ "${{ github.event_name }}" = "repository_dispatch" ]; then
+            TAGS="$TAG"
+          else
+            TAGS=$(curl -fsSL "https://api.github.com/repos/luqman-v1/9router-go/releases?per_page=100" \
+              | jq -r --arg c "$CHANNELS" '
+                  [ .[]
+                    | select([.assets[]?.name] | index("9router-go-android-arm64") != null)
+                    | (.tag_name | contains("-exp")) as $isExp
+                    | select(($c | split(" ") | index(if $isExp then "experimental" else "stable" end)) != null)
+                    | {tag: .tag_name, ch: (if $isExp then "experimental" else "stable" end)}
+                  ]
+                  | group_by(.ch)[]
+                  | map(.tag)
+                  # Newest by [patch, exp-number]: `1.9.18-exp.6` outranks
+                  # `1.9.18-exp.1`, and comparing the patch alone picks `exp.1`
+                  # because `max_by` stops at the first field it is handed.
+                  | max_by([ (split(".")[2] | split("-")[0] | tonumber),
+                             (capture("-exp\\.(?<n>[0-9]+)$") | .n | tonumber)? // 0 ])
+                  | select(. != null)
+                ')
 
-          if [ -z "$TAGS" ]; then
-            echo "no release of luqman-v1/9router-go carries 9router-go-android-arm64 for channels: $CHANNELS" >&2
-            exit 1
+            if [ -z "$TAGS" ]; then
+              echo "no release of luqman-v1/9router-go carries 9router-go-android-arm64 for channels: $CHANNELS" >&2
+              exit 1
+            fi
           fi
 
           MATRIX="[]"
