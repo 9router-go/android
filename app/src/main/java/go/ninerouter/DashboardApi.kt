@@ -1425,11 +1425,29 @@ data class ComboEntry(
             id = body.optString("id", ""),
             name = body.optString("name", ""),
             strategy = body.optString("strategy", ""),
-            modelCount = body.optJSONArray("models")?.length() ?: 0,
+            modelCount = modelCount(body),
         )
 
         fun listFrom(arr: JSONArray): List<ComboEntry> = (0 until arr.length())
             .map { from(arr.getJSONObject(it)) }
+
+        /**
+         * How many models the combo carries.
+         *
+         * The gateway stores the model list as a JSON *string* —
+         * `models.Combo.Models` is a string column, so the handler writes
+         * `"models": "[\"a\",\"b\"]"`. `optJSONArray` reads null off every
+         * combo and reported zero forever. Both shapes are accepted because
+         * the create endpoint normalises either one: an array decodes
+         * directly, a string is decoded once first, and a value that decodes
+         * to nothing counts as zero rather than throwing the whole list.
+         */
+        private fun modelCount(body: JSONObject): Int {
+            body.optJSONArray("models")?.let { return it.length() }
+            val raw = body.optString("models", "")
+            if (raw.isBlank()) return 0
+            return runCatching { JSONArray(raw).length() }.getOrDefault(0)
+        }
     }
 }
 

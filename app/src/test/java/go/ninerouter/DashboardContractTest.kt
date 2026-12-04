@@ -1,6 +1,7 @@
 package go.ninerouter.app
 
 import org.json.JSONObject
+import org.json.JSONArray
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -136,5 +137,64 @@ class DashboardContractTest {
         assertEquals(0L, row.durationMs)
         assertEquals(null, row.ttftMs)
         assertFalse(row.loopWarning)
+    }
+
+    /**
+     * The combos list is a bare array, and each row carries its models as a
+     * JSON *string* — `models.Combo.Models` is a string column, so
+     * `HandleGetCombos` writes `"models": "[\"a\",\"b\"]"`. Reading the field
+     * as an array returned null and every combo rendered as 0 models on a
+     * gateway that had answered in full.
+     */
+    @Test
+    fun `combo row reads the model list the gateway stores as a string`() {
+        val combos = ComboEntry.listFrom(
+            JSONArray(
+                """
+                [
+                  {
+                    "id": "cmb-1",
+                    "name": "coding",
+                    "kind": "combo",
+                    "models": "[\"claude/sonnet\",\"gpt/4o\"]",
+                    "strategy": "fallback",
+                    "matchRules": "",
+                    "autoMembers": []
+                  }
+                ]
+                """.trimIndent(),
+            ),
+        )
+
+        assertEquals(1, combos.size)
+        assertEquals("cmb-1", combos[0].id)
+        assertEquals("coding", combos[0].name)
+        assertEquals("fallback", combos[0].strategy)
+        assertEquals(2, combos[0].modelCount)
+    }
+
+    /**
+     * A plain array still counts — the create endpoint normalises either
+     * shape, so a row that arrives one way or the other must read the same.
+     */
+    @Test
+    fun `combo row also reads a model list that arrives as an array`() {
+        val combo = ComboEntry.from(
+            JSONObject(
+                """
+                {"id":"cmb-2","name":"cheap","models":["gpt/mini"],"strategy":"round-robin"}
+                """.trimIndent(),
+            ),
+        )
+
+        assertEquals(1, combo.modelCount)
+        assertEquals("round-robin", combo.strategy)
+    }
+
+    /** A missing or unreadable model list counts zero; the row survives. */
+    @Test
+    fun `combo row without a model list stays at zero models`() {
+        assertEquals(0, ComboEntry.from(JSONObject("""{"id":"cmb-3","name":"empty"}""")).modelCount)
+        assertEquals(0, ComboEntry.from(JSONObject("""{"id":"cmb-4","models":"not json"}""")).modelCount)
     }
 }
