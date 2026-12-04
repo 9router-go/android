@@ -62,6 +62,19 @@ class HomeFragment : Fragment() {
      */
     private lateinit var telemetry: TelemetrySection
     private lateinit var telemetryList: LinearLayout
+    /**
+     * The Guardrails card's containers: the policy rows, their count and
+     * empty note, and the audit-log rows with their own empty note.
+     *
+     * Views rather than a section object because every row is plain text
+     * from a read that must succeed before a row exists — nothing here
+     * answers a tap, so there is no control state to carry.
+     */
+    private lateinit var guardrailPoliciesList: LinearLayout
+    private lateinit var guardrailPoliciesEmpty: TextView
+    private lateinit var guardrailPoliciesCount: TextView
+    private lateinit var guardrailLogsList: LinearLayout
+    private lateinit var guardrailLogsEmpty: TextView
 
     /**
      * Reads the publisher's state straight from the gateway, for the address
@@ -180,6 +193,11 @@ class HomeFragment : Fragment() {
             }
         }
         telemetryList = view.findViewById(R.id.telemetry_list)
+        guardrailPoliciesList = view.findViewById(R.id.guardrails_policies_list)
+        guardrailPoliciesEmpty = view.findViewById(R.id.guardrails_policies_empty)
+        guardrailPoliciesCount = view.findViewById(R.id.guardrails_policies_count)
+        guardrailLogsList = view.findViewById(R.id.guardrails_logs_list)
+        guardrailLogsEmpty = view.findViewById(R.id.guardrails_logs_empty)
         // Telemetry is posted back to the main thread because it is read on
         // the poller's thread: the reads themselves are two small /proc
         // files, but the rows they fill are views.
@@ -227,6 +245,7 @@ class HomeFragment : Fragment() {
         super.onViewCreated(view, savedInstanceState)
         loadSystemStats()
         loadApiKeys()
+        loadGuardrails()
         requireView().findViewById<com.google.android.material.button.MaterialButton>(
             R.id.api_keys_create,
         ).setOnClickListener { askCreateApiKey() }
@@ -717,6 +736,139 @@ class HomeFragment : Fragment() {
         }
     }
     /**
+     * Reads the Guardrails card: one policy list per scope, then the audit log.
+     *
+     * The five reads are sequential because each is one small loopback
+     * request, and a fan-out of five coroutines buys nothing on a screen
+     * that also polls telemetry. The first read on a cold start is expected
+     * to fail while the gateway is still starting - [loadGuardrails] runs
+     * again on the stopped→running edge, and the empty notes carry the
+     * state until then.
+     *
+     * Read from the gateway's own handlers: the policy list refuses a
+     * scope-less read
+     * (`internal/handlers/dashboard/guardrails.go`, HandleGetGuardrailPolicies),
+     * and each row keeps the scope it was read under, so a policy bound to
+     * one provider or key stays visible instead of being absorbed into a
+     * scope-wide list that would hide it.
+     */
+    private fun loadGuardrails() {
+        val api = DashboardApi(ApiClient(requireContext()))
+        viewLifecycleOwner.lifecycleScope.launch {
+            val policies = DashboardApi.GUARDRAIL_SCOPES.flatMap { api.guardrailPolicies(it) }
+            val logs = api.guardrailLogs()
+            if (view == null) return@launch
+            renderGuardrailPolicies(policies)
+            renderGuardrailLogs(logs)
+        }
+    }
+
+    /**
+     * Draws the policy rows, grouped under the scope they were read from.
+     *
+     * Grouped rather than flat because the same policy name can exist at
+     * two scopes, and a row without its scope is a row whose precedence
+     * the operator has to look up. Rows are ordered by the scope's own
+     * answer; the order the gateway writes them in is kept.
+     *
+     * The second line carries what the gateway stored in `config`: the
+     * detector names and the action verb, which are the gateway's own
+     * vocabulary. A disabled policy still says so with a pill, because a
+     * row that vanished when it was switched off would leave nothing to
+     * switch back on.
+     */
+    private fun renderGuardrailPolicies(policies: List<GuardrailPolicy>) {
+        guardrailPoliciesList.removeAllViews()
+        guardrailPoliciesCount.text = getString(R.string.guardrails_policies_count, policies.size)
+        guardrailPoliciesEmpty.visibility = if (policies.isEmpty()) View.VISIBLE else View.GONE
+        policies.groupBy { it.scope }.forEach { (scope, rows) ->
+            addGuardrailScopeHeader(guardrailPoliciesList, scope)
+            rows.forEach { policy ->
+                val pad = (12 * resources.displayMetrics.density).toInt()
+                val row = LinearLayout(requireContext()).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = android.view.Gravity.CENTER_VERTICAL
+                    setPadding(0, pad / 2, 0, 0)
+                }
+                row.addView(TextView(requireContext()).apply {
+                    text = policy.name.ifEmpty { policy.id }
+                    setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodyMedium)
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                })
+                row.addView(pill(policy.enabled))
+                guardrailPoliciesList.addView(row)
+                val scopeLabel = if (policy.scopeId.isEmpty()) scope else "$scope/${policy.scopeId}"
+                val detectors = policy.detectors.joinToString(", ")
+                    .ifEmpty { getString(R.string.guardrails_policy_no_detectors) }
+                addGuardrailDetail(
+                    guardrailPoliciesList,
+                    getString(R.string.guardrails_policy_detail, scopeLabel, detectors, policy.action),
+                )
+            }
+        }
+    }
+
+    /**
+     * Draws the audit-log rows: which detector fired, with which action and
+     * severity, on which request, and when.
+     *
+     * The reason line sits under the detector line for the same reason the
+     * policy detail line does: the row's first line answers "what fired",
+     * and the second answers "what the engine did about it", which is a
+     * different question read at a different moment. The gateway's
+     * `findings` field carries the match list, not the redacted text, and
+     * is not drawn — a phone screen does not have the room a match list
+     * needs to be legible.
+     */
+    private fun renderGuardrailLogs(logs: List<GuardrailLog>) {
+        guardrailLogsList.removeAllViews()
+        guardrailLogsEmpty.visibility = if (logs.isEmpty()) View.VISIBLE else View.GONE
+        logs.forEach { log ->
+            addGuardrailRow(
+                guardrailLogsList,
+                getString(R.string.guardrails_log_row, log.detector, log.action, log.direction),
+            )
+            addGuardrailDetail(
+                guardrailLogsList,
+                getString(R.string.guardrails_log_detail, log.severity, log.reason, log.createdAt),
+            )
+        }
+    }
+
+    /** One scope's label above its rows. */
+    private fun addGuardrailScopeHeader(list: LinearLayout, scope: String) {
+        val top = (12 * resources.displayMetrics.density).toInt()
+        list.addView(TextView(requireContext()).apply {
+            text = scope
+            setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_LabelLarge)
+            setPadding(0, top, 0, 0)
+        })
+    }
+
+    /** One log row's first line. */
+    private fun addGuardrailRow(list: LinearLayout, text: String) {
+        list.addView(TextView(requireContext()).apply {
+            this.text = text
+            setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodyMedium)
+            setTextIsSelectable(true)
+        })
+    }
+
+    /** The muted second line under a policy or log row: the gateway's own values. */
+    private fun addGuardrailDetail(list: LinearLayout, text: String) {
+        list.addView(TextView(requireContext()).apply {
+            this.text = text
+            setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodySmall)
+            setTextColor(
+                com.google.android.material.color.MaterialColors.getColor(
+                    this,
+                    com.google.android.material.R.attr.colorOnSurfaceVariant,
+                ),
+            )
+        })
+    }
+
+    /**
      * Asks for a name, then creates the key.
      *
      * The dialog is a one-field form because the gateway mints the secret: the
@@ -899,6 +1051,11 @@ class HomeFragment : Fragment() {
         }
         if (alive && lastAlive != true) {
             loadSystemStats()
+            // Same edge, same cause: the guardrail policy rows and the audit
+            // log only answer once the gateway listens, and a cold start
+            // reads them before it does. The empty notes are the state the
+            // operator would otherwise be left reading.
+            loadGuardrails()
             // Same edge, same cause: a cold start reads the settings before the
             // gateway listens, and the configuration card would render its
             // unreadable line for a gateway that is, a moment later, answering.
