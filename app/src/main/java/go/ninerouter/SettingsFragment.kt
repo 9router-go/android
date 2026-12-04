@@ -1672,7 +1672,7 @@ class SettingsFragment : Fragment() {
     /**
      * Asks before an import, then replaces the database.
      *
-     * The confirmation is not ceremony: [DataDirBackup.restore] deletes the
+     * The confirmation is not ceremony: [DataDirBackup.restore] replaces the
      * live database, so a mis-tapped row would otherwise destroy a week of
      * usage history with no intermediate step. What the archive contains is
      * unknown to this screen, so the message says what is replaced rather than

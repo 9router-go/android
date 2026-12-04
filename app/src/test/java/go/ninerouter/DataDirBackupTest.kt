@@ -197,4 +197,68 @@ class DataDirBackupTest {
         assertEquals("operator-database", File(target, "data.sqlite").readText())
         assertNotNull(ZipInputStream(ByteArrayInputStream(archive.toByteArray())).nextEntry)
     }
+
+    @Test
+    fun `a rename that cannot put the restored database in place leaves the live one intact`() {
+        // A regular file where the database directory should be. The rename
+        // that moves the restored copy into place fails on it, and that is the
+        // failure the old delete-then-rename order used to answer by deleting
+        // the only copy first.
+        val target = File(uniqueDir("dst-rename"), "db")
+        target.parentFile!!.mkdirs()
+        target.writeText("live-database")
+
+        val source = dbDir(uniqueDir("src-rename"))
+        val archive = ByteArrayOutputStream()
+        DataDirBackup.export(source, archive)
+
+        val result = DataDirBackup.restore(ByteArrayInputStream(archive.toByteArray()), target)
+
+        assertTrue("expected a failure, got $result", result is DataDirBackup.Result.Failed)
+        assertEquals("live-database", target.readText())
+
+        // The operator's next attempt has to work: with the path free, the
+        // same archive restores.
+        target.delete()
+        assertEquals(
+            DataDirBackup.Result.Restored,
+            DataDirBackup.restore(ByteArrayInputStream(archive.toByteArray()), target),
+        )
+        assertEquals("database-bytes", File(target, "data.sqlite").readText())
+        assertEquals("wal-bytes", File(target, "data.sqlite-wal").readText())
+        assertEquals("shm-bytes", File(target, "data.sqlite-shm").readText())
+    }
+
+    @Test
+    fun `a live database that cannot be moved aside survives a failed restore`() {
+        val root = uniqueDir("dst-aside")
+        val target = dbDir(root)
+        val original = target.listFiles()!!.associate { it.name to it.readText() }
+        // A file where the live database is to be renamed aside to. The rename
+        // fails on it — a regular file where a directory rename targets is a
+        // failure no privilege level ignores — so the restore has to give up
+        // before touching the live database.
+        File(root, "${target.name}.restore-old").writeText("in the way")
+
+        val source = dbDir(uniqueDir("src-aside"))
+        val archive = ByteArrayOutputStream()
+        DataDirBackup.export(source, archive)
+
+        val result = DataDirBackup.restore(ByteArrayInputStream(archive.toByteArray()), target)
+
+        assertTrue("expected a failure, got $result", result is DataDirBackup.Result.Failed)
+        assertEquals(original, target.listFiles()!!.associate { it.name to it.readText() })
+        // No staging directory and no half-done swap left behind.
+        assertEquals(listOf("db", "db.restore-old"), root.listFiles()!!.map { it.name }.sorted())
+
+        // Once the way is clear the restore succeeds, sidecars included.
+        File(root, "${target.name}.restore-old").delete()
+        assertEquals(
+            DataDirBackup.Result.Restored,
+            DataDirBackup.restore(ByteArrayInputStream(archive.toByteArray()), target),
+        )
+        assertEquals("database-bytes", File(target, "data.sqlite").readText())
+        assertEquals("wal-bytes", File(target, "data.sqlite-wal").readText())
+        assertEquals("shm-bytes", File(target, "data.sqlite-shm").readText())
+    }
 }
