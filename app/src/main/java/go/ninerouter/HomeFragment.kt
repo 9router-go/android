@@ -64,6 +64,19 @@ class HomeFragment : Fragment() {
     private lateinit var telemetryList: LinearLayout
 
     /**
+     * The headroom proxy card: its rows, its three verbs, and its log preview.
+     *
+     * Views rather than a section object, because nothing here is written by
+     * the operator - the rows are rebuilt from one gateway answer and the only
+     * actions are three requests to that same gateway.
+     */
+    private lateinit var headroomList: LinearLayout
+    private lateinit var headroomLog: TextView
+    private lateinit var headroomStart: Button
+    private lateinit var headroomStop: Button
+    private lateinit var headroomRestart: Button
+
+    /**
      * Reads the publisher's state straight from the gateway, for the address
      * rows on this screen's own card.
      *
@@ -212,6 +225,16 @@ class HomeFragment : Fragment() {
         // to reconcile rather than read.
         addSystemRow(telemetryList, getString(R.string.telemetry_sqlite), "modernc.org/sqlite")
         addSystemRow(telemetryList, getString(R.string.telemetry_abi), telemetry.abi())
+        // The headroom card's rows are built on every read, so the views it
+        // writes into are the only things found here.
+        headroomList = view.findViewById(R.id.headroom_list)
+        headroomLog = view.findViewById(R.id.headroom_log)
+        headroomStart = view.findViewById(R.id.button_headroom_start)
+        headroomStop = view.findViewById(R.id.button_headroom_stop)
+        headroomRestart = view.findViewById(R.id.button_headroom_restart)
+        headroomStart.setOnClickListener { headroomAction(HeadroomAction.START) }
+        headroomStop.setOnClickListener { headroomAction(HeadroomAction.STOP) }
+        headroomRestart.setOnClickListener { headroomAction(HeadroomAction.RESTART) }
         return view
     }
 
@@ -227,6 +250,7 @@ class HomeFragment : Fragment() {
         super.onViewCreated(view, savedInstanceState)
         loadSystemStats()
         loadApiKeys()
+        loadHeadroom()
         requireView().findViewById<com.google.android.material.button.MaterialButton>(
             R.id.api_keys_create,
         ).setOnClickListener { askCreateApiKey() }
@@ -399,6 +423,136 @@ class HomeFragment : Fragment() {
                 is ApiClient.Result.Unreachable ->
                     addSystemRow(list, getString(R.string.system_unreadable), stats.reason)
             }
+        }
+    }
+
+    /**
+     * Reads the headroom proxy's state and the tail of its install log.
+     *
+     * Two reads, because the gateway keeps them apart: `/api/headroom/status`
+     * for the process, and the extras route with `log=1` for the log. Both are
+     * loopback reads of this device's own gateway and both ride the edge the
+     * other cards use, so a cold start spends nothing trying to answer.
+     *
+     * A failure to read the status is not a failure to read the log, and the
+     * reverse: the two are independent, so each one is painted from its own
+     * answer rather than the card going blank because the other half failed.
+     */
+    private fun loadHeadroom() {
+        val api = DashboardApi(ApiClient(requireContext()))
+        viewLifecycleOwner.lifecycleScope.launch {
+            val status = when (val read = api.headroomStatus()) {
+                is ApiClient.Result.Ok -> HeadroomStatus.from(read.body)
+                else -> null
+            }
+            val log = (api.headroomLog() as? ApiClient.Result.Ok)
+                ?.body
+                ?.let { installLogOf(it) }
+                .orEmpty()
+            // Detached while both requests were in flight: the render reaches
+            // for the context, and a detached fragment has none.
+            if (view == null) return@launch
+            renderHeadroom(status)
+            renderHeadroomLog(log)
+        }
+    }
+
+    /**
+     * Paints the headroom card from the status the gateway answered.
+     *
+     * A null status is the gateway that did not answer, which is the state the
+     * operator is most likely to be looking at this card in: the row says so,
+     * and the verbs that would ask it for something are disabled rather than
+     * failing one tap at a time.
+     *
+     * The rows are rebuilt rather than updated in place, because which rows
+     * exist depends on the answer - a stopped proxy has no pid - and a row
+     * left over from the previous read states a value the gateway no longer
+     * holds. That is also why the row read in a test is the row the gateway's
+     * own answer produces.
+     */
+    internal fun renderHeadroom(status: HeadroomStatus?) {
+        headroomList.removeAllViews()
+        if (status == null) {
+            addSystemRow(
+                headroomList,
+                getString(R.string.headroom_state),
+                getString(R.string.headroom_unreachable),
+            )
+            headroomStart.isEnabled = false
+            headroomStop.isEnabled = false
+            headroomRestart.isEnabled = false
+            return
+        }
+        addSystemRow(
+            headroomList,
+            getString(R.string.headroom_state),
+            getString(
+                when (HeadroomStatus.stateOf(status)) {
+                    HeadroomState.RUNNING -> R.string.headroom_state_running
+                    HeadroomState.STOPPED -> R.string.headroom_state_stopped
+                    HeadroomState.NOT_INSTALLED -> R.string.headroom_state_not_installed
+                },
+            ),
+        )
+        status.version?.let {
+            addSystemRow(headroomList, getString(R.string.headroom_version), it)
+        }
+        status.pid?.let {
+            addSystemRow(headroomList, getString(R.string.headroom_pid), it.toString())
+        }
+        if (status.url.isNotEmpty()) {
+            addSystemRow(headroomList, getString(R.string.headroom_url), status.url)
+        }
+        // Start is the one verb the gateway refuses by precondition: it answers
+        // EXTERNAL_PROXY for a non-loopback URL, because a proxy it cannot
+        // supervise is one the operator starts themselves. The state row still
+        // reports such a proxy, which is why only the verb is disabled.
+        headroomStart.isEnabled = status.canStart
+    }
+
+    /**
+     * The install log's tail. An empty answer is not an error: the gateway
+     * writes an empty string for a proxy that has never been installed, so the
+     * preview says there is no log rather than showing nothing.
+     */
+    private fun renderHeadroomLog(log: String) {
+        headroomLog.text = log.ifEmpty { getString(R.string.headroom_log_empty) }
+    }
+
+    /**
+     * Sends one headroom verb, then re-reads the card on the answer.
+     *
+     * The re-read is the confirmation, and it is not cosmetic: the gateway's
+     * start answers a pid, not a state, so "Running" painted from a fresh
+     * status read is the only thing on this card that reports what the verb
+     * actually did. The failure path keeps the gateway's own reason, because a
+     * headroom refusal is one of a small set (`NOT_INSTALLED`, `NO_PYTHON`,
+     * `EXTERNAL_PROXY`) and the operator's next step is in that word.
+     */
+    private fun headroomAction(action: HeadroomAction) {
+        val api = DashboardApi(ApiClient(requireContext()))
+        viewLifecycleOwner.lifecycleScope.launch {
+            val result = when (action) {
+                HeadroomAction.START -> api.headroomStart()
+                HeadroomAction.STOP -> api.headroomStop()
+                HeadroomAction.RESTART -> api.headroomRestart()
+            }
+            if (view == null) return@launch
+            // Stop on a proxy that was not running is a 409 the gateway writes
+            // as `not_running`; that is an answer about state, not a failure to
+            // act, so it repaints like a success rather than reporting an error.
+            if (result !is ApiClient.Result.Ok) {
+                val reason = (result as? ApiClient.Result.Refused)?.message
+                if (reason != "not_running") {
+                    Toast.makeText(
+                        requireContext(),
+                        getString(R.string.headroom_action_failed) + ": " + reason,
+                        Toast.LENGTH_LONG,
+                    ).show()
+                }
+            }
+            loadHeadroom()
         }
     }
 

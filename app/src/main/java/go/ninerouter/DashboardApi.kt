@@ -5,6 +5,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLEncoder
 
+/** Which headroom verb a control asks the gateway for. */
+internal enum class HeadroomAction { START, STOP, RESTART }
+
 /**
  * Typed dashboard API methods, one per endpoint the native screens call.
  *
@@ -332,6 +335,38 @@ class DashboardApi(private val api: ApiClient) {
         const val DETAILS_LIMIT = 20
 
         /**
+         * The headroom proxy process routes, as the gateway registers them
+         * (`internal/handlers/router.go`: `POST /api/headroom/{start,stop,
+         * restart}`, `GET /api/headroom/status`).
+         */
+        internal const val HEADROOM_STATUS = "/api/headroom/status"
+
+        /**
+         * The install-log read.
+         *
+         * `GET /api/headroom/extras` answers the extras catalogue unless the
+         * `log` query is set to `1`, which is what switches it to
+         * `headroom.GetInstallLogTail(dataDir, 15)` - the tail of
+         * `install.log`, not the proxy's own `proxy.log`. Built here rather
+         * than spelled at the call site because that parameter is the whole
+         * difference between two different answers from one route.
+         */
+        internal const val HEADROOM_LOG = "/api/headroom/extras?log=1"
+
+        /**
+         * The path for one headroom process control, without a query.
+         *
+         * A function rather than three constants so the three cannot drift
+         * apart from the one route prefix the gateway mounts them on.
+         */
+        internal fun headroomPath(action: HeadroomAction): String =
+            "/api/headroom/" + when (action) {
+                HeadroomAction.START -> "start"
+                HeadroomAction.STOP -> "stop"
+                HeadroomAction.RESTART -> "restart"
+            }
+
+        /**
          * The gateway's batch CLI-tool status route.
          *
          * `all-statuses`, not `statuses`: the gateway registers
@@ -546,19 +581,19 @@ class DashboardApi(private val api: ApiClient) {
 
     suspend fun deleteCombo(id: String): ApiClient.Result = api.delete("/api/combos/$id")
 
-    suspend fun headroomStatus(): ApiClient.Result = api.get("/api/headroom/status")
+    suspend fun headroomStatus(): ApiClient.Result = api.get(HEADROOM_STATUS)
 
     /** Starts the headroom proxy process (a no-op when it is already up). */
-    suspend fun headroomStart(): ApiClient.Result = api.post("/api/headroom/start")
+    suspend fun headroomStart(): ApiClient.Result = api.post(headroomPath(HeadroomAction.START))
 
     /** Stops the headroom proxy process. */
-    suspend fun headroomStop(): ApiClient.Result = api.post("/api/headroom/stop")
+    suspend fun headroomStop(): ApiClient.Result = api.post(headroomPath(HeadroomAction.STOP))
 
     /** Stops and starts the headroom proxy process. */
-    suspend fun headroomRestart(): ApiClient.Result = api.post("/api/headroom/restart")
+    suspend fun headroomRestart(): ApiClient.Result = api.post(headroomPath(HeadroomAction.RESTART))
 
     /** The tail of the headroom install log, for the on-screen preview. */
-    suspend fun headroomLog(): ApiClient.Result = api.get("/api/headroom/extras?log=1")
+    suspend fun headroomLog(): ApiClient.Result = api.get(HEADROOM_LOG)
 
     // ── Console Log ─────────────────────────────────────────────────────
 

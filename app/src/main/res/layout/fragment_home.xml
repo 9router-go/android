@@ -461,6 +461,87 @@
                     android:orientation="vertical" />
             </LinearLayout>
 
+            <!--
+              Headroom proxy: the gateway's own compression proxy, reported
+              from /api/headroom/status and controlled through the same
+              gateway. Three verbs, not one: the gateway mounts start, stop and
+              restart as three routes, and the two are not the same gesture at
+              different states here - restart is the "it is wedged" verb, and
+              it is the one an operator reaches for when a running proxy is
+              misbehaving rather than merely up.
+            -->
+            <LinearLayout
+                android:id="@+id/headroom_card"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:background="@drawable/bg_card"
+                android:orientation="vertical"
+                android:padding="16dp">
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/headroom_heading"
+                    android:textAppearance="?attr/textAppearanceTitleSmall" />
+
+                <LinearLayout
+                    android:id="@+id/headroom_list"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:orientation="vertical" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:orientation="horizontal">
+
+                    <Button
+                        android:id="@+id/button_headroom_start"
+                        style="@style/Widget.App.Button.Compact"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="@string/action_start" />
+
+                    <Button
+                        android:id="@+id/button_headroom_stop"
+                        style="@style/Widget.App.Button.Compact.Stop"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:layout_weight="1"
+                        android:text="@string/action_stop" />
+
+                    <Button
+                        android:id="@+id/button_headroom_restart"
+                        style="@style/Widget.App.Button.Compact.Secondary"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:layout_weight="1"
+                        android:text="@string/action_restart" />
+                </LinearLayout>
+
+                <!--
+                  The install log's tail, which is the only place a failed
+                  start explains itself: the gateway answers a start with
+                  NOT_INSTALLED and the pip output that produced the refusal
+                  stays in install.log. Monospace and selectable, because a
+                  pip line is long and an operator copies it.
+                -->
+                <TextView
+                    android:id="@+id/headroom_log"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="@string/headroom_log_empty"
+                    android:textAppearance="?attr/textAppearanceMonoSmall"
+                    android:textIsSelectable="true" />
+            </LinearLayout>
+
         </LinearLayout>
     </ScrollView>
 </LinearLayout>
