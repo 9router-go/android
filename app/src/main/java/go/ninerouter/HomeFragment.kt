@@ -64,6 +64,13 @@ class HomeFragment : Fragment() {
     private lateinit var telemetryList: LinearLayout
 
     /**
+     * The gateway's model-health and breaker rows, read from the same routes
+     * the dashboard's resilience panel reads. A section object because the two
+     * reset actions it owns are writes, unlike the read-only cards above.
+     */
+    private lateinit var modelHealth: ModelHealthSection
+
+    /**
      * Reads the publisher's state straight from the gateway, for the address
      * rows on this screen's own card.
      *
@@ -212,6 +219,11 @@ class HomeFragment : Fragment() {
         // to reconcile rather than read.
         addSystemRow(telemetryList, getString(R.string.telemetry_sqlite), "modernc.org/sqlite")
         addSystemRow(telemetryList, getString(R.string.telemetry_abi), telemetry.abi())
+        modelHealth = ModelHealthSection(
+            requireContext(),
+            viewLifecycleOwner.lifecycleScope,
+            view.findViewById(R.id.model_health_card),
+        )
         return view
     }
 
@@ -227,6 +239,7 @@ class HomeFragment : Fragment() {
         super.onViewCreated(view, savedInstanceState)
         loadSystemStats()
         loadApiKeys()
+        modelHealth.start()
         requireView().findViewById<com.google.android.material.button.MaterialButton>(
             R.id.api_keys_create,
         ).setOnClickListener { askCreateApiKey() }
@@ -815,6 +828,10 @@ class HomeFragment : Fragment() {
         // is in the background, so the list is re-read from the gateway rather
         // than trusted from what this screen last drew.
         loadApiKeys()
+        // A breaker can trip while this screen is in the background - a
+        // provider that starts failing does it on its own schedule - so the
+        // rows are re-read rather than trusted from what was last drawn.
+        modelHealth.start()
         // Same reason, sharper consequence: the configuration card states the
         // access policy, and an operator who were reading a stale "Require
         // login: on" after turning it off from the dashboard would be told the
