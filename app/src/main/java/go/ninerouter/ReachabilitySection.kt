@@ -321,25 +321,26 @@ class ReachabilitySection(
      */
     // ------------------------------------------------------------- tailscale
     /**
-     * Reads whether this build carries an embedded node and paints the card.
+     * Reads whether this gateway offers Tailscale and paints the card.
      *
-     * [TunnelApiClient.TailscaleState.embedded] is the load-bearing field: it
-     * comes from the gateway binary, which knows whether it was built with the
-     * `tsnet` tag. A desktop build answers false and the card explains that
-     * Tailscale there is the operator's own daemon, not this screen's job.
+     * [TunnelApiClient.TailscaleState.installed] is the load-bearing field:
+     * the gateway reports whether it found a tailscale binary to drive, which
+     * is the only availability answer on the wire. A gateway without one
+     * cannot start a node from this screen, and the card says so instead of
+     * offering a Start that can only fail.
      */
     private suspend fun renderTailscaleSupport() {
         val state = api.tailscaleCheck()
         if (!state.reachable) {
             // The gateway had not finished booting when this ran. Saying
-            // "this build has no embedded Tailscale" here was wrong and
-            // permanent: it told an operator with a perfectly good build that
-            // their APK was the problem, and nothing repainted it because the
-            // check only ran once on attach.
+            // anything verdict-shaped here was wrong and permanent: it told an
+            // operator with a perfectly good gateway that the card had a
+            // finding, and nothing repainted it because the check only ran
+            // once on attach.
             tsNoteText.setText(R.string.tailscale_waiting)
             return
         }
-        if (!state.embedded) {
+        if (!state.installed) {
             tsEnableButton.isEnabled = false
             tsDisableButton.isEnabled = false
             tsKeyLayout.isEnabled = false
@@ -347,18 +348,18 @@ class ReachabilitySection(
             tsNoteText.setText(R.string.tailscale_unavailable)
             return
         }
-        // Reachable and embedded: a later read may arrive after an earlier one
-        // had already disabled the controls, so the enabled state is set here
-        // rather than only where it is disabled.
+        // Reachable and available: a later read may arrive after an earlier
+        // one had already disabled the controls, so the enabled state is set
+        // here rather than only where it is disabled.
         tsEnableButton.isEnabled = true
         tsDisableButton.isEnabled = true
         tsKeyLayout.isEnabled = true
         tsNoteText.setText(R.string.tailscale_key_note)
-        // An embedded node that is already running has its URL in the same
-        // answer, so the card comes back correct after a restart without a
-        // second round trip.
+        // A node that is already running has its URL in the same answer, so
+        // the card comes back correct after a restart without a second round
+        // trip.
         if (state.tunnelUrl.isNotEmpty()) {
-            showTailscaleUrl(state.tunnelUrl, state.mode)
+            showTailscaleUrl(state.tunnelUrl)
         } else {
             // Checked on every refresh, not only on attach: a node stopped by
             // the gateway restarting must stop being advertised here, or the
@@ -369,25 +370,21 @@ class ReachabilitySection(
     }
 
     /**
-     * Prints the address and says which reachability it is.
+     * Prints the address of the running node.
      *
-     * A tailnet-only node still counts as running, but its URL cannot be handed
-     * to anyone outside the operator's tailnet. Showing the address without
-     * that distinction is the one wrong impression this card can give, so the
-     * note line carries it.
+     * The gateway's check route reports no funnel/tailnet mode, so this card
+     * does not claim one: it shows the address it was handed and leaves the
+     * reachability question to the URL itself. Tailscale Funnel publishes to
+     * the internet, a plain `tailscale up` node answers only on the tailnet,
+     * and neither is distinguishable here — the dashboard is where an operator
+     * configures which one it is.
      */
-    private fun showTailscaleUrl(url: String, mode: String) {
+    private fun showTailscaleUrl(url: String) {
         tsUrlText.text = url
         tsUrlText.visibility = View.VISIBLE
         tsStateText.setText(R.string.tunnel_connector_running)
         tsDot.setBackgroundResource(R.drawable.status_dot_running)
-        tsNoteText.setText(
-            if (mode == "tailnet") {
-                R.string.tailscale_mode_tailnet
-            } else {
-                R.string.tailscale_mode_public
-            },
-        )
+        tsNoteText.setText(R.string.tailscale_node_running)
         // A running node makes "Start" the wrong verb: pressing it again would
         // tear down and re-create a node that is already serving, and the
         // operator would read the reconnect as a failure. Stop carries the
@@ -437,7 +434,7 @@ class ReachabilitySection(
                         tsErrorText.visibility = View.GONE
                         val state = api.tailscaleCheck()
                         if (state.tunnelUrl.isNotEmpty()) {
-                            showTailscaleUrl(state.tunnelUrl, state.mode)
+                            showTailscaleUrl(state.tunnelUrl)
                         } else {
                             renderTailscaleSupport()
                         }
@@ -613,13 +610,25 @@ class ReachabilitySection(
         busy = true
         renderState(R.string.tunnel_state_starting)
         scope.launch {
+            // The mapping service is a stored setting, not a field of the
+            // enable request: HandleTunnelEnable reads `tunnelWorkerUrl` from
+            // the gateway's settings row, so a value sent in the body is
+            // dropped and the tunnel keeps mapping the previous service while
+            // this form advertises the new one. The dashboard writes the same
+            // key through PUT /api/settings, so that is where this goes — the
+            // write happens before the enable so the tunnel starts with it.
+            val workerUrl = workerUrlField.text?.toString()?.trim().orEmpty()
+            if (workerUrl.isNotBlank() &&
+                api.setWorkerUrl(workerUrl) !is ApiClient.Result.Ok
+            ) {
+                AppLog.w("Reachability", "tunnel: worker URL not saved")
+            }
             val result = api.enable(
                 token = token,
                 shortId = shortId,
                 customDomain = domain,
                 cfApiToken = cfApi,
                 cfZone = cfZone,
-                workerUrl = workerUrlField.text?.toString()?.trim().orEmpty(),
             )
             // Logged with the mode, because "the tunnel did not start" without
             // knowing which of the three modes was asked for is not actionable.
@@ -929,7 +938,6 @@ class ReachabilitySection(
                 cfApiToken = identity.cfApiToken,
                 cfAccountId = identity.cfAccountId,
                 cfZone = identity.cfZone,
-                workerUrl = identity.workerUrl,
             )) {
                 is TunnelApiClient.Result.Ok ->
                     Toast.makeText(host, R.string.tunnel_import_done, Toast.LENGTH_SHORT).show()
@@ -999,16 +1007,19 @@ class ReachabilitySection(
         // resolved to — so the field shows the address actually in use rather
         // than a setting the operator cannot see.
         //
-        // The zone and the hostname were missing from this list, and that is
-        // what made a saved value look unsaved: the gateway had them in the
-        // status answer the whole time, and nothing wrote them into the boxes,
-        // so the operator found two empty fields next to a tunnel that was
-        // using both. Same rule as the rest: only fill a box that is empty.
+        // The zone and the account id are deliberately absent: the gateway's
+        // tunnel object carries neither, so a status read is not a source for
+        // them and pretending otherwise is how a filled-looking box reads as
+        // saved when nothing was. The operator's input and a restored backup
+        // are the two real sources, and a restore fills them through
+        // [fillFromBackup].
         fillIfEmpty(shortIdField, status.shortId)
         fillIfEmpty(workerUrlField, status.workerUrl)
         fillIfEmpty(tokenField, status.token)
         fillIfEmpty(cfApiField, status.cfApiToken)
-        fillIfEmpty(cfZoneField, status.cfZone)
+        // No `status.cfZone` fill: the gateway's tunnel object does not carry
+        // the zone or the account id, so the only real sources for those two
+        // boxes are the operator's own input and a restored backup.
         fillIfEmpty(domainField, status.customDomain)
         fillIfEmpty(tsKeyField, status.tailscaleAuthKey)
         val domainLayout = root.findViewById<TextInputLayout>(R.id.field_domain_layout)

@@ -115,14 +115,14 @@ class TunnelBackupTest {
                 "workerUrl" to "",
                 "token" to "",
                 "cfApiToken" to "cfat_real_token",
-                "cfZone" to "",
+                "cfZone" to "example.com",
+                "cfAccountId" to "acct-7788",
                 "customDomain" to "shop.example.com",
             ),
-            status = TunnelStatus(cfZone = "example.com", cfAccountId = "acct-7788"),
+            status = TunnelStatus(),
             requireLogin = true,
             requireApiKey = false,
         )
-        // The form left the zone blank, so the gateway's value is what ships.
         val raw = JSONObject(built.toString())
         assertEquals("example.com", raw.getString("cfZone"))
         assertEquals("acct-7788", raw.getString("cfAccountId"))
@@ -134,12 +134,41 @@ class TunnelBackupTest {
         assertTrue(read.requireLogin)
     }
     /**
-     * When the operator has typed a zone into the form, that is the value the
-     * gateway is about to use, and it must win over the last reported one -
-     * the same rule that keeps the address honest on the way out.
+     * The gateway's status route answers no zone and no account id
+     * (`internal/handlers/dashboard/tunnel.go` carries neither), so a backup
+     * built from a status object alone must not invent them: the exported
+     * document carries the form's boxes or nothing, never a field that looks
+     * saved and is not.
      */
     @Test
-    fun `form zone wins over the gateway's last reported zone`() {
+    fun `status never fills zone or account because the gateway does not send them`() {
+        val built = TunnelBackup.build(
+            mode = "auto",
+            fields = mapOf(
+                "shortId" to "",
+                "workerUrl" to "",
+                "token" to "",
+                "cfApiToken" to "cfat_real_token",
+                "cfZone" to "",
+                "cfAccountId" to "",
+                "customDomain" to "shop.example.com",
+            ),
+            status = TunnelStatus(),
+            requireLogin = false,
+            requireApiKey = false,
+        )
+        val raw = JSONObject(built.toString())
+        assertFalse(raw.has("cfZone"))
+        assertFalse(raw.has("cfAccountId"))
+    }
+    /**
+     * When the operator has typed a zone into the form, that is the value the
+     * gateway is about to use, and it must win over the last reported one -
+     * the same rule that keeps the address honest on the way out. With no
+     * gateway-side source for either field, the form is the whole answer.
+     */
+    @Test
+    fun `form zone is the exported zone`() {
         val built = TunnelBackup.build(
             mode = "auto",
             fields = mapOf(
@@ -150,7 +179,7 @@ class TunnelBackupTest {
                 "cfZone" to "renamed.example.com",
                 "customDomain" to "shop.example.com",
             ),
-            status = TunnelStatus(cfZone = "old.example.com"),
+            status = TunnelStatus(),
             requireLogin = false,
             requireApiKey = false,
         )
