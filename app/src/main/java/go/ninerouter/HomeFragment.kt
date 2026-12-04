@@ -297,6 +297,7 @@ class HomeFragment : Fragment() {
         super.onViewCreated(view, savedInstanceState)
         loadSystemStats()
         loadApiKeys()
+        loadProxyPools()
         loadGuardrails()
         // One read, on the same edge the settings card uses: the vault answer
         // only moves when the gateway restarts with a different master key.
@@ -1018,6 +1019,90 @@ class HomeFragment : Fragment() {
             renderApiKeys(keys, usage)
         }
     }
+    /**
+     * Reads the gateway's proxy pools and draws the card.
+     *
+     * One read of the same endpoint the dashboard's page reads, with
+     * includeUsage so the bound counts arrive — without it the gateway omits
+     * boundConnectionCount and every row would read zero, which is the one
+     * number that decides whether a pool is load-bearing.
+     */
+    private fun loadProxyPools() {
+        val api = DashboardApi(requireContext())
+        viewLifecycleOwner.lifecycleScope.launch {
+            val pools = api.proxyPools()
+            if (view == null) return@launch
+            renderProxyPools(pools)
+        }
+    }
+
+    /**
+     * Draws one row per pool: its name, what kind of proxy it is, how many
+     * connections are bound to it, and a Test button.
+     *
+     * An inactive pool says so in words rather than only by colour, the same
+     * convention the API-key rows use. Test is the one write action on this
+     * card: it asks the gateway to dial the pool's next URL, and the list is
+     * re-read so the row shows the answer instead of a promise. Create, edit
+     * and delete stay in the dashboard — the forms carry real credential
+     * fields, and this screen is not that surface.
+     */
+    private fun renderProxyPools(pools: List<ProxyPool>) {
+        val list = requireView().findViewById<LinearLayout>(R.id.proxy_pools_list)
+        val empty = requireView().findViewById<TextView>(R.id.proxy_pools_empty)
+        val count = requireView().findViewById<TextView>(R.id.proxy_pools_count)
+        list.removeAllViews()
+        count.text = getString(R.string.proxy_pools_count, pools.size)
+        empty.visibility = if (pools.isEmpty()) View.VISIBLE else View.GONE
+        val pad = (12 * resources.displayMetrics.density).toInt()
+        pools.forEach { pool ->
+            val row = LinearLayout(requireContext()).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                setPadding(0, pad / 2, 0, pad / 2)
+            }
+            val label = TextView(requireContext()).apply {
+                text = pool.name.ifEmpty { pool.id }
+                setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodyMedium)
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            row.addView(label)
+            val state = getString(
+                R.string.proxy_pools_row_bound,
+                if (pool.isActive) pool.type else getString(R.string.proxy_pools_inactive),
+                pool.boundConnectionCount,
+            )
+            val value = TextView(requireContext()).apply {
+                text = state
+                setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodySmall)
+                setTextColor(
+                    com.google.android.material.color.MaterialColors.getColor(
+                        this,
+                        com.google.android.material.R.attr.colorOnSurfaceVariant,
+                    ),
+                )
+            }
+            row.addView(value)
+            val test = com.google.android.material.button.MaterialButton(
+                requireContext(),
+                null,
+                com.google.android.material.R.attr.materialButtonStyle,
+            ).apply {
+                text = getString(R.string.proxy_pools_test)
+                setOnClickListener {
+                    isEnabled = false
+                    viewLifecycleOwner.lifecycleScope.launch {
+                        DashboardApi(requireContext()).testProxyPool(pool.id)
+                        if (view != null) loadProxyPools()
+                    }
+                }
+            }
+            row.addView(test)
+            list.addView(row)
+        }
+    }
+
+
     /**
      * Draws the key rows.
      *

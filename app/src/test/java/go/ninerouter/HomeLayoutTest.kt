@@ -113,6 +113,23 @@ class HomeLayoutTest {
     }
 
     /**
+     * The proxy-pool card is the one screen surface that reads the gateway's
+     * own outbound proxies: the renderer fills the count, the list and the
+     * empty state by id, so a layout that dropped one of them fails at runtime
+     * with a null findViewById the moment Home opens — the failure this class
+     * exists to catch before it reaches a device.
+     */
+    @Test
+    fun `home layout inflates the proxy pool card the renderer fills`() {
+        val view = android.view.LayoutInflater.from(themedContext())
+            .inflate(R.layout.fragment_home, null)
+        view.findViewById<View>(R.id.proxy_pools_card)
+        view.findViewById<TextView>(R.id.proxy_pools_count)
+        view.findViewById<View>(R.id.proxy_pools_list)
+        view.findViewById<View>(R.id.proxy_pools_empty)
+    }
+
+    /**
      * The readouts come before the controls that act on them, and the
      * diagnostics come after both.
      *

@@ -28,6 +28,45 @@ import org.robolectric.annotation.Config
 class DashboardContractTest {
 
     /**
+     * `GET /api/proxy-pools` answers the `{"proxyPools":[…]}` envelope and adds
+     * `boundConnectionCount` per row when the request carries
+     * `includeUsage=true` (proxypools.go: the counts are written only under
+     * that flag). Without the flag every row parses 0 bound, which is the one
+     * number that decides whether a pool is load-bearing — so the client sends
+     * it unconditionally and this pins both halves of the contract.
+     */
+    @Test
+    fun `proxy pools read from the envelope with the bound counts`() {
+        val payload = JSONObject(
+            """
+            {
+              "proxyPools": [
+                {"id": "p1", "name": "homeres", "type": "http",
+                 "proxyUrl": "http://127.0.0.1:1080", "isActive": true,
+                 "testStatus": "ok", "latency": 42,
+                 "boundConnectionCount": 3},
+                {"id": "p2", "name": "backup", "type": "socks5",
+                 "proxyUrl": "socks5://127.0.0.1:1081", "isActive": false,
+                 "boundConnectionCount": 0}
+              ]
+            }
+            """.trimIndent(),
+        )
+
+        val pools = ProxyPool.listFrom(payload.optJSONArray("proxyPools") ?: error("no pools array"))
+
+        assertEquals(2, pools.size)
+        assertEquals("homeres", pools[0].name)
+        assertEquals("http", pools[0].type)
+        assertTrue(pools[0].isActive)
+        assertEquals(3, pools[0].boundConnectionCount)
+        // A pool the request did not ask usage for answers without the field:
+        // it reads 0, which is why the client sends includeUsage=true.
+        assertEquals(0, pools[1].boundConnectionCount)
+        assertFalse(pools[1].isActive)
+    }
+
+    /**
      * `GET /api/plans` answers `{"plans":[…]}`, not a bare array
      * (plans.go `HandleListPlans`). Reading it as an array threw and left the
      * list empty on a gateway that always carries the default plan, which made

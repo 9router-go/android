@@ -495,6 +495,12 @@
     <string name="api_keys_empty">No keys yet. Create one to let a caller reach this gateway.</string>
     <string name="api_keys_create">Create key</string>
     <string name="api_keys_count">%1$d keys</string>
+<string name="proxy_pools_heading">Proxy pools</string>
+<string name="proxy_pools_count">%1$d pools</string>
+<string name="proxy_pools_empty">No proxy pools. Outbound traffic goes direct until one exists.</string>
+<string name="proxy_pools_inactive">inactive</string>
+<string name="proxy_pools_test">Test</string>
+<string name="proxy_pools_row_bound">%1$s · %2$d bound</string>
     <string name="api_keys_row_inactive">Inactive</string>
     <string name="api_keys_copied">Key copied</string>
     <string name="api_keys_created">Key created</string>

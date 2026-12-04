@@ -457,7 +457,70 @@
                     app:icon="@drawable/ic_add" />
             </LinearLayout>
 
-            <!--
+                        <!--
+              Proxy pools, under the API keys: every outbound proxy the gateway
+              will route through, with how many connections are bound to it.
+              The bound count is the number that decides whether a pool is
+              load-bearing — a pool nothing is bound to can be deleted, and
+              one everything is bound to cannot — so the row carries it rather
+              than making the operator open the dashboard for it.
+
+              The gateway omits boundConnectionCount unless the request asks
+              for usage, which is why DashboardApi.proxyPools sends
+              includeUsage=true unconditionally: without it every row reads
+              zero and the card would be decoration.
+
+              Read-only plus one action per row: Test asks the gateway to dial
+              the pool's next URL and rewrites the row from its answer. Create,
+              edit and delete stay in the dashboard — they are the forms with
+              real credential fields in them, which is a surface this screen
+              does not have.
+            -->
+            <LinearLayout
+                android:id="@+id/proxy_pools_card"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:background="@drawable/bg_card"
+                android:orientation="vertical"
+                android:padding="16dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="@string/proxy_pools_heading"
+                        android:textAppearance="?attr/textAppearanceTitleSmall" />
+                    <TextView
+                        android:id="@+id/proxy_pools_count"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:textAppearance="?attr/textAppearanceLabelSmall" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/proxy_pools_list"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="vertical" />
+
+                <TextView
+                    android:id="@+id/proxy_pools_empty"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="@string/proxy_pools_empty"
+                    android:textAppearance="?attr/textAppearanceBodySmall"
+                    android:textColor="?attr/colorOnSurfaceVariant" />
+            </LinearLayout>
+
+<!--
               Guardrails. Two read-only lists from the gateway's own Security
               page: the policies that apply at each scope, and the audit log
               of the decisions the engine already made. Nothing here is
