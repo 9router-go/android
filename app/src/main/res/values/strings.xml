@@ -458,6 +458,10 @@
     <string name="section_versions">Versions</string>
     <string name="section_access">Access</string>
     <string name="section_source">Source</string>
+    <!-- The About gateway row after a binary-only update: the staged release
+         is what the next start runs, and it is not the one this APK bundled,
+         so it is marked rather than shown bare. -->
+    <string name="about_gateway_staged">%1$s (staged)</string>
     <!-- The Endpoint & Key page. The endpoint URL is the address the gateway
          serves on; the tunnel card shows the public address that reaches the
          same gateway from outside the phone. -->
