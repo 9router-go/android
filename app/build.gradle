@@ -171,7 +171,12 @@ android {
     }
     buildTypes {
         release {
-            minifyEnabled false
+            // R8 on release only: the debug build stays a plain compile so the
+            // unit-test gate keeps running on unshrunk code, and the release
+            // APK — the one operators download from the GitHub release — ships
+            // minified and resource-shrunk.
+            minifyEnabled true
+            shrinkResources = true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
             // The shared keystore when signing-config.properties names it, the
             // SDK's debug key otherwise. Both are real signatures, so the APK
