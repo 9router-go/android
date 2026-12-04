@@ -3,6 +3,7 @@ package go.ninerouter.app
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -267,6 +268,102 @@ class DashboardUsageApiTest {
         assertTrue(rows.isEmpty())
     }
 
+
+    // ── plans and request-detail rows ───────────────────────────────────
+
+    /**
+     * `GET /api/plans` answers `{"plans":[…]}`, and the plan fields are the
+     * gateway's own spelling (`internal/handlers/dashboard/plans.go`
+     * `planResponse`): `limitTokens`, `rpmLimit`, `tpmLimit`, `period`,
+     * `allowedModels`. Reading the app's invented names parsed 0 on every
+     * field, so a plan rendered empty over a gateway that answered in full.
+     */
+    @Test
+    fun `plans read from the envelope with the gateway field names`() {
+        val payload = JSONObject(
+            """
+            {
+              "plans": [
+                {
+                  "id": "default", "name": "Default",
+                  "limitTokens": 200000, "rpmLimit": 60, "tpmLimit": 100000,
+                  "period": "monthly", "allowedModels": [], "hardCutoff": true
+                },
+                {
+                  "id": "combo", "name": "Combo",
+                  "limitTokens": 500000, "rpmLimit": 120, "tpmLimit": 300000,
+                  "period": "daily",
+                  "allowedModels": ["claude-sonnet-4", "gpt-5"],
+                  "hardCutoff": false
+                }
+              ]
+            }
+            """.trimIndent(),
+        )
+
+        val plans = PlanEntry.listFrom(payload.optJSONArray("plans") ?: error("no plans array"))
+
+        assertEquals(2, plans.size)
+        assertEquals("default", plans[0].id)
+        assertEquals(200_000L, plans[0].limitTokens)
+        assertEquals(60, plans[0].rpmLimit)
+        assertEquals(100_000, plans[0].tpmLimit)
+        assertEquals("monthly", plans[0].period)
+        assertTrue(plans[0].hardCutoff)
+        assertTrue(plans[0].allowedModels.isEmpty())
+
+        assertEquals(500_000L, plans[1].limitTokens)
+        assertEquals(listOf("claude-sonnet-4", "gpt-5"), plans[1].allowedModels)
+        assertFalse(plans[1].hardCutoff)
+    }
+
+    /**
+     * One request-details row nests its latency in `latency.{ttft,total}` and
+     * its token counts in `tokens.*`, and its loop warning is a string. The
+     * flat parser read 0 ms and 0 tokens off a row the gateway had fully
+     * populated (`internal/handlers` `detailListItem`).
+     */
+    @Test
+    fun `request detail row reads the nested latency and tokens`() {
+        val row = RequestDetailRow.from(
+            JSONObject(
+                """
+                {
+                  "id": "req-1",
+                  "timestamp": "2026-12-03T12:00:00.000Z",
+                  "provider": "claude",
+                  "model": "claude-sonnet-4",
+                  "status": "success",
+                  "latency": {"ttft": 320, "total": 4820},
+                  "tokens": {"promptTokens": 1200, "completionTokens": 300, "savedTokens": 40},
+                  "cost": 0.0123,
+                  "loopWarning": "repeated tool call"
+                }
+                """.trimIndent(),
+            ),
+        )
+
+        assertEquals("req-1", row.id)
+        assertEquals(4820L, row.durationMs)
+        assertEquals(320L, row.ttftMs)
+        assertEquals(1200L, row.promptTokens)
+        assertEquals(300L, row.completionTokens)
+        assertEquals(40L, row.savedTokens)
+        assertTrue(row.loopWarning)
+    }
+
+    /** A row with none of the optional blocks still parses to the empty row. */
+    @Test
+    fun `request detail row without latency or tokens stays zero and silent`() {
+        val row = RequestDetailRow.from(JSONObject("""{"id":"req-2","status":"error"}"""))
+
+        assertEquals("req-2", row.id)
+        assertEquals(0L, row.durationMs)
+        assertNull(row.ttftMs)
+        assertEquals(0L, row.promptTokens)
+        assertEquals(0L, row.savedTokens)
+        assertFalse(row.loopWarning)
+    }
 
     // ── helpers ─────────────────────────────────────────────────────────
 

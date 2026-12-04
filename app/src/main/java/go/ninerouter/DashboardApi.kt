@@ -637,8 +637,13 @@ class DashboardApi(private val api: ApiClient) {
 
     // ── Plans ───────────────────────────────────────────────────────────
 
-    suspend fun plans(): List<PlanEntry> = when (val r = api.getArray("/api/plans")) {
-        is ArrayResult.Ok -> PlanEntry.listFrom(r.items)
+    // GET /api/plans answers an envelope, not a bare array:
+    // `{"plans":[…]}` (plans.go `HandleListPlans`). getArray parses the body as a
+    // JSONArray and turns a parse failure into an empty list, so the array read
+    // left the Plans screen blank over a gateway that had answered - and a
+    // create looked like it did nothing.
+    suspend fun plans(): List<PlanEntry> = when (val r = api.get("/api/plans")) {
+        is ApiClient.Result.Ok -> PlanEntry.listFrom(r.body.optJSONArray("plans") ?: JSONArray())
         else -> emptyList()
     }
 
@@ -1033,26 +1038,36 @@ data class RequestDetailRow(
     val detailError: String,
 ) {
     companion object {
-        fun from(body: JSONObject): RequestDetailRow = RequestDetailRow(
-            id = body.optString("id", body.optString("requestId", "")),
-            timestamp = body.optString("timestamp", body.optString("createdAt", "")),
-            provider = body.optString("provider", ""),
-            model = body.optString("model", ""),
-            account = body.optString("account", body.optString("accountEmail", "")),
-            person = body.optString("person", body.optString("persona", "")),
-            statusCode = body.optInt("statusCode", body.optInt("status", 0)),
-            status = body.optString("status", ""),
-            durationMs = body.optLong("durationMs", 0),
-            ttftMs = if (body.isNull("ttftMs")) null else body.optLong("ttftMs", 0).takeIf { it > 0 },
-            cost = body.optDouble("cost", 0.0),
-            promptTokens = body.optLong("promptTokens", 0),
-            completionTokens = body.optLong("completionTokens", 0),
-            savedTokens = body.optLong("savedTokens", 0),
-            loopWarning = body.optBoolean("loopWarning", false),
-            // The web has 14 status codes and a separate error field; a row's
-            // error is whichever of the two the gateway filled in.
-            detailError = body.optString("error", body.optString("detailError", "")),
-        )
+        fun from(body: JSONObject): RequestDetailRow {
+            // Latency and token counts are nested objects, not flat fields
+            // (`internal/handlers` `detailListItem` writes
+            // `latency:{ttft,total}` and `tokens:{promptTokens,completionTokens,
+            // savedTokens}`). The flat reads returned 0 ms and 0 tokens off a
+            // row the gateway had fully populated.
+            val latency = body.optJSONObject("latency")
+            val tokens = body.optJSONObject("tokens")
+            return RequestDetailRow(
+                id = body.optString("id", body.optString("requestId", "")),
+                timestamp = body.optString("timestamp", body.optString("createdAt", "")),
+                provider = body.optString("provider", ""),
+                model = body.optString("model", ""),
+                account = body.optString("account", body.optString("accountEmail", "")),
+                person = body.optString("person", body.optString("persona", "")),
+                statusCode = body.optInt("statusCode", body.optInt("status", 0)),
+                status = body.optString("status", ""),
+                durationMs = latency?.optLong("total", 0) ?: body.optLong("durationMs", 0),
+                ttftMs = latency?.optLong("ttft", 0)?.takeIf { it > 0 },
+                cost = body.optDouble("cost", 0.0),
+                promptTokens = tokens?.optLong("promptTokens", 0) ?: 0,
+                completionTokens = tokens?.optLong("completionTokens", 0) ?: 0,
+                savedTokens = tokens?.optLong("savedTokens", 0) ?: 0,
+                loopWarning = body.optString("loopWarning", "").isNotBlank() ||
+                    body.optBoolean("loopWarning", false),
+                // The web has 14 status codes and a separate error field; a row's
+                // error is whichever of the two the gateway filled in.
+                detailError = body.optString("error", body.optString("detailError", "")),
+            )
+        }
 
         fun listFrom(arr: JSONArray): List<RequestDetailRow> =
             (0 until arr.length()).map { from(arr.getJSONObject(it)) }
@@ -1358,23 +1373,43 @@ data class JailbreakPreset(
     }
 }
 
-/** One plan (policy template for API keys). */
+/**
+ * One plan (policy template for API keys).
+ *
+ * The field names are the gateway's (`internal/handlers/dashboard/plans.go`
+ * `planResponse`), not a convenient spelling: it writes `limitTokens` and
+ * `rpmLimit`, so reading `tokenQuota` and `rpm` parsed a plan as 0 on every
+ * field while the gateway answered in full. The other limits a plan carries
+ * are kept because the same row renders and edits them.
+ */
 data class PlanEntry(
     val id: String,
     val name: String,
-    val tokenQuota: Long,
-    val rpm: Int,
+    val description: String,
+    val limitTokens: Long,
+    val rpmLimit: Int,
+    val tpmLimit: Int,
+    val period: String,
+    val allowedModels: List<String>,
+    val hardCutoff: Boolean,
 ) {
     companion object {
         fun from(body: JSONObject) = PlanEntry(
             id = body.optString("id", ""),
             name = body.optString("name", ""),
-            tokenQuota = body.optLong("tokenQuota", 0),
-            rpm = body.optInt("rpm", 0),
+            description = body.optString("description", ""),
+            limitTokens = body.optLong("limitTokens", 0),
+            rpmLimit = body.optInt("rpmLimit", 0),
+            tpmLimit = body.optInt("tpmLimit", 0),
+            period = body.optString("period", ""),
+            allowedModels = body.optJSONArray("allowedModels")
+                ?.let { arr -> (0 until arr.length()).map { arr.optString(it, "") } }
+                ?: emptyList(),
+            hardCutoff = body.optBoolean("hardCutoff", false),
         )
 
-        fun listFrom(arr: JSONArray): List<PlanEntry> = (0 until arr.length())
-            .map { from(arr.getJSONObject(it)) }
+        fun listFrom(arr: JSONArray): List<PlanEntry> =
+            (0 until arr.length()).map { from(arr.getJSONObject(it)) }
     }
 }
 
