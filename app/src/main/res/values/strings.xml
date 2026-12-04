@@ -363,6 +363,10 @@
     <string name="nav_skills">Skills</string>
     <string name="nav_console_log">Console Log</string>
     <string name="nav_cli_tools">CLI Tools</string>
+    <string name="cli_tools_hint">CLI tools the gateway can run on its host</string>
+    <string name="cli_tools_installed">Installed</string>
+    <string name="cli_tools_missing">Not installed</string>
+    <string name="cli_tools_unknown">Unknown</string>
     <string name="nav_settings">Settings</string>
     <string name="nav_logs">Logs</string>
     <!-- Dashboard browser bar. -->
@@ -473,6 +477,10 @@
     <string name="section_versions">Versions</string>
     <string name="section_access">Access</string>
     <string name="section_source">Source</string>
+    <!-- The About gateway row after a binary-only update: the staged release
+         is what the next start runs, and it is not the one this APK bundled,
+         so it is marked rather than shown bare. -->
+    <string name="about_gateway_staged">%1$s (staged)</string>
     <!-- The Endpoint & Key page. The endpoint URL is the address the gateway
          serves on; the tunnel card shows the public address that reaches the
          same gateway from outside the phone. -->

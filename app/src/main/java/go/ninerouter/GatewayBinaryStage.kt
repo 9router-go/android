@@ -64,12 +64,12 @@ object GatewayBinaryStage {
             error("cannot create ${dir.absolutePath}")
         }
         val target = File(dir, "lib9router.so")
-        // chmod 0700 before the copy, so the window in which the file is
-        // executable-and-complete is the only window in which it exists:
-        // a half-written executable in a directory `resolve()` already prefers
-        // would be what the next start tries to run.
+        // The temp file is made executable before the rename, so the only
+        // window in which the file exists at all is the window in which it is
+        // executable-and-complete: `resolve()` prefers this path, and a
+        // half-written or complete-but-inert file under it is what the next
+        // start would try to run.
         atomicCopy(downloaded, target)
-        target.setExecutable(true, true)
         writeAtomic(versionFile(context), version)
         AppLog.i(TAG, "staged gateway $version (${target.length()} bytes) at ${target.absolutePath}")
         return target
@@ -94,6 +94,11 @@ object GatewayBinaryStage {
         val temp = File(to.parentFile, "${to.name}.tmp")
         if (temp.exists()) temp.delete()
         from.copyTo(temp, overwrite = true)
+        // chmod 0700 the temp before the rename: the rename preserves the
+        // mode, so the target is executable the instant it appears. A chmod
+        // after the rename leaves a complete-but-non-executable file at the
+        // path `resolve()` prefers, in the window between the two.
+        temp.setExecutable(true, true)
         // Windows `File.renameTo` does NOT overwrite an existing target: it
         // fails. Every second staging - a gateway update applied over a
         // previous one, which is the whole point of this path - would die

@@ -14,30 +14,58 @@ package go.ninerouter.app
  * The patterns are deliberately narrow. A log is read to diagnose a request, so
  * over-redacting turns the report into noise; these match the parameter names
  * that actually carry a secret and leave the rest of the URL intact.
+ *
+ * Three shapes matter in practice, because the gateway logs all three: a query
+ * parameter in the request URL it logs on retry (`?refresh_token=…`), a header
+ * in a logged header dump (`x-goog-api-key: …`), and a JSON field in a logged
+ * request body (`"client_secret": "…"`).
  */
 object LogRedactor {
     /**
-     * Query parameters whose value is a credential.
+     * Query parameters, header names and JSON fields whose value is a
+     * credential.
      *
-     * Matched case-insensitively as `name=value` up to the next `&`, `"`, `'`,
-     * whitespace or end of line, so a value is replaced without eating the rest
-     * of the URL.
+     * Matched case-insensitively as `name=value` (query string, form body),
+     * `name: value` (logged header dump) or `"name": value` (logged JSON
+     * body), up to the next `&`, quote, whitespace or end of line, so a value
+     * is replaced without eating the rest of the line. The spellings follow
+     * the gateway's own detector list, which carries each name with and
+     * without `-`/`_` separators.
      */
     private val SECRET_PARAMS = listOf(
         "key",
         "api_key",
         "apikey",
         "api-key",
+        "access_key",
+        "access-key",
+        "accesskey",
         "access_token",
-        "token",
+        "access-token",
+        "accesstoken",
+        "auth_token",
+        "auth-token",
+        "authtoken",
+        "client_secret",
+        "client-secret",
+        "clientsecret",
+        "private_token",
+        "private-token",
+        "privatetoken",
+        "refresh_token",
+        "refresh-token",
+        "refreshtoken",
         "password",
+        "passwd",
         "secret",
         "sig",
         "signature",
+        "token",
     )
 
     private val PARAM_PATTERN = Regex(
-        "(?i)\\b(" + SECRET_PARAMS.joinToString("|") { Regex.escape(it) } + ")=([^&\\s\"']+)",
+        "(?i)\\b(" + SECRET_PARAMS.joinToString("|") { Regex.escape(it) } +
+            ")([\"']?\\s*[:=]\\s*[\"']?)([^&\\s\"']+)",
     )
 
     /** `Authorization: Bearer …` and friends, in a logged header dump. */
@@ -48,7 +76,9 @@ object LogRedactor {
 
     /** The same line with every credential replaced by `REDACTED`. */
     fun redact(line: String): String {
-        var out = PARAM_PATTERN.replace(line) { m -> "${m.groupValues[1]}=REDACTED" }
+        var out = PARAM_PATTERN.replace(line) { m ->
+            "${m.groupValues[1]}${m.groupValues[2]}REDACTED"
+        }
         out = AUTH_HEADER.replace(out) { m -> "${m.groupValues[1]}REDACTED" }
         out = BARE_KEY.replace(out, "REDACTED")
         return out
