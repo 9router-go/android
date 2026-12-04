@@ -640,7 +640,28 @@ private fun unescapeJson(raw: String): String {
 private fun parseAssets(obj: String): List<Release.Asset> {
     val assetsStart = obj.indexOf("\"assets\"")
     if (assetsStart < 0) return emptyList()
-    val assetsEnd = obj.indexOf(']', assetsStart)
+    // Bounded at the `]` that closes the assets array, not the first `]` after
+    // the key: a label or asset name carrying `]` ended the slice there, hid
+    // the `.apk` asset after it, and the check then reported "no update
+    // available" over a release that had one. Brackets inside a JSON string
+    // literal do not open or close the array, so the scan skips literals.
+    var depth = 0
+    var inString = false
+    var assetsEnd = -1
+    var i = assetsStart
+    while (i < obj.length && assetsEnd < 0) {
+        val c = obj[i]
+        when {
+            inString -> if (c == '\\') i++ else if (c == '"') inString = false
+            c == '"' -> inString = true
+            c == '[' -> depth++
+            c == ']' && depth > 0 -> {
+                depth--
+                if (depth == 0) assetsEnd = i + 1
+            }
+        }
+        i++
+    }
     val assetsBlock = if (assetsEnd < 0) obj.substring(assetsStart) else obj.substring(assetsStart, assetsEnd)
 
     return assetsBlock.split(Regex("\"name\""))
