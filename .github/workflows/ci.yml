@@ -143,3 +143,55 @@ jobs:
           name: app-debug
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+
+      # The release path was the one thing no pull request exercised. R8
+      # minification, resource shrinking, signingConfig resolution and the
+      # release-only packaging (`useLegacyPackaging`, the jniLibs extraction)
+      # all ran only in the daily release job, so a PR could merge green and
+      # break the release build - and the next morning's release run discovered
+      # it. That is the AGENTS.md §9 debt row ("release obligations live only
+      # in the workflow"), and it is what this step closes.
+      #
+      # The signer here is the throwaway one, deliberately: with
+      # signing-config.properties absent, build.gradle falls back to the SDK's
+      # debug key (app/build.gradle: `signingConfig =
+      # signingPropsFile.exists() ? signingConfigs.release :
+      # signingConfigs.debug`). The real keystore never exists in this job, and
+      # the assertions below fail the build if either it or its properties file
+      # ever appears here. A debug-signed release APK is installable and is the
+      # exact packaging a release build produces; only the signature differs.
+      #
+      # It runs in this job rather than a second one because the gateway
+      # binary, the cloudflared build and the SDK setup this needs are already
+      # here - a separate job would re-download ~90 MB of Robolectric jars and
+      # re-fetch the gateway for one extra Gradle invocation.
+      - name: Assemble the release APK
+        run: ./gradlew :app:assembleRelease --no-daemon
+
+      # What must be true of the artifact operators download: both executables
+      # survive R8 and packaging, and the signature is the throwaway key.
+      - name: Assert the release APK
+        run: |
+          set -euo pipefail
+          APK="app/build/outputs/apk/release/app-release.apk"
+          test -f "$APK" || { echo "no release APK at $APK" >&2; exit 1; }
+          # nativeLibraryDir is the only directory an app may exec() from since
+          # API 29, so both executables have to be in the archive. A missing
+          # one installs cleanly and then dies with EACCES on first start.
+          for lib in lib9router.so libcloudflared.so; do
+            unzip -l "$APK" | grep -q "lib/arm64-v8a/$lib" \
+              || { echo "$lib missing from the release APK" >&2; exit 1; }
+          done
+          # The signer must be the locally generated debug key. Anything else
+          # means the shared keystore reached this job, which must be
+          # impossible.
+          CERT="$("$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs "$APK" \
+                  | sed -n 's/^Signer #1 certificate DN: //p')"
+          echo "signer: $CERT"
+          case "$CERT" in
+            *"CN=Android Debug"*) ;;
+            *) echo "release APK is signed with something other than the throwaway key: $CERT" >&2
+               exit 1 ;;
+          esac
+          test ! -f signing-config.properties \
+            || { echo "signing-config.properties must not exist in CI" >&2; exit 1; }
