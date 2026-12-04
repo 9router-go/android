@@ -640,7 +640,7 @@ class HomeFragment : Fragment() {
     private fun batteryExempt(): Boolean = PermissionFlow(requireContext()).isBatteryExempt()
 
     private fun loadApiKeys() {
-        val api = DashboardApi(ApiClient(requireContext()))
+        val api = DashboardApi(requireContext())
         viewLifecycleOwner.lifecycleScope.launch {
             val keys = api.apiKeys()
             if (view == null) return@launch
@@ -750,7 +750,7 @@ class HomeFragment : Fragment() {
             Toast.makeText(requireContext(), R.string.api_key_form_name_required, Toast.LENGTH_SHORT).show()
             return
         }
-        val api = DashboardApi(ApiClient(requireContext()))
+        val api = DashboardApi(requireContext())
         viewLifecycleOwner.lifecycleScope.launch {
             val result = api.createApiKey(name)
             if (view == null) return@launch

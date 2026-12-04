@@ -911,7 +911,7 @@ class SettingsFragment : Fragment() {
         // dialog, and holding a DashboardApi for the whole fragment's life
         // would be a dependency the page does not otherwise need.
         //
-        val resetApi = DashboardApi(ApiClient(requireContext()))
+        val resetApi = DashboardApi(requireContext())
         val view = layoutInflater.inflate(R.layout.dialog_password_reset_cli, null)
         val dot = view.findViewById<View>(R.id.reset_dot)
         val transcript = view.findViewById<TextView>(R.id.reset_transcript)
