@@ -450,6 +450,14 @@
     <string name="api_key_form_name">Key name</string>
     <string name="api_key_form_name_hint">What this key is for, in your own words (e.g. Production)</string>
     <string name="api_key_form_name_required">Give the key a name first</string>
+    <!-- Plans card, read from /api/plans. The row shows the plan's two limits
+         because those are what an operator checks a key against; the period and
+         allowed-models lists are the dashboard's edit surface, not read data. -->
+    <string name="plans_heading">Plans</string>
+    <string name="plans_hint">Policy templates keys are bound to. Read-only here — create and edit on the dashboard.</string>
+    <string name="plans_empty">No plans on this gateway.</string>
+    <string name="plans_count">%1$d plans</string>
+    <string name="plans_row_value">%1$d tokens · %2$d rpm</string>
     <!-- Edge Publishing card, read from /api/tunnel/status. -->
     <string name="nav_about">About</string>
     <!-- The About screen's section headers. Label-sized caps, per the design
