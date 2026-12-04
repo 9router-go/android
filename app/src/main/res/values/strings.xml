@@ -443,6 +443,22 @@
     <string name="telemetry_pid">PID</string>
     <string name="telemetry_sqlite">SQLite Engine</string>
     <string name="telemetry_abi">Architecture</string>
+    <!-- Headroom proxy card. Every value is the gateway's own: the state and
+         the pid come from GET /api/headroom/status, the install log's tail is
+         that route's extras sibling with `log=1` (internal/handlers/media/
+         headroom.go), and nothing here is measured locally. -->
+    <string name="headroom_heading">Headroom Proxy</string>
+    <string name="headroom_state">State</string>
+    <string name="headroom_version">Version</string>
+    <string name="headroom_pid">PID</string>
+    <string name="headroom_url">URL</string>
+    <string name="headroom_state_running">Running</string>
+    <string name="headroom_state_stopped">Stopped</string>
+    <string name="headroom_state_not_installed">Not installed</string>
+    <string name="headroom_unreachable">Gateway did not answer</string>
+    <string name="headroom_log_empty">No install log yet.</string>
+    <string name="headroom_action_failed">Headroom request failed</string>
+    <string name="action_start">Start</string>
     <!-- Model health card. Every value is read from the gateway's own
          /api/models/health and /api/model-breakers routes, so the rows state
          what the dashboard's own resilience panel states - this is a read
