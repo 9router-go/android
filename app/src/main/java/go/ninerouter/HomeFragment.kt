@@ -259,6 +259,7 @@ class HomeFragment : Fragment() {
         super.onViewCreated(view, savedInstanceState)
         loadSystemStats()
         loadApiKeys()
+        loadPlans()
         loadHeadroom()
         modelHealth.start()
         loadCliTools()
@@ -940,6 +941,65 @@ class HomeFragment : Fragment() {
             list.addView(row)
         }
     }
+    private fun loadPlans() {
+        val api = DashboardApi(ApiClient(requireContext()))
+        viewLifecycleOwner.lifecycleScope.launch {
+            val plans = api.plans()
+            if (view == null) return@launch
+            renderPlans(plans)
+        }
+    }
+
+    /**
+     * Draws the plan rows: the plan's name on the left, its two limits on the
+     * right. A plan with no name falls back to its id, which the gateway
+     * always writes.
+     *
+     * [loadPlans] under its own name, for the test only - same reason as
+     * [renderActiveConfigForTest]: the production path reads the gateway on a
+     * coroutine, so the row set for a gateway that answered is a direct
+     * input here rather than something a test waits for.
+     */
+    internal fun renderPlansForTest(plans: List<PlanEntry>) = renderPlans(plans)
+
+    private fun renderPlans(plans: List<PlanEntry>) {
+        val list = requireView().findViewById<LinearLayout>(R.id.plans_list)
+        val empty = requireView().findViewById<TextView>(R.id.plans_empty)
+        val count = requireView().findViewById<TextView>(R.id.plans_count)
+        list.removeAllViews()
+        count.text = getString(R.string.plans_count, plans.size)
+        empty.visibility = if (plans.isEmpty()) View.VISIBLE else View.GONE
+        val pad = (12 * resources.displayMetrics.density).toInt()
+        plans.forEach { plan ->
+            val row = LinearLayout(requireContext()).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                setPadding(0, pad / 2, 0, pad / 2)
+            }
+            val label = TextView(requireContext()).apply {
+                text = plan.name.ifEmpty { plan.id }
+                setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodyMedium)
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            row.addView(label)
+            // Zero is meaningful: an unlimited plan carries 0 for both caps,
+            // and the gateway writes the same 0, so the row states it rather
+            // than hiding the number.
+            val value = TextView(requireContext()).apply {
+                text = getString(R.string.plans_row_value, plan.limitTokens, plan.rpmLimit)
+                setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodySmall)
+                setTextColor(
+                    com.google.android.material.color.MaterialColors.getColor(
+                        this,
+                        com.google.android.material.R.attr.colorOnSurfaceVariant,
+                    ),
+                )
+            }
+            row.addView(value)
+            list.addView(row)
+        }
+    }
+
     /**
      * Asks for a name, then creates the key.
      *

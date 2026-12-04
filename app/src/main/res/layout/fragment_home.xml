@@ -458,6 +458,70 @@
             </LinearLayout>
 
             <!--
+              Plans. The policy templates API keys are bound to, read from the
+              gateway the same way the key card above reads its list: a
+              LinearLayout of rows because a plan list is short, and the row is
+              a name and two limits - three views, no adapter indirection.
+
+              Read-only. DashboardApi already carries createPlan/deletePlan,
+              but mutating a policy template from a phone is the dashboard's
+              job (AGENTS.md 4.7: no second implementation of a dashboard
+              feature); a row here that edited would be that second copy.
+            -->
+
+            <LinearLayout
+                android:id="@+id/plans_card"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:background="@drawable/bg_card"
+                android:orientation="vertical"
+                android:padding="16dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="@string/plans_heading"
+                        android:textAppearance="?attr/textAppearanceTitleSmall" />
+                    <TextView
+                        android:id="@+id/plans_count"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:textAppearance="?attr/textAppearanceLabelSmall" />
+                </LinearLayout>
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:text="@string/plans_hint"
+                    android:textAppearance="?attr/textAppearanceBodySmall"
+                    android:textColor="?attr/colorOnSurfaceVariant" />
+
+                <LinearLayout
+                    android:id="@+id/plans_list"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="vertical" />
+
+                <TextView
+                    android:id="@+id/plans_empty"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="@string/plans_empty"
+                    android:textAppearance="?attr/textAppearanceBodySmall"
+                    android:textColor="?attr/colorOnSurfaceVariant" />
+            </LinearLayout>
+
+            <!--
               Host Diagnostics, last: the numbers the dashboard has no route
               for, and the ones it answers over HTTP, in one card.
               RSS, CPU and PID are read from the child process this app
