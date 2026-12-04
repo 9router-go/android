@@ -611,7 +611,24 @@ class DashboardApi(
 
     // ── Security ────────────────────────────────────────────────────────
 
-    suspend fun vaultStatus(): ApiClient.Result = api.get("/api/vault/status")
+    /**
+     * The credential vault's state: whether sealing is armed and how many
+     * credential slots are sealed versus still plaintext.
+     *
+     * The body is the gateway's own map (`internal/handlers/dashboard/vault.go`,
+     * `HandleGetVaultStatus`) — `{enabled, sealedCount, plaintextCount}` — so a
+     * field named differently here parses as 0/false and the row would report a
+     * plaintext vault on a gateway that had just sealed everything.
+     *
+     * `null` means the route could not be read at all — the gateway is down or
+     * refused the call. A caller renders no row rather than claiming an
+     * unlocked vault it never heard from: an unanswered question is not an
+     * answer of "plaintext".
+     */
+    suspend fun vaultStatus(): VaultStatus? = when (val r = api.get("/api/vault/status")) {
+        is ApiClient.Result.Ok -> VaultStatus.from(r.body)
+        else -> null
+    }
 
     /**
      * Re-wraps every data-encryption key under [masterKey] (a base64 32-byte
@@ -1931,6 +1948,37 @@ data class ModelBreakerRow(
             arr ?: return emptyList()
             return (0 until arr.length()).map { from(arr.getJSONObject(it)) }
         }
+    }
+}
+
+/**
+ * The credential vault's migration state, from `GET /api/vault/status`.
+ *
+ * [enabled] is the gateway's own flag: the vault is armed and wrapping every
+ * data-encryption key it reads. [sealedCount] and [plaintextCount] are the
+ * credential slots on each side of the migration — an operator who just set a
+ * master key watches the plaintext count fall as rows are sealed on access,
+ * and a plaintext count stuck above zero is the "a rotate is still owed"
+ * signal the dashboard's Security panel shows.
+ *
+ * No field here is a secret. The route reports counts and a flag, never a key,
+ * a ciphertext or anything derived from the master key — which is why this is
+ * the one vault read the companion app makes at all.
+ */
+data class VaultStatus(
+    val enabled: Boolean,
+    val sealedCount: Int,
+    val plaintextCount: Int,
+) {
+    /** True when the vault is armed and no credential slot is left plaintext. */
+    val allSealed: Boolean get() = enabled && plaintextCount == 0
+
+    companion object {
+        fun from(body: JSONObject): VaultStatus = VaultStatus(
+            enabled = body.optBoolean("enabled", false),
+            sealedCount = body.optInt("sealedCount", 0),
+            plaintextCount = body.optInt("plaintextCount", 0),
+        )
     }
 }
 

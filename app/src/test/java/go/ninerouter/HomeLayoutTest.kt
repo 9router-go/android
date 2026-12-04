@@ -6,6 +6,7 @@ import android.widget.TextView
 import androidx.appcompat.view.ContextThemeWrapper
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
@@ -34,6 +35,42 @@ class HomeLayoutTest {
         RuntimeEnvironment.getApplication(),
         R.style.AppTheme,
     )
+
+    /**
+     * [HomeFragment] attached to a host activity, the way [HomeVerbsTest]
+     * does it, because the credential-vault rows are built in code like the
+     * rest of the configuration card: an inflation alone cannot see them, and
+     * the claim under test is what those rows say.
+     */
+    private fun <T> withHome(body: (View, HomeFragment) -> T): T {
+        val controller = Robolectric.buildActivity(androidx.fragment.app.FragmentActivity::class.java)
+            .setup()
+        val fragment = HomeFragment()
+        controller.get().supportFragmentManager
+            .beginTransaction()
+            .add(android.R.id.content, fragment, "home")
+            .commitNowAllowingStateLoss()
+        val root = fragment.requireView()
+        val result = body(root, fragment)
+        controller.pause().stop().destroy()
+        return result
+    }
+
+    /** The label column of the configuration card's rows, one per row. */
+    private fun rowLabels(list: LinearLayout): List<String> =
+        (0 until list.childCount)
+            .mapNotNull { list.getChildAt(it) as? LinearLayout }
+            .mapNotNull { row -> row.getChildAt(0) as? TextView }
+            .map { it.text.toString() }
+
+    /** The value column, whatever kind it is: pill, plain word or number. */
+    private fun rowValues(list: LinearLayout): List<String> =
+        (0 until list.childCount)
+            .mapNotNull { list.getChildAt(it) as? LinearLayout }
+            .mapNotNull { row ->
+                (0 until row.childCount).map { row.getChildAt(it) }.lastOrNull { it is TextView } as? TextView
+            }
+            .map { it.text.toString() }
     /**
      * The depth-first index of the view carrying [id] inside [root], or -1.
      *
@@ -236,6 +273,62 @@ class HomeLayoutTest {
         }
         check(runButton.minimumHeight >= 48) {
             "Run is ${runButton.minimumHeight}px tall; a tap misses it"
+        }
+    }
+
+    /**
+     * The credential-vault status lands in the configuration card, behind its
+     * fold, and says which side of the migration the gateway is on.
+     *
+     * The rows are painted from the same list every other configuration row
+     * uses, so the claims are the container and the words: a vault row drawn
+     * anywhere else would be a second read-only surface on Home, and a status
+     * that read "Locked" with slots still in plaintext would understate the
+     * rotate the operator still owes. The gateway clears ROUTER_MASTER_KEY
+     * before launching on a phone (GatewayLaunch), so "Unlocked (plaintext)"
+     * is the expected phone answer — asserted because it is the state this
+     * screen must name honestly rather than hide.
+     */
+    @Test
+    fun `the credential vault status sits in the configuration card and names both states`() {
+        val painted = withHome { root, fragment ->
+            val list = root.findViewById<LinearLayout>(R.id.active_config_list)
+            check(root.findViewById<View>(R.id.active_config_body) != null) {
+                "the configuration card is gone, so a vault row has nowhere to sit"
+            }
+            fragment.renderVaultRowsForTest(list, VaultStatus(enabled = true, sealedCount = 12, plaintextCount = 3))
+            val midMigration = rowLabels(list).zip(rowValues(list))
+            list.removeAllViews()
+            fragment.renderVaultRowsForTest(list, VaultStatus(enabled = false, sealedCount = 0, plaintextCount = 5))
+            val phoneState = rowLabels(list).zip(rowValues(list))
+            list.removeAllViews()
+            fragment.renderVaultRowsForTest(list, VaultStatus(enabled = true, sealedCount = 7, plaintextCount = 0))
+            val sealed = rowLabels(list).zip(rowValues(list))
+            listOf(midMigration, phoneState, sealed)
+        }
+        // Locked with a migration still owed: the flag and the health line both
+        // have to be readable, and the health line counts every slot.
+        check(painted[0].any { (label, value) ->
+            label == "Credential vault" && value == "Locked (AES-256-GCM)"
+        }) {
+            "an armed vault does not read Locked: ${painted[0]}"
+        }
+        check(painted[0].any { (label, value) ->
+            label == "Credential health" && value == "3 of 15 awaiting sealing"
+        }) {
+            "the health line does not count the slots still in plaintext: ${painted[0]}"
+        }
+        // Unlocked: the state the phone ships in, and the health line still
+        // reports the plaintext slots rather than calling it healthy.
+        check(painted[1].any { (_, value) -> value == "Unlocked (plaintext)" }) {
+            "an unarmed vault does not read Unlocked: ${painted[1]}"
+        }
+        check(painted[1].any { (_, value) -> value == "5 of 5 awaiting sealing" }) {
+            "the health line hides the plaintext slots on an unarmed vault: ${painted[1]}"
+        }
+        // Armed with nothing left plaintext is the healthy end state.
+        check(painted[2].any { (_, value) -> value == "All sealed" }) {
+            "a fully sealed vault does not read All sealed: ${painted[2]}"
         }
     }
 

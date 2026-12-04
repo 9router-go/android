@@ -114,6 +114,26 @@ class HomeFragment : Fragment() {
      */
     private var configOpen = false
     /**
+     * The vault's last answer, kept so the configuration card's rebuild keeps
+     * the vault rows.
+     *
+     * [renderActiveConfig] repaints that list from scratch on every settings
+     * read, so a row drawn separately would be wiped by the next read and come
+     * back only on the one after it. `null` is "the vault was never read" and
+     * draws no row — an unanswered read is not an unlocked vault.
+     */
+    private var vault: VaultStatus? = null
+    /**
+     * The last settings answer, kept so a vault read can repaint the card it
+     * belongs to.
+     *
+     * The two reads land independently, and the vault answer is useless until
+     * it is on the card beside the rows it explains. Repainting from the cached
+     * settings rather than re-reading them keeps one rebuild path and avoids a
+     * second request per vault answer.
+     */
+    private var cachedSettings: DashboardSettings? = null
+    /**
      * The status poller, kept as a field so [onPause] can interrupt it.
      *
      * A Thread cannot be restarted once interrupted, so [startPoller] replaces
@@ -259,6 +279,9 @@ class HomeFragment : Fragment() {
         super.onViewCreated(view, savedInstanceState)
         loadSystemStats()
         loadApiKeys()
+        // One read, on the same edge the settings card uses: the vault answer
+        // only moves when the gateway restarts with a different master key.
+        loadVaultStatus()
         loadCombos()
         loadPlans()
         loadHeadroom()
@@ -611,6 +634,9 @@ class HomeFragment : Fragment() {
                 is ApiClient.Result.Refused -> null
                 is ApiClient.Result.Unreachable -> null
             }
+            // Cached so a later vault answer can repaint the card without a
+            // second settings read — see [cachedSettings].
+            cachedSettings = settings
             // The read is a round trip, and the operator may have navigated
             // away while it was in flight: painting the card then writes to a
             // fragment whose context is gone. The value is still kept, so a
@@ -618,6 +644,65 @@ class HomeFragment : Fragment() {
             if (!isAdded) return@launch
             renderActiveConfig(GatewayConfig(requireContext()), settings)
         }
+    }
+
+    /**
+     * Reads the credential vault's status and repaints the configuration card.
+     *
+     * One request on the same lifecycleScope every other card read uses, with
+     * the same two guards: a detached view (the round trip outlived the
+     * fragment) and a detached fragment. A null answer — the gateway is down or
+     * refused — leaves [vault] at its previous value rather than guessing an
+     * unlocked vault from a request that never landed.
+     *
+     * Nothing here is logged. The status route answers with a flag and two
+     * counts and no secret, but AGENTS.md §4.5 forbids logging a vault field
+     * regardless, so the answer goes to the card or nowhere.
+     */
+    private fun loadVaultStatus() {
+        val api = DashboardApi(ApiClient(requireContext()))
+        viewLifecycleOwner.lifecycleScope.launch {
+            val status = api.vaultStatus() ?: return@launch
+            if (view == null) return@launch
+            vault = status
+            if (!isAdded) return@launch
+            renderActiveConfig(GatewayConfig(requireContext()), cachedSettings)
+        }
+    }
+
+    /**
+     * The two vault rows: whether sealing is armed, then the migration's
+     * health.
+     *
+     * Locked/unlocked is the gateway's own `enabled` flag, and the health line
+     * is the plaintext count — the number that says whether a rotate is still
+     * owed. Both are read-only: the rotate action takes a master key, and a
+     * companion app is the wrong surface for typing one (the dashboard owns
+     * that, §4.7's "supervisor, not a second implementation").
+     */
+    private fun addVaultRows(list: LinearLayout, status: VaultStatus) {
+        addConfigRow(
+            list,
+            getString(R.string.active_config_vault),
+            if (status.enabled) {
+                getString(R.string.active_config_vault_locked)
+            } else {
+                getString(R.string.active_config_vault_unlocked)
+            },
+        )
+        addConfigRow(
+            list,
+            getString(R.string.active_config_vault_health),
+            if (status.plaintextCount == 0) {
+                getString(R.string.active_config_vault_all_sealed)
+            } else {
+                getString(
+                    R.string.active_config_vault_awaiting,
+                    status.plaintextCount,
+                    status.sealedCount + status.plaintextCount,
+                )
+            },
+        )
     }
 
     /**
@@ -791,7 +876,14 @@ class HomeFragment : Fragment() {
             getString(R.string.active_config_start_on_open),
             config.startOnAppOpen,
         )
-// The fold keeps whatever the operator chose: the rows are rebuilt on every
+// --- Always visible: credential vault ---------------------------------
+        // The only vault surface in the app: the gateway's own status, read
+        // once and appended on each repaint so the rows this card rebuilds
+        // never leave the vault behind. `null` is a read that never landed and
+        // draws nothing — the same "no row rather than a dash" rule the System
+        // rows use.
+        vault?.let { addVaultRows(configList, it) }
+        // The fold keeps whatever the operator chose: the rows are rebuilt on every
         // settings read, and a rebuild that closed the card would undo the only
         // action available here. A card with no rows has nothing to open, but
         // that cannot happen - the settings-null branch above paints five rows,
@@ -814,6 +906,17 @@ class HomeFragment : Fragment() {
      */
     internal fun renderActiveConfigForTest(config: GatewayConfig, settings: DashboardSettings?) =
         renderActiveConfig(config, settings)
+
+    /**
+     * [addVaultRows] under its own name, for the test only.
+     *
+     * Same reason as [renderActiveConfigForTest]: painting the vault rows
+     * through the fragment's own read would mean waiting on a coroutine, and
+     * the claim under test — that a given status answer draws the locked row
+     * and the right health line — is about the rows, not the fetch.
+     */
+    internal fun renderVaultRowsForTest(list: LinearLayout, status: VaultStatus) =
+        addVaultRows(list, status)
 
     /**
      * Whether Android lets the gateway run in the background.
@@ -1277,6 +1380,10 @@ class HomeFragment : Fragment() {
         // login: on" after turning it off from the dashboard would be told the
         // wrong reason their key was refused.
         loadActiveConfig()
+        // Same reason: a rotate from the dashboard arms the vault, and a card
+        // still claiming "Unlocked (plaintext)" afterwards would understate
+        // what protects the credentials.
+        loadVaultStatus()
     }
 
     override fun onPause() {
