@@ -89,10 +89,69 @@ class DashboardContractTest {
         assertTrue(row.loopWarning)
     }
 
-    /** A row with none of the optional blocks still parses to the empty row. */
+    /**
+     * `GET /api/vault/status` answers `{enabled, sealedCount, plaintextCount}` —
+     * the gateway's own map in `HandleGetVaultStatus`
+     * (`internal/handlers/dashboard/vault.go`). The flag says sealing is armed,
+     * the counts say how many credential slots are on each side of the
+     * migration, and the dashboard's Security panel renders exactly these three.
+     *
+     * A field read under a different name parses as 0/false, which would draw an
+     * "Unlocked (plaintext)" row over a vault that had just sealed every slot —
+     * the same silent-empty failure the plans and request-details fixtures above
+     * guard against, on the one route whose wrong answer understates what
+     * protects the operator's credentials.
+     */
     @Test
-    fun `request detail row without latency or tokens stays zero and silent`() {
-        val row = RequestDetailRow.from(JSONObject("""{"id":"req-2","status":"error"}"""))
+    fun `vault status reads the gateway field names`() {
+        val status = VaultStatus.from(
+            JSONObject(
+                """
+                {
+                  "enabled": true,
+                  "sealedCount": 12,
+                  "plaintextCount": 3
+                }
+                """.trimIndent(),
+            ),
+        )
+
+        assertTrue(status.enabled)
+        assertEquals(12, status.sealedCount)
+        assertEquals(3, status.plaintextCount)
+        // The plaintext count above zero is the "a rotate is still owed" signal,
+        // so health is not "armed" alone.
+        assertFalse(status.allSealed)
+    }
+
+    /** An armed vault with nothing left plaintext is the healthy end state. */
+    @Test
+    fun `vault status with no plaintext slot left is all sealed`() {
+        val status = VaultStatus.from(
+            JSONObject("""{"enabled": true, "sealedCount": 8, "plaintextCount": 0}"""),
+        )
+        assertTrue(status.allSealed)
+    }
+
+    /**
+     * A body the gateway stripped to nothing parses as an unarmed vault with no
+     * slots, not as a crash: `opt*` defaults are the "route answered, carried
+     * nothing" state, and a crash here would take the configuration card down
+     * with it.
+     */
+    @Test
+    fun `an empty vault status body parses as unarmed with no slots`() {
+        val status = VaultStatus.from(JSONObject("{}"))
+        assertFalse(status.enabled)
+        assertEquals(0, status.sealedCount)
+        assertEquals(0, status.plaintextCount)
+        assertFalse(status.allSealed)
+    }
+
+/** A row with none of the optional blocks still parses to the empty row. */
+@Test
+fun `request detail row without latency or tokens stays zero and silent`() {
+    val row = RequestDetailRow.from(JSONObject("""{"id":"req-2","status":"error"}"""))
 
         assertEquals("req-2", row.id)
         assertEquals(0L, row.durationMs)
