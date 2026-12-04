@@ -183,6 +183,41 @@ class HomeLayoutTest {
     }
 
     /**
+     * The CLI Tools card sits under the addresses, carrying the row list the
+     * gateway's answer fills.
+     *
+     * The position is the claim: the chips answer "which of my CLIs talk to the
+     * gateway", which is asked right after "where do I open it", so they belong
+     * beside the addresses rather than on a screen of their own. The container
+     * is asserted because HomeFragment fills `cli_tools_list` at runtime — a
+     * layout without it fails on a null findViewById the moment Home opens.
+     */
+    @Test
+    fun `the cli tools card sits under the addresses with its row list`() {
+        val root = android.view.LayoutInflater.from(themedContext())
+            .inflate(R.layout.fragment_home, null) as LinearLayout
+        val column = (root.getChildAt(0) as android.widget.ScrollView).getChildAt(0) as LinearLayout
+        val order = (0 until column.childCount).map { column.getChildAt(it).id }
+        val card = order.indexOf(R.id.cli_tools_card)
+        check(card >= 0) { "card missing from the home layout" }
+        check(order.indexOf(R.id.address_card) in 0 until card) {
+            "the CLI tools card sits above the addresses"
+        }
+        check(card in 0 until order.indexOf(R.id.active_config_card)) {
+            "the CLI tools card sits below the configuration card"
+        }
+        val cardView = column.getChildAt(card) as LinearLayout
+        val list = cardView.findViewById<LinearLayout>(R.id.cli_tools_list)
+        check(list != null) { "the CLI tools card has no row list to fill" }
+        // The chips are the card's content; the heading stays visible so the
+        // card says what it is even before the gateway answers.
+        val heading = cardView.getChildAt(0) as TextView
+        check(heading.visibility == View.VISIBLE) {
+            "the CLI tools heading is not visible"
+        }
+    }
+
+    /**
      * Every row that answers a tap is tall enough to be hit.
      *
      * A 32dp or 40dp row is a mis-tap on a phone, and the mis-tap lands on the

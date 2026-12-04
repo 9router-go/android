@@ -26,7 +26,25 @@ import java.net.SocketTimeoutException
  * This is the same work the gateway itself gets through `DNS_SERVERS`, except
  * that `cloudflared` is not this repo's binary and reads no such variable.
  */
-class DnsProxy(private val upstreams: List<InetAddress>) {
+class DnsProxy(upstreams: List<InetSocketAddress>) {
+
+    /**
+     * The resolvers this forwarder dials, replaced in place by [DnsProxies]
+     * when the active network reports a different set. A proxy bound to the
+     * network it started on forwards every lookup into a resolver the phone
+     * is no longer on, which is the failure the forwarder exists to remove.
+     */
+    @Volatile
+    private var upstreams: List<InetSocketAddress> = upstreams
+
+    /**
+     * Points the forwarder at a new resolver set, keeping the socket and the
+     * port the consumer was already handed. Rebinding instead would take the
+     * port from under a `cloudflared` that is mid-lookup.
+     */
+    fun setUpstreams(next: List<InetSocketAddress>) {
+        upstreams = next
+    }
 
     private var socket: DatagramSocket? = null
 
@@ -111,13 +129,13 @@ class DnsProxy(private val upstreams: List<InetAddress>) {
         return null
     }
 
-    private fun ask(upstream: InetAddress, query: ByteArray): ByteArray? {
+    private fun ask(upstream: InetSocketAddress, query: ByteArray): ByteArray? {
         val socket = DatagramSocket().apply {
             soTimeout = UPSTREAM_TIMEOUT_MS
         }
         return try {
             socket.send(
-                DatagramPacket(query, query.size, InetSocketAddress(upstream, DNS_PORT)),
+                DatagramPacket(query, query.size, upstream),
             )
             val buffer = ByteArray(UDP_LIMIT)
             val packet = DatagramPacket(buffer, buffer.size)
@@ -137,7 +155,6 @@ class DnsProxy(private val upstreams: List<InetAddress>) {
     companion object {
         /** Well clear of 53, which the system owns, and of the panel's range. */
         const val PORT = 5353
-        private const val DNS_PORT = 53
 
 
         /**
@@ -163,6 +180,10 @@ object DnsProxies {
 
     private val proxy = java.util.concurrent.atomic.AtomicReference<DnsProxy?>(null)
 
+    /** The set the live forwarder was built from, so a change can be seen. */
+    private val upstreams =
+        java.util.concurrent.atomic.AtomicReference<List<InetSocketAddress>>(emptyList())
+
     /**
      * Starts the forwarder if it is not already listening, and reports its port.
      *
@@ -171,25 +192,96 @@ object DnsProxies {
      * behind a carrier NAT, a VPN, or a network that resolves its own private
      * zones needs those nameservers, not Google's: pointing every query at
      * 8.8.8.8 would fix the public lookup and silently break a private one.
+     *
+     * A forwarder that is already listening is not returned unchallenged: the
+     * network is asked again and the set it reports is compared with the one
+     * this forwarder is dialling. A WiFi→cellular switch changes that set while
+     * the process lives on, and the forwarder is a process-lifetime singleton —
+     * so without the comparison it keeps forwarding to a resolver the phone has
+     * left, and every lookup `cloudflared` makes fails with `connection
+     * refused`, which reads as a broken tunnel (§4.3).
+     *
+     * The framework reporting *nothing* — no active network, or one without
+     * NET_CAPABILITY_INTERNET — is not a change. Stopping the forwarder there
+     * would hand a running tunnel a port where nothing listens.
      */
     fun ensureRunning(context: android.content.Context): Int {
-        proxy.get()?.let { return it.port }
-        val addresses = activeDnsServers(context)
-            .split(",")
-            .filter { it.isNotBlank() }
-            .mapNotNull { runCatching { InetAddress.getByName(it.substringBefore(':')) }.getOrNull() }
-        if (addresses.isEmpty()) return 0
+        val running = proxy.get()
+        val current = parseUpstreams(activeDnsServers(context))
+        if (running == null) {
+            if (current.isEmpty()) return 0
 
-        val fresh = DnsProxy(addresses)
-        val result = fresh.start()
-        if (result.isSuccess) proxy.set(fresh)
-        return result.getOrDefault(0)
+            val fresh = DnsProxy(current)
+            val result = fresh.start()
+            if (result.isSuccess) {
+                upstreams.set(current)
+                proxy.set(fresh)
+            }
+            return result.getOrDefault(0)
+        }
+        if (current.isNotEmpty() && needsRefresh(current, upstreams.get())) {
+            AppLog.i("DnsProxies", "resolver set changed: ${upstreams.get()} -> $current")
+            running.setUpstreams(current)
+            upstreams.set(current)
+        }
+        return running.port
     }
 
     fun port(): Int = proxy.get()?.port ?: 0
 
     fun stopAll() {
         proxy.getAndSet(null)?.stop()
+        upstreams.set(emptyList())
     }
 }
 
+/** The port a resolver reported without one is assumed to listen on. */
+private const val DNS_PORT = 53
+
+private val IPV4_LITERAL = Regex("""^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$""")
+
+/**
+ * Reads the framework's resolver list as the forwarder's upstreams.
+ *
+ * Commas *and* whitespace separate it: the framework writes a comma-separated
+ * list, and the same value typed or pasted by an operator arrives with spaces
+ * or newlines in it. The port is kept — dropping it, as this code did until the
+ * refresh existed, meant a resolver the network reported on any port but 53 was
+ * dialled on 53 anyway, which is a timeout rather than a name error. A token
+ * whose port is not a number is dropped rather than defaulted, for the same
+ * reason.
+ *
+ * An IPv4 literal only, which is all `activeDnsServers` formats, and because
+ * `getByName` resolves a *hostname* over the network: the gate is what keeps
+ * this function, and the JVM test that pins it, offline (§7).
+ */
+internal fun parseUpstreams(raw: String): List<InetSocketAddress> =
+    raw.split(',', ' ', '\t', '\n', '\r')
+        .mapNotNull { token ->
+            val trimmed = token.trim()
+            val host = trimmed.substringBefore(':')
+            val port = trimmed.substringAfter(':', DNS_PORT.toString()).toIntOrNull()
+            if (port == null || port !in 1..65535) return@mapNotNull null
+            if (!IPV4_LITERAL.matches(host) || host.split('.').any { it.toInt() > 255 }) {
+                return@mapNotNull null
+            }
+            InetSocketAddress(InetAddress.getByName(host), port)
+        }
+
+/**
+ * Whether the resolver set [current] differs from the set [cached], as sets.
+ *
+ * A WiFi→cellular switch reports different nameservers while the process lives
+ * on. The forwarder captured them once, at the first start, and is a
+ * process-lifetime singleton — so this comparison is the only thing standing
+ * between the phone's new network and a forwarder dialling the old one, where
+ * every `cloudflared` lookup refuses.
+ *
+ * Order is not a change: the framework lists the resolvers of the same network
+ * in its own order, and the same resolvers in a different order are the same
+ * set.
+ */
+internal fun needsRefresh(
+    current: List<InetSocketAddress>,
+    cached: List<InetSocketAddress>,
+): Boolean = current.toSet() != cached.toSet()

@@ -88,6 +88,8 @@ class HomeFragment : Fragment() {
     private val tunnelApi by lazy { TunnelApiClient(requireContext()) }
 
     private lateinit var addressList: LinearLayout
+    /** The CLI Tools card's row list; chips are rows in [addConfigRow]'s style. */
+    private lateinit var cliToolsList: LinearLayout
     /**
      * The Active Configuration card's three parts: the always-visible rows,
      * the disclosure row that opens the second tier, and the rows it opens.
@@ -162,6 +164,7 @@ class HomeFragment : Fragment() {
             GatewayService.stop(requireContext())
         }
         addressList = view.findViewById(R.id.address_list)
+        cliToolsList = view.findViewById(R.id.cli_tools_list)
         configList = view.findViewById(R.id.active_config_list)
         configBody = view.findViewById(R.id.active_config_body)
         configChevron = view.findViewById(R.id.active_config_chevron)
@@ -251,6 +254,7 @@ class HomeFragment : Fragment() {
         loadSystemStats()
         loadApiKeys()
         loadHeadroom()
+        loadCliTools()
         requireView().findViewById<com.google.android.material.button.MaterialButton>(
             R.id.api_keys_create,
         ).setOnClickListener { askCreateApiKey() }
@@ -296,7 +300,14 @@ class HomeFragment : Fragment() {
      * `null` is "Unset", which is deliberately not coloured either: the gateway
      * has not told us, and a green or grey pill would guess.
      */
-    private fun addConfigRow(list: LinearLayout, label: String, value: Any?) {
+    private fun addConfigRow(
+        list: LinearLayout,
+        label: String,
+        value: Any?,
+        onText: Int = R.string.active_config_on,
+        offText: Int = R.string.active_config_off,
+        unknownText: Int = R.string.active_config_unset,
+    ) {
         val density = resources.displayMetrics.density
         fun px(value: Int) = (value * density).toInt()
         val row = LinearLayout(requireContext()).apply {
@@ -310,8 +321,8 @@ class HomeFragment : Fragment() {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         })
         val view = when (value) {
-            is Boolean -> pill(value)
-            null -> pill(null)
+            is Boolean -> pill(value, onText, offText, unknownText)
+            null -> pill(null, onText, offText, unknownText)
             else -> TextView(requireContext()).apply {
                 text = value.toString()
                 typeface = android.graphics.Typeface.MONOSPACE
@@ -323,16 +334,26 @@ class HomeFragment : Fragment() {
     }
 
     /**
-     * The [On]/[Off] chip. On is the success green, Off is the muted grey, and
+     * The chip. On is the success green, Off is the muted grey, and
      * an unknown value takes Off's shape with Off's colour - see [addConfigRow].
+     *
+     * The three labels are parameters so the card around it names its own
+     * states: the configuration rows say On/Off/Unset, the CLI tool rows say
+     * Installed/Not installed/Unknown, and the colours stay the same because
+     * the pair (green, grey) is the design system's, not a row's.
      */
-    private fun pill(value: Boolean?): TextView {
+    private fun pill(
+        value: Boolean?,
+        onText: Int = R.string.active_config_on,
+        offText: Int = R.string.active_config_off,
+        unknownText: Int = R.string.active_config_unset,
+    ): TextView {
         val on = value == true
         return TextView(requireContext()).apply {
             text = when (value) {
-                true -> getString(R.string.active_config_on)
-                false -> getString(R.string.active_config_off)
-                null -> getString(R.string.active_config_unset)
+                true -> getString(onText)
+                false -> getString(offText)
+                null -> getString(unknownText)
             }
             setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_LabelMedium)
             setTextColor(
@@ -439,7 +460,7 @@ class HomeFragment : Fragment() {
      * answer rather than the card going blank because the other half failed.
      */
     private fun loadHeadroom() {
-        val api = DashboardApi(ApiClient(requireContext()))
+        val api = DashboardApi(requireContext())
         viewLifecycleOwner.lifecycleScope.launch {
             val status = when (val read = api.headroomStatus()) {
                 is ApiClient.Result.Ok -> HeadroomStatus.from(read.body)
@@ -531,7 +552,7 @@ class HomeFragment : Fragment() {
      * `EXTERNAL_PROXY`) and the operator's next step is in that word.
      */
     private fun headroomAction(action: HeadroomAction) {
-        val api = DashboardApi(ApiClient(requireContext()))
+        val api = DashboardApi(requireContext())
         viewLifecycleOwner.lifecycleScope.launch {
             val result = when (action) {
                 HeadroomAction.START -> api.headroomStart()
@@ -793,8 +814,50 @@ class HomeFragment : Fragment() {
      */
     private fun batteryExempt(): Boolean = PermissionFlow(requireContext()).isBatteryExempt()
 
+    /**
+     * Reads the gateway's CLI-tool statuses into the CLI Tools card.
+     *
+     * One read on the same edges the key list uses: the binaries are installed
+     * on the gateway's host, so the answer changes when the operator (or an
+     * updater) installs one there, and a re-read on resume is what keeps the
+     * chips honest. Nothing is drawn until the answer lands — an empty card on
+     * a failed read is a card that has not been filled yet, not a gateway with
+     * no CLIs.
+     */
+    private fun loadCliTools() {
+        val api = DashboardApi(requireContext())
+        viewLifecycleOwner.lifecycleScope.launch {
+            val tools = api.cliToolStatuses()
+            if (view == null) return@launch
+            renderCliTools(tools)
+        }
+    }
+
+    /**
+     * One row per tool, in the configuration card's own row shape: the tool's
+     * id on the left, the state chip on the right.
+     *
+     * A null [CliToolStatus.installed] means the gateway could not probe that
+     * tool at all, and it paints grey rather than "Not installed" — the gateway
+     * reported nothing, so claiming absence from a failed probe would send the
+     * operator to install something that may already be there.
+     */
+    private fun renderCliTools(tools: List<CliToolStatus>) {
+        cliToolsList.removeAllViews()
+        tools.forEach { tool ->
+            addConfigRow(
+                cliToolsList,
+                tool.id,
+                tool.installed,
+                R.string.cli_tools_installed,
+                R.string.cli_tools_missing,
+                R.string.cli_tools_unknown,
+            )
+        }
+    }
+
     private fun loadApiKeys() {
-        val api = DashboardApi(ApiClient(requireContext()))
+        val api = DashboardApi(requireContext())
         viewLifecycleOwner.lifecycleScope.launch {
             val keys = api.apiKeys()
             if (view == null) return@launch
@@ -904,7 +967,7 @@ class HomeFragment : Fragment() {
             Toast.makeText(requireContext(), R.string.api_key_form_name_required, Toast.LENGTH_SHORT).show()
             return
         }
-        val api = DashboardApi(ApiClient(requireContext()))
+        val api = DashboardApi(requireContext())
         viewLifecycleOwner.lifecycleScope.launch {
             val result = api.createApiKey(name)
             if (view == null) return@launch
@@ -969,6 +1032,9 @@ class HomeFragment : Fragment() {
         // is in the background, so the list is re-read from the gateway rather
         // than trusted from what this screen last drew.
         loadApiKeys()
+        // Same reason: a CLI installed on the gateway's host while this screen
+        // was in the background has to show up as installed on resume.
+        loadCliTools()
         // Same reason, sharper consequence: the configuration card states the
         // access policy, and an operator who were reading a stale "Require
         // login: on" after turning it off from the dashboard would be told the

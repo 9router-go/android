@@ -24,7 +24,8 @@ import org.json.JSONObject
 /**
  * The Change Log modal: the native counterpart of the dashboard's
  * ChangelogModal. Fetches the change log from the gateway's `/api/changelog`
- * (GitHub raw as fallback, same order the web client uses), renders it with
+ * — the only permitted source, per AGENTS.md §4.6 — falling back to the last
+ * copy cached locally, renders it with
  * the same `marked.js` the dashboard bundles, and offers a search box that
  * highlights matches in place with a `n of m` counter — a browser-like find,
  * because the log is one long page, not a list to filter.
@@ -111,7 +112,7 @@ class ChangelogDialog : DialogFragment() {
                         if (md == null) {
                             loading.visibility = View.GONE
                             errorView.visibility = View.VISIBLE
-                            errorText.text = "The gateway did not answer, and the GitHub fallback did not either."
+                            errorText.text = "The gateway did not answer, and no cached copy is on this phone."
                         } else {
                             loading.visibility = View.GONE
                             render(md)
