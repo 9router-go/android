@@ -3,6 +3,7 @@ package go.ninerouter.app
 import android.content.Context
 import java.io.File
 import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * The machine's dashboard CLI token, derived exactly the way the gateway
@@ -29,6 +30,13 @@ import java.security.MessageDigest
  *
  * The formula is mirrored from `internal/auth/clitoken.go` - including the salt
  * and the 16-character truncation, which is what the gateway compares against.
+ *
+ * The token is derived once per *generation* of the two files. Deriving it is
+ * two file reads and a SHA-256, and that was being paid on every request -
+ * including the 1 Hz status poll. [token] is therefore memoized on the data
+ * directory plus both files' `lastModified`, so a repeated call with unchanged
+ * files costs two stats and a map lookup; a rotated secret or a different data
+ * dir changes the key and re-derives.
  */
 class CliToken(private val context: Context) {
     /**
@@ -56,10 +64,27 @@ class CliToken(private val context: Context) {
      * key" rather than as a credential mismatch, because the 401 is reported
      * up as an empty create response.
      */
-    fun token(dataDir: File): String = CliTokenDerive.tokenFrom(
-        machineId = readHex(File(dataDir, "machine-id")),
-        cliSecret = readHex(File(dataDir, File("auth", "cli-secret").path)),
-    )
+    fun token(dataDir: File): String {
+        val machineIdFile = File(dataDir, "machine-id")
+        val cliSecretFile = File(dataDir, File("auth", "cli-secret").path)
+        // Stat, do not read: `lastModified` is answered from the directory
+        // entry, so a warm call costs two stats and a map lookup instead of
+        // two file reads and a SHA-256 - which is what the 1 Hz status poll
+        // was paying on every request.
+        val key = cliTokenCacheKey(
+            dataDir,
+            longArrayOf(machineIdFile.lastModified(), cliSecretFile.lastModified()),
+        )
+        // getOrPut, not computeIfAbsent: the read and the digest run outside
+        // any lock, and a thread racing a cold key derives the same value and
+        // overwrites it with an identical one.
+        return CACHE.getOrPut(key) {
+            CliTokenDerive.tokenFrom(
+                machineId = readHex(machineIdFile),
+                cliSecret = readHex(cliSecretFile),
+            )
+        }
+    }
 
     private fun readHex(file: File): String =
         try {
@@ -67,7 +92,35 @@ class CliToken(private val context: Context) {
         } catch (_: Exception) {
             ""
         }
+
+    private companion object {
+        /**
+         * Derived tokens, keyed by [cliTokenCacheKey].
+         *
+         * Lives at type level because [CliToken] is constructed per request
+         * (`CliToken(appContext).token(dataDir)` in `ApiClient.applyAuth`): a
+         * cache on the instance would never be warm. The key carries the data
+         * directory and both files' mtimes, so every client - primary or a
+         * second instance's - gets its own entry and none of them can serve
+         * another directory's credential. Built unconditionally; the map is
+         * only ever a handful of entries, one per data directory generation.
+         */
+        val CACHE: MutableMap<String, String> = ConcurrentHashMap()
+    }
 }
+
+/**
+ * The cache key for a derived CLI token: the data directory plus the
+ * `lastModified` of the two files the token is derived from, in the order
+ * `machine-id`, `auth/cli-secret`.
+ *
+ * Pure so the invalidation can be tested without a `Context`: a key that does
+ * not move when a file does is the failure this exists to prevent - it serves
+ * a credential the gateway has already rotated away, and every native screen
+ * answers 401 reading as "the app is not logged in".
+ */
+internal fun cliTokenCacheKey(dataDir: File, tokenFileMtimes: LongArray): String =
+    dataDir.absolutePath + tokenFileMtimes.joinToString(separator = "\u0000", prefix = "\u0000")
 
 /**
  * The CLI token derivation, as a pure function.

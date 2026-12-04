@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 /**
  * Covers the derivation of the gateway's CLI token.
@@ -88,5 +89,66 @@ class CliTokenTest {
     fun `produces lowercase hex`() {
         val token = CliTokenDerive.tokenFrom("0123456789abcdef", "ff")
         assertTrue("token was $token", token.all { it in '0'..'9' || it in 'a'..'f' })
+    }
+
+    /**
+     * The memoization key must be inert when nothing moved: it is computed on
+     * every request, before the cache is consulted, so a key that drifted on
+     * its own would re-derive every call and quietly undo the whole point.
+     */
+    @Test
+    fun `cache key is stable when nothing moves`() {
+        val dir = File("/data/user/0/go.ninerouter.app/files/data")
+        assertEquals(
+            cliTokenCacheKey(dir, longArrayOf(1_700_000_000_000L, 1_700_000_000_500L)),
+            cliTokenCacheKey(dir, longArrayOf(1_700_000_000_000L, 1_700_000_000_500L)),
+        )
+    }
+
+    /**
+     * A rotated secret must invalidate the cache. Both files carry the
+     * generation, so moving either one has to move the key - a key that
+     * ignored `cli-secret` would serve the pre-rotation token and answer 401
+     * on every native screen.
+     */
+    @Test
+    fun `cache key changes when either token file moves`() {
+        val dir = File("/data/user/0/go.ninerouter.app/files/data")
+        val base = cliTokenCacheKey(dir, longArrayOf(1_700_000_000_000L, 1_700_000_000_500L))
+        assertNotEquals(
+            base,
+            cliTokenCacheKey(dir, longArrayOf(1_700_000_001_000L, 1_700_000_000_500L)),
+        )
+        assertNotEquals(
+            base,
+            cliTokenCacheKey(dir, longArrayOf(1_700_000_000_000L, 1_700_000_001_500L)),
+        )
+    }
+
+    /**
+     * The two mtimes are order-sensitive: machine-id first, then cli-secret.
+     * A key that could not tell them apart would treat a swapped pair as the
+     * same generation.
+     */
+    @Test
+    fun `cache key tells the two token files apart`() {
+        val dir = File("/data/user/0/go.ninerouter.app/files/data")
+        assertNotEquals(
+            cliTokenCacheKey(dir, longArrayOf(1_700_000_000_000L, 1_700_000_000_500L)),
+            cliTokenCacheKey(dir, longArrayOf(1_700_000_000_500L, 1_700_000_000_000L)),
+        )
+    }
+
+    /**
+     * A changed data dir is the other invalidation: a second gateway instance
+     * derives a different token, so its directory must not share an entry
+     * with the primary's.
+     */
+    @Test
+    fun `cache key changes when the data dir changes`() {
+        assertNotEquals(
+            cliTokenCacheKey(File("/data/dir-one"), longArrayOf(1_700_000_000_000L, 1_700_000_000_500L)),
+            cliTokenCacheKey(File("/data/dir-two"), longArrayOf(1_700_000_000_000L, 1_700_000_000_500L)),
+        )
     }
 }
