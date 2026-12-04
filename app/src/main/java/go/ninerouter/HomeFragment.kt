@@ -297,6 +297,7 @@ class HomeFragment : Fragment() {
         super.onViewCreated(view, savedInstanceState)
         loadSystemStats()
         loadApiKeys()
+        loadUsage()
         loadProxyPools()
         loadGuardrails()
         // One read, on the same edge the settings card uses: the vault answer
@@ -1101,6 +1102,130 @@ class HomeFragment : Fragment() {
             list.addView(row)
         }
     }
+
+
+    /**
+     * Reads the gateway's own usage summary and paints the card.
+     *
+     * One request on the screen's own open, not on the poller's cycle: the
+     * totals are a 24-hour window, so a value read a minute ago is still the
+     * answer, and a read per poll would spend a request per minute for a
+     * number that cannot move meaningfully in one.
+     *
+     * A gateway that does not answer paints the empty state rather than
+     * zeroes - the client maps every failure to an empty summary, which is the
+     * same shape a gateway with no traffic answers with, so "no usage in the
+     * last 24 hours" is the honest sentence for both. It is a shortcut with a
+     * known limit: the card cannot tell a down gateway from an idle one, the
+     * way the API Keys card cannot either; the status hero above answers the
+     * first question.
+     */
+    private fun loadUsage() {
+        val api = DashboardApi(requireContext())
+        viewLifecycleOwner.lifecycleScope.launch {
+            val usage = api.usageDetails()
+            if (view == null) return@launch
+            renderUsage(usage)
+        }
+    }
+
+    /**
+     * Paints the four KPI cards and the per-provider breakdown from one
+     * summary.
+     *
+     * Rebuilt on every read rather than updated in place, because a read can
+     * change the row count: a row left over from the previous answer would
+     * state a provider's spend the gateway no longer reports.
+     */
+    private fun renderUsage(usage: UsageDetails) {
+        val root = requireView()
+        fillKpi(root, R.id.kpi_requests, R.string.usage_kpi_requests, countText(usage.stats.totalRequests), successSub(usage))
+        fillKpi(root, R.id.kpi_tokens, R.string.usage_kpi_tokens, countText(usage.stats.totalTokens), costSub(usage))
+        fillKpi(root, R.id.kpi_errors, R.string.usage_kpi_errors, countText(usage.stats.errorCount), errorSub(usage.stats))
+        fillKpi(root, R.id.kpi_latency, R.string.usage_kpi_latency, latencyText(usage.stats.avgLatencyMs), null)
+
+        val list = root.findViewById<LinearLayout>(R.id.usage_providers_list)
+        val empty = root.findViewById<TextView>(R.id.usage_empty)
+        list.removeAllViews()
+        empty.visibility = if (usage.byProvider.isEmpty()) View.VISIBLE else View.GONE
+        usage.byProvider.forEach { bucket ->
+            addUsageProviderRow(list, bucket.name, bucket.requests, bucket.tokens)
+        }
+    }
+
+    internal fun renderUsageForTest(usage: UsageDetails) = renderUsage(usage)
+
+    /** One KPI card: label, value, and a sub-line hidden when there is none. */
+    private fun fillKpi(root: View, cardId: Int, labelId: Int, value: String, sub: String?) {
+        val card = root.findViewById<View>(cardId)
+        card.findViewById<TextView>(R.id.kpi_label).setText(labelId)
+        card.findViewById<TextView>(R.id.kpi_value).text = value
+        val subView = card.findViewById<TextView>(R.id.kpi_sub)
+        if (sub == null) {
+            subView.visibility = View.GONE
+        } else {
+            subView.text = sub
+            subView.visibility = View.VISIBLE
+        }
+    }
+
+    /** Digits grouped in threes - the gateway's number, made scannable. */
+    private fun countText(value: Long): String = String.format(Locale.US, "%,d", value)
+
+    private fun successSub(usage: UsageDetails): String? =
+        usage.successRate?.let { getString(R.string.usage_kpi_success, String.format(Locale.US, "%.1f", it)) }
+
+    private fun costSub(usage: UsageDetails): String =
+        getString(R.string.usage_kpi_cost, String.format(Locale.US, "%.2f", usage.totalCost))
+
+    /**
+     * The error share, rounded, and absent when nothing was asked.
+     *
+     * Rounded rather than truncated: twelve errors in 1,284 requests is one
+     * percent of traffic, and a truncated zero reads as a clean window that
+     * had twelve failures.
+     */
+    private fun errorSub(stats: UsageStats): String? {
+        if (stats.totalRequests <= 0) return null
+        val percent = Math.round(stats.errorCount * 100.0 / stats.totalRequests).toInt()
+        return getString(R.string.usage_kpi_errors_sub, percent)
+    }
+
+    /**
+     * A dash when the gateway recorded no latencies: the average is derived
+     * from the recent feed, and a zero there means "nothing to average", not
+     * "every request took no time".
+     */
+    private fun latencyText(ms: Long): String =
+        if (ms > 0) String.format(Locale.US, "%,d ms", ms) else "—"
+
+    /** One provider row: the gateway's name, then its two counts, right-aligned. */
+    private fun addUsageProviderRow(list: LinearLayout, name: String, requests: Long, tokens: Long) {
+        val density = resources.displayMetrics.density
+        val row = LinearLayout(requireContext()).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            minimumHeight = (40 * density).toInt()
+        }
+        row.addView(TextView(requireContext()).apply {
+            text = name
+            setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodyMedium)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        listOf(requests, tokens).forEach { value ->
+            row.addView(TextView(requireContext()).apply {
+                text = countText(value)
+                typeface = android.graphics.Typeface.MONOSPACE
+                setTextIsSelectable(true)
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.35f).apply {
+                    gravity = android.view.Gravity.END
+                    marginStart = (8 * density).toInt()
+                }
+            })
+        }
+        list.addView(row)
+    }
+
 
 
     /**

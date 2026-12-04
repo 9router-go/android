@@ -520,6 +520,168 @@
                     android:textColor="?attr/colorOnSurfaceVariant" />
             </LinearLayout>
 
+                          Usage summary. The gateway's own totals for the last 24 hours:
+              one read of /api/usage/stats, which answers the KPI cards and
+              the by-provider breakdown together. No second endpoint, no
+              aggregation of the app's own - the numbers here are the ones the
+              dashboard shows, read through the same client, so a phone and a
+              browser cannot disagree about the window.
+
+              It sits below the credentials because an operator opens Home to
+              act - run, stop, copy a key - and reads the summary after; the
+              diagnostics stay last, under it, because both answer "what is it
+              doing" and the split would separate "what is it doing" across a
+              screen.
+
+              The period is fixed at 24 hours: a selector here is a settings
+              surface this screen does not have, and the web dashboard owns the
+              wider windows.
+            -->
+            <LinearLayout
+                android:id="@+id/usage_card"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:background="@drawable/bg_card"
+                android:orientation="vertical"
+                android:padding="16dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="@string/usage_heading"
+                        android:textAppearance="?attr/textAppearanceTitleSmall" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/usage_period"
+                        android:textAppearance="?attr/textAppearanceLabelSmall"
+                        android:textColor="?attr/colorOnSurfaceVariant" />
+                </LinearLayout>
+
+                <!--
+                  Four KPI cards in two rows of two. Each is the shared card
+                  shape - label, mono value, optional sub-line - so the row of
+                  them reads as one instrument rather than four panels.
+                -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="horizontal">
+
+                    <include
+                        android:id="@+id/kpi_requests"
+                        layout="@layout/view_usage_kpi"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1" />
+
+                    <include
+                        android:id="@+id/kpi_tokens"
+                        layout="@layout/view_usage_kpi"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:layout_weight="1" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="horizontal">
+
+                    <include
+                        android:id="@+id/kpi_errors"
+                        layout="@layout/view_usage_kpi"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1" />
+
+                    <include
+                        android:id="@+id/kpi_latency"
+                        layout="@layout/view_usage_kpi"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:layout_weight="1" />
+                </LinearLayout>
+
+                <!--
+                  The per-provider breakdown: one row per provider in the
+                  gateway's answer, with the request and token counts it
+                  recorded. Rows are added at runtime - a provider with no
+                  traffic in the window is absent from the answer, and a row
+                  that is not there is a provider that did not spend.
+                -->
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:text="@string/usage_providers_heading"
+                    android:textAppearance="?attr/textAppearanceTitleSmall" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="@string/usage_provider_column"
+                        android:textAppearance="?attr/textAppearanceLabelSmall"
+                        android:textColor="?attr/colorOnSurfaceVariant" />
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="0.35"
+                        android:gravity="end"
+                        android:text="@string/usage_kpi_requests"
+                        android:textAppearance="?attr/textAppearanceLabelSmall"
+                        android:textColor="?attr/colorOnSurfaceVariant" />
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:layout_weight="0.35"
+                        android:gravity="end"
+                        android:text="@string/usage_kpi_tokens"
+                        android:textAppearance="?attr/textAppearanceLabelSmall"
+                        android:textColor="?attr/colorOnSurfaceVariant" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/usage_providers_list"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:orientation="vertical" />
+
+                <TextView
+                    android:id="@+id/usage_empty"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="@string/usage_empty"
+                    android:textAppearance="?attr/textAppearanceBodySmall"
+                    android:textColor="?attr/colorOnSurfaceVariant"
+                    android:visibility="gone" />
+            </LinearLayout>
+
 <!--
               Guardrails. Two read-only lists from the gateway's own Security
               page: the policies that apply at each scope, and the audit log
