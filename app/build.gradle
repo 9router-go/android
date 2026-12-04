@@ -67,36 +67,70 @@ android {
         // a new gateway tag is the only thing that changes this number, and
         // the number the updater compares is the same one BuildConfig reports.
         //
-        // versionCode cannot equal that string, so it is derived, and the derivation
-        // has to agree with semver on one point: every `-exp` build of a base
-        // sorts *below* that base, because the stable build is published after
-        // it. So each patch number owns a 50-wide slot and its prereleases take
-        // the slot's bottom half: 1.9.18 stable is …1800, 1.9.18-exp.6 is
-        // …1799 — under 1.9.18 but above 1.9.17's …1700.
+        // versionCode cannot equal that string, so it is derived. Two
+        // constraints decide the shape:
         //
-        // A flat `minus one` does not achieve this. It sorted 1.9.18-exp.6
-        // correctly against 1.9.18, but also put 1.9.19-exp.1 on 1899 — above
-        // 1.9.18's 1800 — so an experimental of a newer base would install
-        // over the previous stable release.
+        // 1. Android installs an APK only when its versionCode is strictly
+        //    higher than the installed one, and a release build is not
+        //    debuggable, so no downgrade flag applies. The code therefore has
+        //    to order exactly the way the app's updater orders versions
+        //    (InAppUpdater.compare): a later `-exp.N` installs over an
+        //    earlier one. Subtracting N from the base's code made exp.6
+        //    outrank exp.7, so the updater offered a download the installer
+        //    refused with "App not installed" — the only recovery was an
+        //    uninstall that loses the gateway's data directory.
+        // 2. Every `-exp` build of a base sorts below that base, because the
+        //    stable build is the one published after it.
+        //
+        // So each patch number owns a 50-wide slot: the stable build takes
+        // the slot's top (…1800 for 1.9.18) and its prereleases fill the
+        // strip between the previous base's stable and it, rising with N —
+        // exp.1 → …1751, exp.7 → …1757, exp.49 → …1799 — all above 1.9.17's
+        // …1750 and below 1.9.18's …1800.
+        //
+        // A flat `minus one` fails constraint 1 and a flat `plus one` fails
+        // constraint 2: adding N puts 1.9.19-exp.1 on …1899, above 1.9.18's
+        // …1800, so an experimental of a newer base installs over the
+        // previous stable release.
         // Split on the prerelease dash *first*: splitting on '.' first shreds
         // `exp.6` into its own component and leaves the tail as `18-exp`, whose
         // sequence number is gone.
-        def vSplit = rootProject.ext.gatewayVersion.split('-', 2)
-        def vBase = vSplit[0].split('\\.')
-        def vMajor = vBase[0].toInteger()
-        def vMinor = vBase.size() > 1 ? vBase[1].toInteger() : 0
-        def vPatch = vBase.size() > 2 ? vBase[2].toInteger() : 0
-        def isPrerelease = vSplit.size() > 1
-        // The exp suffix is `exp.N`, so its digits are all the digits in it.
-        def vExpNum = isPrerelease
-            ? (vSplit[1].replaceAll('[^0-9]', '').toInteger())
-            : 0
-        // Each patch owns a 50-wide slot. Its prereleases fill the bottom of the
-        // slot in sequence — exp.1 → 1799, exp.6 → 1794 — so each experimental
-        // raises the code, and the base's stable lands on 1800, above them all
-        // and above the previous base's 1750.
-        def vCode = (vMajor * 1000000) + (vMinor * 10000) + (vPatch * 50)
-        versionCode isPrerelease ? vCode - vExpNum : vCode
+        def tagToVersionCode = { String tag ->
+            def vSplit = tag.split('-', 2)
+            def vBase = vSplit[0].split('\\.')
+            def vMajor = vBase[0].toInteger()
+            def vMinor = vBase.size() > 1 ? vBase[1].toInteger() : 0
+            def vPatch = vBase.size() > 2 ? vBase[2].toInteger() : 0
+            def stable = (vMajor * 1000000) + (vMinor * 10000) + (vPatch * 50)
+            if (vSplit.size() == 1) return stable
+            def digits = vSplit[1].replaceAll('[^0-9]', '')
+            if (digits.isEmpty()) {
+                throw new GradleException(
+                    "gatewayVersion '$tag': a prerelease tag needs its exp number (e.g. -exp.1)")
+            }
+            def expNum = digits.toInteger()
+            if (expNum < 1 || expNum > 49) {
+                throw new GradleException(
+                    "gatewayVersion '$tag': exp.$expNum does not fit the 50-wide slot " +
+                    "(exp.1..exp.49 sit between the previous stable and this base's stable)")
+            }
+            return stable - 50 + expNum
+        }
+        // The ordering contract as a build-time check: a half-edited
+        // derivation fails the configuration step here, where the message
+        // names the pair, instead of on a device where the only symptom is
+        // an update offered and refused.
+        [['1.9.17', '1.9.18-exp.1'],
+         ['1.9.18-exp.1', '1.9.18-exp.2'],
+         ['1.9.18-exp.49', '1.9.18'],
+         ['1.9.18', '1.9.19-exp.1']].each { lo, hi ->
+            if (!(tagToVersionCode(lo) < tagToVersionCode(hi))) {
+                throw new GradleException(
+                    "versionCode derivation orders $lo at-or-above $hi; every update " +
+                    "between them would be refused by the installer")
+            }
+        }
+        versionCode tagToVersionCode(rootProject.ext.gatewayVersion)
         versionName rootProject.ext.gatewayVersion
 
         // The version the embedded gateway reports. Read from the repository's
