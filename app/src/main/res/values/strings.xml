@@ -450,6 +450,24 @@
     <string name="api_key_form_name">Key name</string>
     <string name="api_key_form_name_hint">What this key is for, in your own words (e.g. Production)</string>
     <string name="api_key_form_name_required">Give the key a name first</string>
+    <!-- Combos card, read from /api/combos. A combo is a named model group
+         the gateway routes through; the dashboard owns its rules editor, so
+         this card lists, creates and deletes only. -->
+    <string name="combos_heading">Combos</string>
+    <string name="combos_hint">A combo is a named group of models the gateway routes through. Create and delete here; edit its rules in the dashboard.</string>
+    <string name="combos_empty">No combos yet. Create one to group models under a single name.</string>
+    <string name="combos_create">Create combo</string>
+    <string name="combos_count">%1$d combos</string>
+    <string name="combos_row_format">%1$s · %2$d models</string>
+    <string name="combos_delete">Delete combo</string>
+    <string name="combos_delete_confirm">Delete this combo? Requests routed through its name stop working.</string>
+    <string name="combos_created">Combo created</string>
+    <string name="combos_create_failed">The gateway did not create the combo</string>
+    <string name="combos_deleted">Combo deleted</string>
+    <string name="combos_delete_failed">The gateway did not delete the combo</string>
+    <string name="combo_form_name">Combo name</string>
+    <string name="combo_form_name_hint">The name callers address this group by (e.g. coding)</string>
+    <string name="combo_form_name_required">Give the combo a name first</string>
     <!-- Edge Publishing card, read from /api/tunnel/status. -->
     <string name="nav_about">About</string>
     <!-- The About screen's section headers. Label-sized caps, per the design

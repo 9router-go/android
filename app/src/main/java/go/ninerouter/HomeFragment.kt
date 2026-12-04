@@ -227,9 +227,13 @@ class HomeFragment : Fragment() {
         super.onViewCreated(view, savedInstanceState)
         loadSystemStats()
         loadApiKeys()
+        loadCombos()
         requireView().findViewById<com.google.android.material.button.MaterialButton>(
             R.id.api_keys_create,
         ).setOnClickListener { askCreateApiKey() }
+        requireView().findViewById<com.google.android.material.button.MaterialButton>(
+            R.id.combos_create,
+        ).setOnClickListener { askCreateCombo() }
     }
 
     private fun humanBytes(bytes: Long): String {
@@ -803,6 +807,164 @@ class HomeFragment : Fragment() {
             .setNegativeButton(R.string.cancel, null)
             .show()
     }
+
+    /**
+     * Reads the combo list from the gateway and paints its rows.
+     *
+     * The list is re-read from scratch after every create or delete rather
+     * than edited in place: the row the gateway returns after a write is the
+     * only authoritative one (its model count is derived, its id was minted
+     * server-side), and a row this screen guessed at could disagree with the
+     * dashboard the operator checks it against.
+     */
+    private fun loadCombos() {
+        val api = DashboardApi(ApiClient(requireContext()))
+        viewLifecycleOwner.lifecycleScope.launch {
+            val combos = api.combos()
+            if (view == null) return@launch
+            renderCombos(combos)
+        }
+    }
+
+    /**
+     * Draws the combo rows: a name, its strategy and model count, and a
+     * delete button per row.
+     *
+     * The row is built in code rather than inflated from a row layout for the
+     * same reason the key rows are: a combo list is short and a row is three
+     * views. A strategy the gateway did not set renders as the telemetry dash
+     * rather than as an empty string, which reads as a rendering fault.
+     */
+    private fun renderCombos(combos: List<ComboEntry>) {
+        val list = requireView().findViewById<LinearLayout>(R.id.combos_list)
+        val empty = requireView().findViewById<TextView>(R.id.combos_empty)
+        val count = requireView().findViewById<TextView>(R.id.combos_count)
+        list.removeAllViews()
+        count.text = getString(R.string.combos_count, combos.size)
+        empty.visibility = if (combos.isEmpty()) View.VISIBLE else View.GONE
+        val pad = (12 * resources.displayMetrics.density).toInt()
+        combos.forEach { combo ->
+            val row = LinearLayout(requireContext()).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                setPadding(0, pad / 2, 0, pad / 2)
+            }
+            val label = TextView(requireContext()).apply {
+                text = combo.name.ifEmpty { combo.id }
+                setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodyMedium)
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            row.addView(label)
+            val value = TextView(requireContext()).apply {
+                text = getString(
+                    R.string.combos_row_format,
+                    combo.strategy.ifBlank { TELEMETRY_DASH },
+                    combo.modelCount,
+                )
+                setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodySmall)
+                setTextColor(
+                    com.google.android.material.color.MaterialColors.getColor(
+                        this,
+                        com.google.android.material.R.attr.colorOnSurfaceVariant,
+                    ),
+                )
+            }
+            row.addView(value)
+            val delete = ImageView(requireContext()).apply {
+                setImageResource(R.drawable.ic_delete)
+                val p = (10 * resources.displayMetrics.density).toInt()
+                setPadding(p, p, p, p)
+                contentDescription = getString(R.string.combos_delete)
+                setOnClickListener { confirmDeleteCombo(combo) }
+            }
+            row.addView(delete)
+            list.addView(row)
+        }
+    }
+
+    /**
+     * Asks for a name, then creates the combo.
+     *
+     * A name is the only field the gateway requires — its create handler
+     * defaults the strategy to `fallback` and stores whatever model list it
+     * is given, so a combo created here starts empty and takes its members
+     * from the dashboard's rules editor. That is a deliberate limit, not a
+     * missing feature: the rules editor is the dashboard's (§4.7), and
+     * accepting a model list here would be a second, thinner version of it.
+     * A blank name is refused by the gateway with a 400, so it is refused
+     * here first, with the reason in words rather than a failed request.
+     */
+    private fun askCreateCombo() {
+        val view = layoutInflater.inflate(R.layout.dialog_combo_create, null)
+        val input = view.findViewById<com.google.android.material.textfield.TextInputEditText>(
+            R.id.combo_name_input,
+        )
+        MaterialAlertDialogBuilder(requireContext())
+            .setTitle(R.string.combos_create)
+            .setView(view)
+            .setPositiveButton(R.string.combos_create) { _, _ ->
+                createCombo(input.text?.toString()?.trim().orEmpty())
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    /** Creates the combo and re-reads the list, reporting the gateway's answer. */
+    private fun createCombo(name: String) {
+        if (name.isEmpty()) {
+            Toast.makeText(requireContext(), R.string.combo_form_name_required, Toast.LENGTH_SHORT).show()
+            return
+        }
+        val api = DashboardApi(ApiClient(requireContext()))
+        viewLifecycleOwner.lifecycleScope.launch {
+            val result = api.createCombo(JSONObject().put("name", name))
+            if (view == null) return@launch
+            if (result is ApiClient.Result.Ok) {
+                Toast.makeText(requireContext(), R.string.combos_created, Toast.LENGTH_SHORT).show()
+                loadCombos()
+            } else {
+                Toast.makeText(
+                    requireContext(),
+                    R.string.combos_create_failed,
+                    Toast.LENGTH_LONG,
+                ).show()
+            }
+        }
+    }
+
+    /**
+     * Confirms before a delete, then deletes.
+     *
+     * The confirmation names the consequence rather than the row: a combo is
+     * addressed by name by every caller routing through it, so removing one
+     * breaks those callers, and "Delete combo?" alone does not say so.
+     */
+    private fun confirmDeleteCombo(combo: ComboEntry) {
+        MaterialAlertDialogBuilder(requireContext())
+            .setTitle(combo.name.ifEmpty { combo.id })
+            .setMessage(R.string.combos_delete_confirm)
+            .setPositiveButton(R.string.combos_delete) { _, _ -> deleteCombo(combo.id) }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    /** Deletes the combo and re-reads the list either way. */
+    private fun deleteCombo(id: String) {
+        val api = DashboardApi(ApiClient(requireContext()))
+        viewLifecycleOwner.lifecycleScope.launch {
+            val result = api.deleteCombo(id)
+            if (view == null) return@launch
+            Toast.makeText(
+                requireContext(),
+                if (result is ApiClient.Result.Ok) R.string.combos_deleted else R.string.combos_delete_failed,
+                if (result is ApiClient.Result.Ok) Toast.LENGTH_SHORT else Toast.LENGTH_LONG,
+            ).show()
+            // A refused delete leaves the row in place, and the only way the
+            // screen can show that is to ask the gateway again.
+            loadCombos()
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         startPoller()
@@ -815,6 +977,10 @@ class HomeFragment : Fragment() {
         // is in the background, so the list is re-read from the gateway rather
         // than trusted from what this screen last drew.
         loadApiKeys()
+        // Same reason: a combo can be created or deleted from the dashboard's
+        // own combos view, and a row this screen still shows is one the gateway
+        // no longer has.
+        loadCombos()
         // Same reason, sharper consequence: the configuration card states the
         // access policy, and an operator who were reading a stale "Require
         // login: on" after turning it off from the dashboard would be told the

@@ -203,4 +203,44 @@ class HomeLayoutTest {
             "Run is ${runButton.minimumHeight}px tall; a tap misses it"
         }
     }
+
+    /**
+     * The combos card carries every view its renderer reaches.
+     *
+     * The rows themselves are built in code, so the claim an inflation can
+     * make is narrower than the API keys': that the list, the empty text, the
+     * count and the create button the fragment calls findViewById on all
+     * exist. A layout missing one of those fails at runtime the moment the
+     * card is first painted, with a null findViewById and no way to reach
+     * the combos at all.
+     */
+    @Test
+    fun `the combos card carries the list, empty text, count and create button`() {
+        val view = android.view.LayoutInflater.from(themedContext())
+            .inflate(R.layout.fragment_home, null)
+        val card = view.findViewById<View>(R.id.combos_card)
+        check(card != null) { "the combos card is not on the home layout" }
+        check(card.findViewById<LinearLayout>(R.id.combos_list) != null) {
+            "the combos list container is missing"
+        }
+        check(card.findViewById<TextView>(R.id.combos_empty) != null) {
+            "the combos empty text is missing"
+        }
+        check(card.findViewById<TextView>(R.id.combos_count) != null) {
+            "the combos count is missing"
+        }
+        check(card.findViewById<Button>(R.id.combos_create) != null) {
+            "the combos create button is missing"
+        }
+        // The card sits below the credentials and above the diagnostics: the
+        // same read-then-act ordering the rest of the screen keeps.
+        val column = ((view as LinearLayout).getChildAt(0)
+            as android.widget.ScrollView).getChildAt(0) as LinearLayout
+        val order = (0 until column.childCount).map { column.getChildAt(it).id }
+        val keys = order.indexOf(R.id.api_keys_card)
+        val combos = order.indexOf(R.id.combos_card)
+        val diagnostics = order.indexOf(R.id.telemetry_card)
+        check(keys in 0 until combos) { "the credentials sit below the combos" }
+        check(combos in 0 until diagnostics) { "the combos sit below the diagnostics" }
+    }
 }
