@@ -160,11 +160,16 @@ class PlanEditSheet : DialogFragment() {
                     parentFragmentManager.setFragmentResult(REQUEST_EDIT, Bundle.EMPTY)
                     dismiss()
                 }
-                // The gateway's own words are kept for a refusal: "rate limits
-                // must be zero (unlimited) or positive" is the operator's next
-                // step, and the form stays open with the value they typed.
+                // The gateway's own words ride beside the sentence: "rate limits must be
+                // zero (unlimited) or positive" is the operator's next step, and
+                // the form stays open with the values they typed.
                 else -> {
-                    error.text = reasonOf(result)
+                    val why = reasonOf(result)
+                    error.text = if (why.isEmpty()) {
+                        getString(R.string.plan_edit_save_failed)
+                    } else {
+                        "${getString(R.string.plan_edit_save_failed)} — $why"
+                    }
                     error.visibility = View.VISIBLE
                     save.isEnabled = true
                 }
