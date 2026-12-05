@@ -26,6 +26,11 @@ import kotlinx.coroutines.launch
  * gateway from another device or report a problem with it. Each is selectable
  * (long-press to copy), which is what the design system does for every
  * address row.
+ *
+ * The versions card also answers the question the two rows above it cannot:
+ * whether a newer gateway release exists. That answer is the gateway's own,
+ * from its cached updater info, and it is the signal the update path on
+ * Settings was waiting for.
  */
 class AboutFragment : Fragment() {
 
@@ -58,6 +63,16 @@ class AboutFragment : Fragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         showAccess()
+        // The gateway's cached updater info, read once per view creation —
+        // the host opens a fresh fragment each time this screen is shown, so
+        // a row filled after a Settings restart is filled again here. The
+        // read is the cache only: the check that fills it stays with the
+        // gateway's own dashboard (see DashboardApi.gatewayVersion).
+        viewLifecycleOwner.lifecycleScope.launch {
+            val info = DashboardApi(requireContext()).gatewayVersion()
+            if (view == null) return@launch
+            showGatewayUpdate(info)
+        }
     }
 
     override fun onResume() {
@@ -94,6 +109,34 @@ class AboutFragment : Fragment() {
         val staged = GatewayBinaryStage.stagedVersion(requireContext())
             ?: return BuildConfig.GATEWAY_VERSION
         return getString(R.string.about_gateway_staged, staged)
+    }
+
+    /**
+     * Fills the newer-gateway row from the gateway's cached version info.
+     *
+     * Two states while the gateway answers: a newer release exists — the row
+     * names it and links to Settings, where the update the app can stage
+     * lives — or nothing newer was found, and the row says so. A gateway
+     * that did not answer leaves the row hidden: it has not said the running
+     * release is the newest one, and claiming it has is the failure this
+     * guard exists for.
+     */
+    internal fun showGatewayUpdate(info: GatewayVersion?) {
+        val row = requireView().findViewById<TextView>(R.id.about_gateway_update)
+        if (info == null) {
+            row.visibility = View.GONE
+            return
+        }
+        row.visibility = View.VISIBLE
+        if (!info.hasNewer) {
+            row.text = getString(R.string.about_gateway_up_to_date)
+            return
+        }
+        row.text = getString(R.string.about_gateway_newer, info.latestVersion)
+        row.setOnClickListener {
+            (activity as? AppHostActivity)
+                ?.showAppScreen(AppHostActivity.AppScreen.SETTINGS)
+        }
     }
 
     private companion object {
