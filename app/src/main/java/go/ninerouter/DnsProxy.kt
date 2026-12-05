@@ -140,9 +140,16 @@ class DnsProxy(upstreams: List<InetSocketAddress>) {
             val buffer = ByteArray(UDP_LIMIT)
             val packet = DatagramPacket(buffer, buffer.size)
             socket.receive(packet)
-            ByteArray(packet.length).also {
+            val answer = ByteArray(packet.length).also {
                 System.arraycopy(packet.data, 0, it, 0, packet.length)
             }
+            // The socket is unconnected and bound to an ephemeral port, so any
+            // process that guesses the port can answer for the name this
+            // forwarder resolves — and cloudflared would then dial an address
+            // an attacker chose. A valid resolver echoes the transaction id
+            // and the question; anything else is not an answer to this query.
+            if (!dnsAnswerMatches(query, answer)) return null
+            answer
         } catch (_: SocketTimeoutException) {
             null
         } catch (_: IOException) {
@@ -153,6 +160,37 @@ class DnsProxy(upstreams: List<InetSocketAddress>) {
     }
 
     companion object {
+        /** A DNS header carries the two-byte transaction id this check reads. */
+        private const val DNS_HEADER_BYTES = 12
+
+    /**
+    * Whether [response] is an answer to [query]: the transaction id (the
+    * first two bytes) and the question section must be echoed back.
+    *
+    * DNS over UDP has no authentication of its own, and this forwarder's
+    * socket is unconnected and bound to an ephemeral port. Without this
+    * check the first datagram to arrive is trusted — a process that
+    * guesses the port can answer for `region1.v2.argotunnel.com` and aim
+    * `cloudflared` at an address of its choosing, with everything
+    * downstream (TLS for the tunnel edge) resting on a name resolved from
+    * an unauthenticated packet. A valid resolver always echoes the id.
+    */
+    internal fun dnsAnswerMatches(query: ByteArray, response: ByteArray): Boolean {
+    // A response shorter than the header cannot carry an id.
+    if (response.size < DNS_HEADER_BYTES) return false
+    if (query.size < DNS_HEADER_BYTES) return false
+    if (response[0] != query[0] || response[1] != query[1]) return false
+    // The question runs from the end of the header to the first zero
+    // label (the root), then qtype/qclass (4 bytes). Comparing it stops
+    // an answer for a different question that happens to reuse the id.
+    if (!response.copyOfRange(DNS_HEADER_BYTES, minOf(query.size, response.size))
+    .contentEquals(query.copyOfRange(DNS_HEADER_BYTES, minOf(query.size, response.size)))
+    ) {
+    return false
+    }
+    return true
+        }
+
         /** Well clear of 53, which the system owns, and of the panel's range. */
         const val PORT = 5353
 
