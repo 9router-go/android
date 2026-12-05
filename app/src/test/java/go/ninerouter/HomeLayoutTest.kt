@@ -159,6 +159,55 @@ class HomeLayoutTest {
     }
 
     /**
+     * The compression card is the one screen surface that reads the gateway's
+     * own compression ledger: the renderer fills the window echo, the summary,
+     * the cost, the per-model list and the empty/error lines by id, so a layout
+     * that dropped one of them fails at runtime with a null findViewById the
+     * moment Home opens — the failure this catches before it reaches a device.
+     * The empty line starts hidden, like every other card's: an empty window
+     * is painted by the renderer from the gateway's echo, not left visible by
+     * the layout.
+     */
+    @Test
+    fun `home layout inflates the compression card the renderer fills`() {
+        val view = android.view.LayoutInflater.from(themedContext())
+            .inflate(R.layout.fragment_home, null)
+        val card = view.findViewById<View>(R.id.compression_card)
+        check(card != null) { "the compression card is not on the home layout" }
+        check(card.findViewById<TextView>(R.id.compression_window) != null) {
+            "the compression window echo is missing"
+        }
+        check(card.findViewById<TextView>(R.id.compression_summary) != null) {
+            "the compression summary is missing"
+        }
+        check(card.findViewById<TextView>(R.id.compression_cost) != null) {
+            "the compression cost line is missing"
+        }
+        check(card.findViewById<LinearLayout>(R.id.compression_list) != null) {
+            "the compression list container is missing"
+        }
+        val empty = card.findViewById<TextView>(R.id.compression_empty)
+        check(empty != null) { "the compression empty text is missing" }
+        check(empty!!.visibility == View.GONE) {
+            "the compression empty text must start hidden"
+        }
+        check(card.findViewById<TextView>(R.id.compression_error) != null) {
+            "the compression error text is missing"
+        }
+        // It sits under the Usage card it shares a window with.
+        val column = ((view as LinearLayout).getChildAt(0)
+            as android.widget.ScrollView).getChildAt(0) as LinearLayout
+        val order = (0 until column.childCount).map { column.getChildAt(it).id }
+        val usage = order.indexOf(R.id.usage_card)
+        val compression = order.indexOf(R.id.compression_card)
+        val guardrails = order.indexOf(R.id.guardrails_card)
+        check(usage in 0 until compression) { "the compression card sits below the usage card" }
+        check(compression in 0 until guardrails) {
+            "the compression card sits above the guardrails card"
+        }
+    }
+
+    /**
      * The readouts come before the controls that act on them, and the
      * diagnostics come after both.
      *

@@ -90,6 +90,7 @@ class HomeFragment : Fragment() {
     private lateinit var headroomRestart: Button
     private lateinit var modelHealth: ModelHealthSection
     private lateinit var cache: CacheSection
+    private lateinit var compression: CompressionSection
 
     /**
      * Reads the publisher's state straight from the gateway, for the address
@@ -298,6 +299,11 @@ class HomeFragment : Fragment() {
             viewLifecycleOwner.lifecycleScope,
             view.findViewById(R.id.cache_card),
         )
+        compression = CompressionSection(
+            requireContext(),
+            viewLifecycleOwner.lifecycleScope,
+            view.findViewById(R.id.compression_card),
+        )
         return view
     }
 
@@ -324,6 +330,7 @@ class HomeFragment : Fragment() {
         loadHeadroom()
         modelHealth.start()
         cache.start()
+        compression.start()
         loadCliTools()
         requireView().findViewById<com.google.android.material.button.MaterialButton>(
             R.id.api_keys_create,
@@ -1807,6 +1814,10 @@ class HomeFragment : Fragment() {
         // Same reason: an entry invalidated from the dashboard while this
         // screen was in the background is a row the gateway no longer has.
         cache.start()
+        // Same reason: compression runs accumulate while this screen is in the
+        // background, and the tokens-saved total is the number the operator
+        // checks after leaving the app.
+        compression.start()
         // Same reason: a CLI installed on the gateway's host while this screen
         // was in the background has to show up as installed on resume.
         loadCliTools()
@@ -2139,18 +2150,28 @@ internal fun shouldReadAddresses(nowMs: Long, lastReadMs: Long, force: Boolean):
 
 internal const val ADDRESS_READ_INTERVAL_MS = 15_000L
 
-internal fun spendLine(spend: UsageKeyRow): String {
-    val tokens = spend.totals.tokens
-    val shown = when {
-        tokens >= 1_000_000 -> String.format(Locale.US, "%.1fM", tokens / 1_000_000.0)
-        tokens >= 1_000 -> String.format(Locale.US, "%.1fK", tokens / 1_000.0)
-        else -> tokens.toString()
-    }
-    val cost = when {
-        spend.totals.cost >= 1.0 -> String.format(Locale.US, "$%.2f", spend.totals.cost)
-        else -> String.format(Locale.US, "$%.4f", spend.totals.cost)
-    }
-    return String.format(Locale.US, "%d req", spend.totals.requests) +
-        " · " + shown + " tok" +
-        " · " + cost
+/**
+ * A token count in the compact K/M scale the spend line and the compression
+ * card share: the totals on both reach six figures, and the row each sits on
+ * has to stay one line next to a mask.
+ */
+internal fun compactTokens(value: Long): String = when {
+    value >= 1_000_000 -> String.format(Locale.US, "%.1fM", value / 1_000_000.0)
+    value >= 1_000 -> String.format(Locale.US, "%.1fK", value / 1_000.0)
+    else -> value.toString()
 }
+
+/**
+ * A dollar figure: four decimals under a dollar, two above.
+ *
+ * The same rule [spendLine]'s cost follows, because both cards state money
+ * that is usually fractions of a cent — a `$%.2f` renders real spend as
+ * `$0.00`, and a figure reading free for money spent is worse than no figure.
+ */
+internal fun usdText(value: Double): String =
+    if (value >= 1.0) String.format(Locale.US, "$%.2f", value) else String.format(Locale.US, "$%.4f", value)
+
+internal fun spendLine(spend: UsageKeyRow): String =
+    String.format(Locale.US, "%d req", spend.totals.requests) +
+        " · " + compactTokens(spend.totals.tokens) + " tok" +
+        " · " + usdText(spend.totals.cost)

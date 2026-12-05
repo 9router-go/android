@@ -497,6 +497,18 @@ class DashboardApi(
         /** The audit-log route; `limit` is the gateway's own page bound. */
         internal fun guardrailLogsUrl(limit: Int): String =
             "/api/guardrails/logs?limit=$limit"
+
+        /**
+         * The compression-analytics route with its `period` query.
+         *
+         * The gateway registers `GET /api/analytics/compression`
+         * (internal/handlers/router.go:352) and resolves the window through
+         * its own `analyticsrange`, so a phone and a browser reading "7d"
+         * cannot disagree about what the window holds. Built here so the test
+         * that pins the URL and the read that uses it cannot drift.
+         */
+        internal fun compressionUrl(period: String): String =
+            "/api/analytics/compression?period=${urlEnc(period)}"
     }
 
     // ── Quota ───────────────────────────────────────────────────────────
@@ -602,6 +614,21 @@ class DashboardApi(
         when (val r = api.get("/api/usage/api-keys?period=${urlEnc(period)}")) {
             is ApiClient.Result.Ok -> UsageByKey.from(r.body)
             else -> UsageByKey.empty(period)
+        }
+
+    /**
+     * The compression card's read: the tokens the gateway's compression saved
+     * over [period], the number the request-details rows show per row,
+     * aggregated by the gateway into one window.
+     *
+     * `null` means the route could not be read at all — the gateway is down or
+     * refused the call. A caller renders the error line rather than an empty
+     * card: an unanswered question is not an answer of "nothing compressed".
+     */
+    suspend fun compressionAnalytics(period: String = "24h"): CompressionAnalytics? =
+        when (val r = api.get(compressionUrl(period))) {
+            is ApiClient.Result.Ok -> CompressionAnalytics.from(r.body)
+            else -> null
         }
 
     /** A provider's live quota read, for the connection that owns it. */
@@ -1919,6 +1946,84 @@ data class UsageByKey(
         fun empty(period: String) = UsageByKey(period, emptyList(), UsageTotals())
     }
 }
+
+/**
+ * The compression card's summary over one window, from
+ * `GET /api/analytics/compression` (`internal/db/compression_analytics.go`,
+ * `CompressionAnalyticsSummary`).
+ *
+ * This is the aggregate of the `savedTokens` the request-details rows already
+ * show per row: the gateway does the aggregation over its own ledger, so the
+ * card is one read rather than a second count the phone keeps.
+ *
+ * [period] is the window label the handler echoes back
+ * (`summary.Period = win.Label(raw)`), kept verbatim so an empty window reads
+ * as the window it is rather than as a card of zeroes — and so a window the
+ * gateway quietly answered for a different period is visible as one.
+ */
+data class CompressionAnalytics(
+    val period: String,
+    val requests: Long,
+    val tokensSaved: Long,
+    val avgSavingsPct: Double,
+    val avgDurationMs: Long,
+    val skipped: Long,
+    val estimatedUsdSaved: Double,
+    val byModel: List<CompressionModelRow>,
+) {
+    /** True when the window holds no compression run at all. */
+    val isEmpty: Boolean get() = requests == 0L
+
+    companion object {
+        fun from(body: JSONObject): CompressionAnalytics = CompressionAnalytics(
+            period = body.optString("period", ""),
+            requests = body.optLong("totalRequests", 0),
+            tokensSaved = body.optLong("totalTokensSaved", 0),
+            avgSavingsPct = body.optDouble("avgSavingsPct", 0.0),
+            avgDurationMs = body.optLong("avgDurationMs", 0),
+            skipped = body.optLong("totalSkipped", 0),
+            // The receipts-based dollar figure the handler computes from its
+            // own pricing; deriving one here would be a second estimate that
+            // could disagree with the dashboard's.
+            estimatedUsdSaved = body.optJSONObject("realUsage")
+                ?.optDouble("estimatedUsdSaved", 0.0) ?: 0.0,
+            byModel = modelRows(body.optJSONObject("byModel")),
+        )
+
+        /**
+         * The per-model rows, ranked by the tokens each model saved.
+         *
+         * The gateway writes the breakdown as a map keyed by the model name
+         * and caps it at 50 groups (`maxBreakdownGroups`), reporting what it
+         * dropped in `truncatedModels`; the ranking here is the gateway's own
+         * `ORDER BY saved DESC`, re-applied to the map because a JSON object
+         * carries no order.
+         */
+        private fun modelRows(obj: JSONObject?): List<CompressionModelRow> {
+            obj ?: return emptyList()
+            return obj.keys().asSequence()
+                .map { name ->
+                    val row = obj.optJSONObject(name) ?: JSONObject()
+                    CompressionModelRow(
+                        model = name,
+                        runs = row.optLong("count", 0),
+                        tokensSaved = row.optLong("tokensSaved", 0),
+                        avgSavingsPct = row.optDouble("avgSavingsPct", 0.0),
+                    )
+                }
+                .sortedByDescending { it.tokensSaved }
+                .toList()
+        }
+    }
+}
+
+/** One model's compression savings inside the window. */
+data class CompressionModelRow(
+    val model: String,
+    val runs: Long,
+    val tokensSaved: Long,
+    val avgSavingsPct: Double,
+)
 
 /**
  * A provider's live quota read for one connection.
