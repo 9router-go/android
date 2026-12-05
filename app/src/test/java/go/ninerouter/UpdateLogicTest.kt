@@ -3,19 +3,31 @@ package go.ninerouter.app
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.json.JSONException
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /**
- * Pins the two pieces of the update path that are pure logic and invisible at
- * runtime: which releases a channel accepts, and which version is newer.
+ * Pins the pieces of the update path that are pure logic and invisible at
+ * runtime: which releases a channel accepts, which version is newer, and how
+ * the release feed is parsed into releases.
  *
- * Both are easy to get subtly wrong in a way that only shows up when a release
+ * These are easy to get subtly wrong in a way that only shows up when a release
  * actually ships. A string comparison of `1.9.10` vs `1.9.9` says the former is
  * older; a channel filter that forgets the `-exp` marker offers experimental
- * builds to an operator who asked for stable. Neither failure is visible in a
- * screenshot.
+ * builds to an operator who asked for stable; a hand-parsed feed invents a
+ * release out of a changelog that quotes the feed's own field names. None of
+ * these failures is visible in a screenshot.
+ *
+ * Robolectric supplies the Android `org.json` implementation the parser uses,
+ * so the suite is deterministic and offline.
  */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
 class UpdateLogicTest {
     @Test
     fun `stable channel accepts a plain version`() {
@@ -398,5 +410,128 @@ class UpdateLogicTest {
         assertNull(release.gatewayBinaryAsset("arm64"))
         assertNull(release.gatewayBinaryAsset("amd64"))
         assertNull(release.gatewayBinaryAsset())
+    }
+
+    // ---- release-feed parsing ----
+    //
+    // The parser that fills in every release above. Its failures are invisible
+    // until a release actually ships with the payload shape that breaks it.
+
+    @Test
+    fun `a changelog quoting the feed's own field names does not split the feed`() {
+        // The scenario the issue names: a changelog about this parser quotes
+        // the feed's own field names, inside a markdown table of pipes and
+        // brackets. Whatever a body contains, the asset list must stay this
+        // release's own — the old parser's marker split let the body's text
+        // decide where a release ends.
+        val json = """
+            [
+              {
+                "tag_name": "v1.9.18",
+                "body": "## Changelog\n\n| Column | Value |\n| --- | --- |\n| \"tag_name\": \"v1.9.17\" | bumped |\n| \"assets\" | `[]` |\n",
+                "assets": [
+                  {"name": "9router-go.apk", "browser_download_url": "https://x/new", "size": 123}
+                ]
+              },
+              {
+                "tag_name": "v1.9.17",
+                "body": "older",
+                "assets": [
+                  {"name": "9router-go.apk", "browser_download_url": "https://x/old", "size": 100}
+                ]
+              }
+            ]
+        """.trimIndent()
+
+        val releases = parseReleases(json)
+        assertEquals(2, releases.size)
+        assertEquals("v1.9.18", releases[0].tagName)
+        assertEquals(1, releases[0].assets.size)
+        assertEquals("https://x/new", releases[0].androidAsset?.url)
+        assertEquals(123L, releases[0].androidAsset?.size)
+        assertEquals("v1.9.17", releases[1].tagName)
+        assertEquals("https://x/old", releases[1].androidAsset?.url)
+    }
+
+    @Test
+    fun `a body holding a nested release object does not invent an asset`() {
+        // A migration note quoting the feed's own shape back at the parser,
+        // escapes and all: the nested object must arrive as body text and
+        // never as a release, an asset or a tag of its own.
+        val json = """
+            [{
+              "tag_name": "v1.9.18",
+              "body": "migrate config:\n{\"tag_name\":\"v9.9.9-fake\",\"assets\":[{\"name\":\"9router-go-fake.apk\",\"browser_download_url\":\"https://x/fake\",\"size\":1}]}\ndone",
+              "assets": [
+                {"name": "9router-go.apk", "browser_download_url": "https://x/real", "size": 55}
+              ]
+            }]
+        """.trimIndent()
+
+        val release = parseReleases(json).single()
+        assertEquals("v1.9.18", release.tagName)
+        assertEquals(1, release.assets.size)
+        assertEquals("https://x/real", release.androidAsset?.url)
+        assertEquals(
+            "migrate config:\n{\"tag_name\":\"v9.9.9-fake\",\"assets\":[{\"name\":\"9router-go-fake.apk\",\"browser_download_url\":\"https://x/fake\",\"size\":1}]}\ndone",
+            release.body,
+        )
+    }
+
+    @Test
+    fun `escaped quotes backslashes and control escapes round-trip`() {
+        // The old unescape passed every escape it did not know through as the
+        // bare letter, so "\b" rendered as "b".
+        val json = """[{"tag_name":"v1.9.18","body":"say \"hi\" C:\\path\\to \b\f\/ done","assets":[]}]"""
+
+        val release = parseReleases(json).single()
+        assertEquals("say \"hi\" C:\\path\\to \b\u000C/ done", release.body)
+    }
+
+    @Test
+    fun `an asset listed after its url is still found`() {
+        // Field order is not a contract GitHub owes anyone. The old parser
+        // read name, url and size out of the text *after* the "name" marker,
+        // so an asset carrying its name last lost its url and was dropped —
+        // "no update available" over a release that had one.
+        val json =
+            """[{"tag_name":"v1.9.18","assets":[{"browser_download_url":"https://x/apk","size":67,"name":"9router-go.apk"}]}]"""
+
+        val release = parseReleases(json).single()
+        assertEquals(1, release.assets.size)
+        assertEquals("9router-go.apk", release.androidAsset?.name)
+        assertEquals("https://x/apk", release.androidAsset?.url)
+        assertEquals(67L, release.androidAsset?.size)
+    }
+
+    @Test
+    fun `a unicode-escaped asset name resolves to its real characters`() {
+        // The old parser read the name as raw document text, so an escape
+        // sequence in it arrived as the literal backslash-u sequence and the
+        // digest lookup keyed on the real name missed.
+        val json =
+            """[{"tag_name":"v1.9.18","assets":[{"name":"9router-go-\u65e5\u672c.apk","browser_download_url":"https://x/apk","size":7}]}]"""
+
+        val release = parseReleases(json).single()
+        assertEquals("9router-go-\u65e5\u672c.apk", release.androidAsset?.name)
+        assertEquals("https://x/apk", release.androidAsset?.url)
+    }
+
+    @Test
+    fun `a unicode escapes raw non-ascii and surrogate pairs round-trip`() {
+        val json = """[{"tag_name":"v1.9.18","body":"caf\u00e9 \u2014 \u65e5\u672c\u8a9e 🚀 \ud83d\ude00","assets":[]}]"""
+
+        val release = parseReleases(json).single()
+        assertEquals("café — 日本語 🚀 😀", release.body)
+    }
+
+    @Test
+    fun `a malformed feed fails the parse instead of salvaging a list`() {
+        // The contract change this swap makes: a truncated or hand-edited feed
+        // used to yield whatever the slicing could salvage, which could name a
+        // release the feed never published. It now throws, which the caller
+        // maps to UpdateCheck.Failed.
+        assertThrows(JSONException::class.java) { parseReleases("[{\"tag_name\": \"v1.9.18\"") }
+        assertThrows(JSONException::class.java) { parseReleases("not json at all") }
     }
 }

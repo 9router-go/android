@@ -8,6 +8,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 import java.security.MessageDigest
@@ -534,19 +536,6 @@ internal data class Release(
 }
 
 /**
- * Parses the GitHub Releases JSON into [Release] objects.
- *
- * The split is on `"tag_name":`, not on a record boundary, because the feed's
- * exact whitespace is not something to depend on: a release whose `body` is long
- * enough to be pretty-printed by the API, or a field added between `url` and
- * `tag_name`, changes the boundary a hand-written split expects. Every field is
- * then read by regex within that release's slice of the document.
- *
- * `checksumsBody` is left null here. The digest file is a *separate* download —
- * the release feed carries its URL, not its contents — so it is fetched lazily
- * by the caller only when an update is actually being installed.
- */
-/**
  * The version this install is running, as an update check must see it.
  *
  * The staged binary when one exists, else the bundled one [currentVersion]
@@ -623,124 +612,70 @@ internal fun parseChecksums(body: String): Map<String, String> =
         }
         .toMap()
 
-internal fun parseReleases(json: String): List<Release> {
-    val markers = Regex("\"tag_name\"").findAll(json).toList()
-    if (markers.isEmpty()) return emptyList()
+/**
+ * Parses the GitHub Releases JSON into [Release] objects.
+ *
+ * The feed is a JSON array, so it is parsed as one. The previous implementation
+ * sliced the text on `"tag_name"` markers and read every field by regex, which
+ * made a release body the parser's own delimiter: a changelog that quotes the
+ * field name — this project's own changelog can — started a phantom release
+ * whose "first asset" belonged to a different one, and a body carrying a nested
+ * release object or a markdown table of brackets confused the asset scan too.
+ * Typed accessors read every escape GitHub applies exactly once.
+ *
+ * A malformed feed now throws instead of yielding a best-effort list: a
+ * salvaged list names a release the feed never published, while the exception
+ * maps to `UpdateCheck.Failed` in [check]'s caller, which the UI already
+ * renders.
+ *
+ * `checksumsBody` is left null here. The digest file is a *separate* download —
+ * the release feed carries its URL, not its contents — so it is fetched lazily
+ * by the caller only when an update is actually being installed.
+ */
+internal fun parseReleases(json: String): List<Release> =
+    JSONArray(json).let { feed ->
+        (0 until feed.length()).mapNotNull { i -> feed.optJSONObject(i)?.toRelease() }
+    }
 
-    return markers.mapIndexedNotNull { index, match ->
-        // A release's slice runs to the next tag_name, or to the end of the
-        // document for the last one. Without this bound the first release's
-        // slice contains every later release's assets, and the "first android
-        // asset" found in it belongs to whichever release happens to list one
-        // first.
-        val end = markers.getOrNull(index + 1)?.range?.first ?: json.length
-        val chunk = json.substring(match.range.first, end)
-
-        val tag = Regex("\"tag_name\"\\s*:\\s*\"([^\"]+)\"")
-            .find(chunk)?.groupValues?.get(1) ?: return@mapIndexedNotNull null
-        val body = Regex("\"body\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"")
-            .find(chunk)?.groupValues?.get(1)
-            ?.let { unescapeJson(it) }
-        val assets = parseAssets(chunk)
+/**
+ * One feed entry as a [Release], or null when it is not a release this app can
+ * order or offer.
+ *
+ * A non-object entry, and one whose `tag_name` is missing, carry neither a
+ * version to compare nor an asset to install, so both are skipped — the same
+ * skip the previous regex parser made when no tag could be read.
+ */
+private fun JSONObject.toRelease(): Release? {
+    val tagName = optString("tag_name")
+    if (tagName.isEmpty()) return null
+    val assets = optJSONArray("assets")
+        ?.let { array ->
+            (0 until array.length()).mapNotNull { i ->
+                array.optJSONObject(i)?.let { asset ->
+                    val name = asset.optString("name")
+                    val url = asset.optString("browser_download_url")
+                    // Without a name the asset cannot be matched, and without
+                    // a URL it cannot be downloaded, so it is not an asset
+                    // this app can act on either way.
+                    if (name.isEmpty() || url.isEmpty()) null
+                    else Release.Asset(name, url, asset.optLong("size"))
+                }
+            }
+        }
+        ?: emptyList()
+    return Release(
+        tagName = tagName,
+        // A missing `body`, and an explicit null, both mean "no notes": the
+        // second is what the API sends for a release published without one.
+        body = if (has("body") && !isNull("body")) optString("body") else null,
         // The APK's asset name is `9router-go.apk`, shared by both channels,
         // so "android" no longer appears in it. The `.apk` suffix alone is the
         // identifier: the gateway binaries the release also carries are named
         // `9router-go-android-<arch>` with no extension, and a digest file
         // would be `...apk.sha`, which this also excludes.
-        val android = assets.firstOrNull {
+        androidAsset = assets.firstOrNull {
             it.name.endsWith(".apk", ignoreCase = true)
-        }
-        Release(tag, body, android, assets = assets)
-    }
-}
-
-/**
- * Reverses the JSON string escapes GitHub applies to a release body.
- *
- * Without this, a release note containing a quote arrives as `\"` and a newline
- * as the two characters `\` and `n` — which renders as literal `\n` in the
- * update dialog instead of a line break.
- */
-private fun unescapeJson(raw: String): String {
-    val out = StringBuilder(raw.length)
-    var i = 0
-    while (i < raw.length) {
-        val c = raw[i]
-        if (c == '\\' && i + 1 < raw.length) {
-            when (val next = raw[i + 1]) {
-                'n' -> { out.append('\n'); i += 2; continue }
-                'r' -> { i += 2; continue }
-                't' -> { out.append('\t'); i += 2; continue }
-                '"' -> { out.append('"'); i += 2; continue }
-                '\\' -> { out.append('\\'); i += 2; continue }
-                '/' -> { out.append('/'); i += 2; continue }
-                'u' -> {
-                    // \uXXXX — the only form GitHub uses for non-ASCII.
-                    if (i + 5 < raw.length) {
-                        val hex = raw.substring(i + 2, i + 6)
-                        hex.toIntOrNull(16)?.let { out.append(it.toChar()) }
-                        i += 6
-                        continue
-                    }
-                    out.append(next)
-                    i += 2
-                    continue
-                }
-                else -> { out.append(next); i += 2; continue }
-            }
-        }
-        out.append(c)
-        i++
-    }
-    return out.toString()
-}
-
-/**
- * Extracts the asset list from one release's slice of the feed.
- *
- * The split is on `"name":` within the assets array, and each asset's URL and
- * size are read by regex from the text that follows its name. A field ordering
- * that puts `name` last would break this, which is why the asset slice is
- * narrowed to the `"assets"` array first: anything outside it — including
- * another release's fields, since a release's slice runs to the next
- * `tag_name` — is not an asset.
- */
-private fun parseAssets(obj: String): List<Release.Asset> {
-    val assetsStart = obj.indexOf("\"assets\"")
-    if (assetsStart < 0) return emptyList()
-    // Bounded at the `]` that closes the assets array, not the first `]` after
-    // the key: a label or asset name carrying `]` ended the slice there, hid
-    // the `.apk` asset after it, and the check then reported "no update
-    // available" over a release that had one. Brackets inside a JSON string
-    // literal do not open or close the array, so the scan skips literals.
-    var depth = 0
-    var inString = false
-    var assetsEnd = -1
-    var i = assetsStart
-    while (i < obj.length && assetsEnd < 0) {
-        val c = obj[i]
-        when {
-            inString -> if (c == '\\') i++ else if (c == '"') inString = false
-            c == '"' -> inString = true
-            c == '[' -> depth++
-            c == ']' && depth > 0 -> {
-                depth--
-                if (depth == 0) assetsEnd = i + 1
-            }
-        }
-        i++
-    }
-    val assetsBlock = if (assetsEnd < 0) obj.substring(assetsStart) else obj.substring(assetsStart, assetsEnd)
-
-    return assetsBlock.split(Regex("\"name\""))
-        .drop(1)
-        .mapNotNull { asset ->
-            val name = Regex("\\s*:\\s*\"([^\"]+)\"").find(asset)?.groupValues?.get(1)
-                ?: return@mapNotNull null
-            val url = Regex("\"browser_download_url\"\\s*:\\s*\"([^\"]+)\"")
-                .find(asset)?.groupValues?.get(1) ?: return@mapNotNull null
-            val size = Regex("\"size\"\\s*:\\s*(\\d+)")
-                .find(asset)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
-            Release.Asset(name, url, size)
-        }
+        },
+        assets = assets,
+    )
 }
