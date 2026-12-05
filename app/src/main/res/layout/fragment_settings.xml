@@ -158,6 +158,57 @@
                         android:text="@string/data_dir_no_db"
                         android:textAppearance="?attr/textAppearanceBodySmall"
                         android:textColor="?android:attr/textColorSecondary" />
+
+                    <!--
+                     Database stats and maintenance. The gateway owns the
+                     SQLite file - the app copies it for backups and never
+                     opens it - so this row reads what the gateway reports
+                     about it and offers the two writes the gateway exposes:
+                     vacuum to return free pages to storage, and prune to
+                     drop usage rows past the retention the gateway is
+                     configured with. Both are confirmed, run with the
+                     buttons inert, and report the gateway's own answer or
+                     its refusal - never a number this app invented.
+                    -->
+                    <TextView
+                        android:id="@+id/db_stats_line"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:textAppearance="?attr/textAppearanceBodySmall"
+                        android:textColor="?android:attr/textColorSecondary" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:orientation="horizontal">
+
+                        <Button
+                            android:id="@+id/button_db_vacuum"
+                            style="@style/Widget.App.Button.Compact.Secondary"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="@string/db_vacuum" />
+
+                        <Button
+                            android:id="@+id/button_db_prune"
+                            style="@style/Widget.App.Button.Compact.Secondary"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="8dp"
+                            android:layout_weight="1"
+                            android:text="@string/db_prune" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/db_maintenance_status"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:textAppearance="?attr/textAppearanceBodySmall"
+                        android:textColor="?android:attr/textColorSecondary" />
                 </LinearLayout>
 
                 <!-- Bind port. Below the data directory and above the tunnels it

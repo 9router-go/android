@@ -1,0 +1,158 @@
+package go.ninerouter.app
+
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * Pins the database-maintenance surface: the numbers the gateway reports
+ * about its own SQLite file, the two maintenance writes it exposes, the
+ * routes they travel, and the formatting the Settings row renders them
+ * with.
+ *
+ * The fixtures are the shapes the upstream handlers write — `repo.
+ * GetDatabaseStats` (`internal/db/usage_retention.go`),
+ * `HandleVacuumDatabase` and `HandlePruneUsageHistory`
+ * (`internal/handlers/dashboard/`) — not an invented convenient one. Every
+ * one of these fails silently: a field named differently here parses as 0
+ * or "" and the row shows an empty database over a gateway that answered.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class DatabaseMaintenanceTest {
+
+    /**
+     * `GET /api/settings/database/stats` answers the stats struct verbatim,
+     * byte counts included — the two sizes an operator decides with and the
+     * two tables the usage pages read.
+     */
+    @Test
+    fun `database stats read the gateway field names`() {
+        val payload = JSONObject(
+            """
+            {
+              "databaseSizeBytes": 18744474,
+              "reclaimableBytes": 1048576,
+              "requestDetailsCount": 120400,
+              "usageHistoryCount": 3402110,
+              "usageHistoryOldestTimestamp": "2025-12-06T09:14:22Z",
+              "usageHistoryNewestTimestamp": "2026-12-06T08:01:07Z"
+            }
+            """.trimIndent(),
+        )
+
+        val stats = DatabaseStats.from(payload)
+
+        assertEquals(18_744_474L, stats.databaseSizeBytes)
+        assertEquals(1_048_576L, stats.reclaimableBytes)
+        assertEquals(120_400, stats.requestDetailsCount)
+        assertEquals(3_402_110, stats.usageHistoryCount)
+        assertEquals("2025-12-06T09:14:22Z", stats.usageHistoryOldestTimestamp)
+        assertEquals("2026-12-06T08:01:07Z", stats.usageHistoryNewestTimestamp)
+    }
+
+    /**
+     * A gateway on Postgres has no page metrics to report and still answers
+     * the row counts: the missing sizes parse as zero rather than throwing
+     * the whole read away.
+     */
+    @Test
+    fun `database stats without the sizing fields keep the row counts`() {
+        val stats = DatabaseStats.from(
+            JSONObject("""{"requestDetailsCount": 5, "usageHistoryCount": 9}"""),
+        )
+
+        assertEquals(0L, stats.databaseSizeBytes)
+        assertEquals(0L, stats.reclaimableBytes)
+        assertEquals(5, stats.requestDetailsCount)
+        assertEquals(9, stats.usageHistoryCount)
+    }
+
+    /**
+     * Vacuum answers the file as it stands after the rewrite, plus what is
+     * still free — the before/after pair that says whether the vacuum did
+     * anything.
+     */
+    @Test
+    fun `vacuum answers the size after the run and what is left to reclaim`() {
+        val vacuum = VacuumResult.from(
+            JSONObject(
+                """{"success": true, "databaseSizeBytes": 17694720, "reclaimableBytes": 0}""",
+            ),
+        )
+
+        assertTrue(vacuum.success)
+        assertEquals(17_694_720L, vacuum.databaseSizeBytes)
+        assertEquals(0L, vacuum.reclaimableBytes)
+    }
+
+    /**
+     * Prune answers the ledger rows removed and the token total carried
+     * into the per-key budgets they left behind — a count with no carried
+     * figure would make a large prune read as a small one.
+     */
+    @Test
+    fun `prune usage answers the rows removed and the tokens carried forward`() {
+        val prune = PruneUsageResult.from(
+            JSONObject(
+                """
+                {
+                  "success": true, "dryRun": false, "pruned": 84321,
+                  "carriedTokens": 1204000, "cutoff": "2026-09-06T00:00:00Z"
+                }
+                """.trimIndent(),
+            ),
+        )
+
+        assertTrue(prune.success)
+        assertFalse(prune.dryRun)
+        assertEquals(84_321, prune.pruned)
+        assertEquals(1_204_000L, prune.carriedTokens)
+        assertEquals("2026-09-06T00:00:00Z", prune.cutoff)
+    }
+
+    /**
+     * The three routes are the gateway's spellings (`internal/handlers/
+     * router.go`): a renamed path here is a 404 on a gateway that is up,
+     * which reads as a broken database rather than a typo.
+     */
+    @Test
+    fun `the maintenance routes are the gateway's own spellings`() {
+        assertEquals("/api/settings/database/stats", DashboardApi.PATH_DATABASE_STATS)
+        assertEquals("/api/settings/database/vacuum", DashboardApi.PATH_DATABASE_VACUUM)
+        assertEquals("/api/settings/database/prune-usage", DashboardApi.PATH_DATABASE_PRUNE_USAGE)
+    }
+
+    /**
+     * Byte counts render in the unit an operator reads: plain bytes under
+     * a KiB, one decimal below ten of a unit and none above.
+     */
+    @Test
+    fun `byte counts render in the unit an operator reads`() {
+        assertEquals("0 B", humanBytes(0))
+        assertEquals("999 B", humanBytes(999))
+        assertEquals("1.0 KB", humanBytes(1_024))
+        assertEquals("1.4 MB", humanBytes(1_468_006))
+        assertEquals("18 MB", humanBytes(18_744_474))
+    }
+
+    /**
+     * The reclaimable share is the free pages over the file, rounded, and
+     * never outside 0–100 — a gateway reporting more free than allocated
+     * must not paint "118% reclaimable".
+     */
+    @Test
+    fun `reclaimable share is the free pages over the file`() {
+        assertEquals(0, reclaimablePercent(0, 0))
+        assertEquals(0, reclaimablePercent(200, 0))
+        assertEquals(6, reclaimablePercent(18_744_474, 1_048_576))
+        assertEquals(25, reclaimablePercent(200, 50))
+        assertEquals(100, reclaimablePercent(100, 100))
+        assertEquals(100, reclaimablePercent(100, 400))
+    }
+}

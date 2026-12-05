@@ -135,6 +135,16 @@ class SettingsFragment : Fragment() {
     private var dataDirQuery = ""
     private lateinit var backupDbButton: Button
     private lateinit var restoreDbButton: Button
+
+    /**
+     * The database-maintenance row: the gateway's own measurement of its
+     * SQLite file, the two writes the gateway exposes, and the status line
+     * they report into.
+     */
+    private lateinit var dbStatsLine: TextView
+    private lateinit var dbVacuumButton: Button
+    private lateinit var dbPruneButton: Button
+    private lateinit var dbMaintenanceStatus: TextView
     private lateinit var dataDirStatus: TextView
     private lateinit var dataDirStore: DataDirStore
 
@@ -401,6 +411,12 @@ class SettingsFragment : Fragment() {
         })
         backupDbButton = view.findViewById(R.id.button_backup_db)
         restoreDbButton = view.findViewById(R.id.button_restore_db)
+        dbStatsLine = view.findViewById(R.id.db_stats_line)
+        dbVacuumButton = view.findViewById(R.id.button_db_vacuum)
+        dbPruneButton = view.findViewById(R.id.button_db_prune)
+        dbMaintenanceStatus = view.findViewById(R.id.db_maintenance_status)
+        dbVacuumButton.setOnClickListener { confirmVacuum() }
+        dbPruneButton.setOnClickListener { confirmPrune() }
         dataDirStatus = view.findViewById(R.id.data_dir_status)
         dataDirStore = DataDirStore(requireContext())
         buildDataDirRows()
@@ -589,6 +605,11 @@ class SettingsFragment : Fragment() {
         // backgrounded, and a switch that still showed the app's last write
         // would be a control lying about what the other surface is set to.
         if (::displayPrefs.isInitialized) refreshDisplayPrefs()
+        // The database row asks the gateway how big its file is and what a
+        // vacuum would return: both change with traffic and with the
+        // dashboard's own maintenance, so a number read once at open would
+        // be stale the moment the operator came back to it.
+        if (::dbStatsLine.isInitialized) refreshDbStats()
         // Dashboard settings are read fresh on every resume: the dashboard on a
         // desktop can have changed them while this screen was backgrounded, and
         // a stale form saved back would overwrite that change.
@@ -1757,6 +1778,157 @@ class SettingsFragment : Fragment() {
                 is DataDirBackup.Result.Exported -> Unit
             }
         }
+    }
+
+    /**
+     * Reads the gateway's own measurement of its database file into the row.
+     *
+     * The gateway owns the SQLite file — this screen copies it for backups
+     * and never opens it — so the size, the free pages and the row counts
+     * on screen are the gateway's, the same numbers its dashboard shows. A
+     * gateway that cannot answer gets its own sentence on the row rather
+     * than a zero pretending to be a measurement.
+     */
+    private fun refreshDbStats() {
+        dbStatsLine.text = getString(R.string.db_stats_loading)
+        viewLifecycleOwner.lifecycleScope.launch {
+            when (val result = DashboardApi(requireContext()).databaseStats()) {
+                is ApiClient.Result.Ok -> {
+                    if (view == null) return@launch
+                    val stats = DatabaseStats.from(result.body)
+                    dbStatsLine.text = getString(
+                        R.string.db_stats_line,
+                        humanBytes(stats.databaseSizeBytes),
+                        humanBytes(stats.reclaimableBytes),
+                        reclaimablePercent(stats.databaseSizeBytes, stats.reclaimableBytes),
+                        stats.requestDetailsCount,
+                        stats.usageHistoryCount,
+                    )
+                }
+                else -> {
+                    if (view == null) return@launch
+                    dbStatsLine.text = getString(R.string.db_stats_unavailable, dbFailureReason(result))
+                }
+            }
+        }
+    }
+
+    /** The gateway's own sentence for a failed call, never an invented one. */
+    private fun dbFailureReason(result: ApiClient.Result): String = when (result) {
+        is ApiClient.Result.Refused -> result.message
+        is ApiClient.Result.Unreachable -> result.reason
+        is ApiClient.Result.Unauthorized -> "the gateway rejected this app's token"
+        else -> "the gateway did not answer"
+    }
+
+    /**
+     * Asks before the vacuum, then runs it.
+     *
+     * Vacuum is not destructive — it rewrites the file so free pages return
+     * to storage — but it holds the database while it runs, so the operator
+     * is told that before the buttons go inert rather than after.
+     */
+    private fun confirmVacuum() {
+        MaterialAlertDialogBuilder(requireContext())
+            .setTitle(R.string.db_vacuum_confirm_title)
+            .setMessage(R.string.db_vacuum_confirm_body)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.db_vacuum) { _, _ -> vacuumDatabase() }
+            .show()
+    }
+
+    /**
+     * Asks before the prune, then runs it.
+     *
+     * The confirmation is not ceremony: the prune deletes usage rows the
+     * gateway's retention window has expired, and the gateway applies its
+     * own configured window — this screen neither chooses the rows nor
+     * keeps a copy of them.
+     */
+    private fun confirmPrune() {
+        MaterialAlertDialogBuilder(requireContext())
+            .setTitle(R.string.db_prune_confirm_title)
+            .setMessage(R.string.db_prune_confirm_body)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.db_prune) { _, _ -> pruneUsageHistory() }
+            .show()
+    }
+
+    /**
+     * VACUUMs through the gateway, then re-reads the row.
+     *
+     * The answer carries the file as it stands after the rewrite, so the
+     * status line states the result and the row above it refreshes to
+     * agree — the before/after pair is what says the vacuum worked.
+     */
+    private fun vacuumDatabase() {
+        setDbActionsInFlight(getString(R.string.db_vacuum_running))
+        viewLifecycleOwner.lifecycleScope.launch {
+            val result = DashboardApi(requireContext()).vacuumDatabase()
+            if (view == null) return@launch
+            when (result) {
+                is ApiClient.Result.Ok -> {
+                    val vacuum = VacuumResult.from(result.body)
+                    dbMaintenanceStatus.text = if (vacuum.success) {
+                        getString(
+                            R.string.db_vacuum_done,
+                            humanBytes(vacuum.databaseSizeBytes),
+                            humanBytes(vacuum.reclaimableBytes),
+                        )
+                    } else {
+                        getString(R.string.db_action_failed, "the gateway reported no success")
+                    }
+                }
+                else ->
+                    dbMaintenanceStatus.text = getString(R.string.db_action_failed, dbFailureReason(result))
+            }
+            setDbActionsInFlight(null)
+            refreshDbStats()
+        }
+    }
+
+    /**
+     * Prunes the usage ledger past the gateway's retention, then re-reads
+     * the row.
+     *
+     * No window is sent: retention is the operator's policy, which the
+     * gateway already stores, and a gateway configured to keep the ledger
+     * forever refuses with the sentence that says so — which this row shows
+     * rather than picking a window of its own.
+     */
+    private fun pruneUsageHistory() {
+        setDbActionsInFlight(getString(R.string.db_prune_running))
+        viewLifecycleOwner.lifecycleScope.launch {
+            val result = DashboardApi(requireContext()).pruneUsageHistory()
+            if (view == null) return@launch
+            when (result) {
+                is ApiClient.Result.Ok -> {
+                    val prune = PruneUsageResult.from(result.body)
+                    dbMaintenanceStatus.text = if (prune.success) {
+                        getString(R.string.db_prune_done, prune.pruned)
+                    } else {
+                        getString(R.string.db_action_failed, "the gateway reported no success")
+                    }
+                }
+                else ->
+                    dbMaintenanceStatus.text = getString(R.string.db_action_failed, dbFailureReason(result))
+            }
+            setDbActionsInFlight(null)
+            refreshDbStats()
+        }
+    }
+
+    /**
+     * Holds both buttons inert while a gateway write runs.
+     *
+     * Vacuum holds the database while it rewrites the file, so a second tap
+     * mid-run is a second write queued behind the first — and the status
+     * line is the only honest "working" state the row has.
+     */
+    private fun setDbActionsInFlight(running: String?) {
+        dbVacuumButton.isEnabled = running == null
+        dbPruneButton.isEnabled = running == null
+        dbMaintenanceStatus.text = running.orEmpty()
     }
 
     /**

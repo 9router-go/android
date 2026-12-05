@@ -68,6 +68,14 @@ class SettingsLayoutTest {
         view.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.field_cfzone)
         view.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.field_domain)
         view.findViewById<TextView>(R.id.tunnel_hint)
+        // The database-maintenance row: the stats line, the two
+        // gateway-owned writes and the status line they report into. The
+        // layout compiles with any of them missing, and the fragment's
+        // findViewById then returns null on the first tap.
+        view.findViewById<TextView>(R.id.db_stats_line)
+        view.findViewById<Button>(R.id.button_db_vacuum)
+        view.findViewById<Button>(R.id.button_db_prune)
+        view.findViewById<TextView>(R.id.db_maintenance_status)
         // The Tailscale half of the same card: the auth key field and the two
         // verbs that start and stop the node.
         view.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.ts_key)

@@ -74,6 +74,39 @@ class DashboardApi(
      */
     suspend fun updateSettings(patch: JSONObject): ApiClient.Result = api.put("/api/settings", patch)
 
+    // ── Database maintenance ─────────────────────────────────────────
+    //
+    // The gateway owns the SQLite file: the app copies it for backups
+    // ([DataDirBackup]) and never opens it. These three are the reads and
+    // writes the gateway exposes about that file — what it measures, and
+    // the two maintenance acts: vacuum the free pages back to storage, and
+    // prune the usage ledger past retention. Both writes are the
+    // gateway's own; the app asks and renders the answer or the refusal.
+
+    /** The gateway's measurement of its own database file. */
+    suspend fun databaseStats(): ApiClient.Result = api.get(PATH_DATABASE_STATS)
+
+    /**
+     * VACUUMs the file, answering with the size after the rewrite.
+     *
+     * Long-budget on purpose: the gateway bounds the rewrite at five
+     * minutes, and a client that gave up at thirty seconds would report a
+     * failure over a vacuum still running.
+     */
+    suspend fun vacuumDatabase(): ApiClient.Result =
+        api.postLong(PATH_DATABASE_VACUUM, JSONObject())
+
+    /**
+     * Prunes the usage ledger past the gateway's configured retention.
+     *
+     * No `days` is sent: the window is the operator's policy, which the
+     * gateway already stores — its 400 names the setting when retention is
+     * off — and a window invented here would be a second policy the
+     * dashboard cannot see.
+     */
+    suspend fun pruneUsageHistory(): ApiClient.Result =
+        api.postLong(PATH_DATABASE_PRUNE_USAGE, JSONObject())
+
     // ── Tunnel (Cloudflare) ─────────────────────────────────────────────
 
     suspend fun tunnelStatus(): EndpointTunnelStatus = when (val r = api.get("/api/tunnel/status")) {
@@ -516,6 +549,20 @@ class DashboardApi(
          * (internal/handlers/dashboard/routes.go), not under `/api/connections/`.
          */
         internal const val PATH_CONNECTION_USAGE = "/api/usage/"
+
+        /**
+         * The gateway's three database-maintenance routes
+         * (internal/handlers/router.go).
+         *
+         * Pinned as constants for the same reason as the two above: a
+         * misspelling here is a 404 on a gateway that is up, which reads
+         * as "no database" rather than a typo. `prune-usage`, not `prune`:
+         * both exist upstream, and they prune different tables — the usage
+         * ledger is the one this app's screens read.
+         */
+        internal const val PATH_DATABASE_STATS = "/api/settings/database/stats"
+        internal const val PATH_DATABASE_VACUUM = "/api/settings/database/vacuum"
+        internal const val PATH_DATABASE_PRUNE_USAGE = "/api/settings/database/prune-usage"
 
         /**
          * Percent-encodes a query value.
@@ -2352,6 +2399,81 @@ data class ModelBreakerRow(
             arr ?: return emptyList()
             return (0 until arr.length()).map { from(arr.getJSONObject(it)) }
         }
+    }
+}
+
+// ── Database maintenance ───────────────────────────────────────────────
+
+/**
+ * The gateway's measurement of its own database file, written verbatim by
+ * `repo.GetDatabaseStats` (internal/db/usage_retention.go).
+ *
+ * The two byte counts are the file as SQLite accounts it — allocated
+ * pages, and the free pages a vacuum would return — so a phone whose
+ * storage is full gets a number instead of a shrug. The row counts are
+ * the two tables the usage pages read. On a Postgres gateway the sizing
+ * block is skipped upstream and both sizes arrive as zero.
+ */
+data class DatabaseStats(
+    val databaseSizeBytes: Long = 0,
+    val reclaimableBytes: Long = 0,
+    val requestDetailsCount: Int = 0,
+    val usageHistoryCount: Int = 0,
+    val usageHistoryOldestTimestamp: String = "",
+    val usageHistoryNewestTimestamp: String = "",
+) {
+    companion object {
+        fun from(body: JSONObject): DatabaseStats = DatabaseStats(
+            databaseSizeBytes = body.optLong("databaseSizeBytes", 0),
+            reclaimableBytes = body.optLong("reclaimableBytes", 0),
+            requestDetailsCount = body.optInt("requestDetailsCount", 0),
+            usageHistoryCount = body.optInt("usageHistoryCount", 0),
+            usageHistoryOldestTimestamp = body.optString("usageHistoryOldestTimestamp", ""),
+            usageHistoryNewestTimestamp = body.optString("usageHistoryNewestTimestamp", ""),
+        )
+    }
+}
+
+/**
+ * What `POST /api/settings/database/vacuum` answers: the file as it stands
+ * after the rewrite. `reclaimableBytes` is what free space remains — zero
+ * on a healthy vacuum is the answer an operator wants.
+ */
+data class VacuumResult(
+    val success: Boolean,
+    val databaseSizeBytes: Long,
+    val reclaimableBytes: Long,
+) {
+    companion object {
+        fun from(body: JSONObject) = VacuumResult(
+            success = body.optBoolean("success", false),
+            databaseSizeBytes = body.optLong("databaseSizeBytes", 0),
+            reclaimableBytes = body.optLong("reclaimableBytes", 0),
+        )
+    }
+}
+
+/**
+ * What `POST /api/settings/database/prune-usage` answers: the ledger rows
+ * removed, and the token total carried into the per-key budgets they left
+ * behind — a count without the carried figure would make a large prune
+ * read as a small one.
+ */
+data class PruneUsageResult(
+    val success: Boolean,
+    val dryRun: Boolean,
+    val pruned: Int,
+    val carriedTokens: Long,
+    val cutoff: String,
+) {
+    companion object {
+        fun from(body: JSONObject) = PruneUsageResult(
+            success = body.optBoolean("success", false),
+            dryRun = body.optBoolean("dryRun", false),
+            pruned = body.optInt("pruned", 0),
+            carriedTokens = body.optLong("carriedTokens", 0),
+            cutoff = body.optString("cutoff", ""),
+        )
     }
 }
 
