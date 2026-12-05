@@ -220,13 +220,6 @@ class DashboardApi(
 
     // ── Usage ───────────────────────────────────────────────────────────
 
-    /** The compact totals the Usage KPI cards render. */
-    suspend fun usageStats(period: String = "24h"): UsageStats =
-        when (val r = api.get("/api/usage/stats?period=$period")) {
-            is ApiClient.Result.Ok -> UsageStats.from(r.body)
-            else -> UsageStats.empty()
-        }
-
     /**
      * The full usage payload: the totals plus success rate, cost, the
      * per-provider and per-model breakdowns, and the recent request feed.
@@ -236,15 +229,6 @@ class DashboardApi(
             is ApiClient.Result.Ok -> UsageDetails.from(r.body)
             else -> UsageDetails.empty()
         }
-
-    /**
-     * The Request Details table's page. The web pins `limit=20` and only
-     * shows pagination past 50 rows, so the page size is a constant here
-     * rather than a caller's guess.
-     */
-    suspend fun usageRequestDetails(period: String = "24h", offset: Int = 0, limit: Int = DETAILS_LIMIT):
-        RequestDetailsPage =
-        usageRequestDetailsRead(period, offset, limit).page
 
     /**
      * The same read with the transport's own answer beside the page.
@@ -266,10 +250,6 @@ class DashboardApi(
     suspend fun usageRequestDetail(id: String): JSONObject? =
         (api.get("/api/usage/request-details/${android.net.Uri.encode(id)}")
             as? ApiClient.Result.Ok)?.body?.requestDetailBody()
-
-    /** The prompt/semantic cache stats plus their hourly trend and tables. */
-    suspend fun cacheStats(period: String = "24h"): JSONObject? =
-        (api.get("/api/cache?period=$period") as? ApiClient.Result.Ok)?.body
 
 // ── Semantic cache: entries, one delete, invalidate by model ─────────
 
@@ -594,22 +574,6 @@ class DashboardApi(
 
     // ── Console logs ────────────────────────────────────────────────────
 
-    /**
-     * The gateway's live console-log level, or null when it did not answer.
-     *
-     * The gateway reads `LOG_LEVEL` once at init, which is why the app's own
-     * debug switch only takes effect on a restart. This route is the runtime
-     * half: `GET /api/translator/console-logs/level` answers
-     * `{"success":true,"level":…}` and `PUT` on the same path sets it without
-     * a restart. The auth is the dashboard session or the local CLI token,
-     * which [ApiClient] already sends.
-     */
-    suspend fun consoleLogLevel(): String? =
-        when (val r = api.get("/api/translator/console-logs/level")) {
-            is ApiClient.Result.Ok -> r.body.optString("level", "").ifEmpty { null }
-            else -> null
-        }
-
     /** True when the gateway accepted the level. */
     suspend fun setConsoleLogLevel(level: String): Boolean =
         when (val r = api.put("/api/translator/console-logs/level", JSONObject().put("level", level))) {
@@ -634,10 +598,6 @@ class DashboardApi(
             is ApiClient.Result.Ok -> ModelHealth.from(r.body)
             else -> ModelHealth.empty()
         }
-
-    /** Saves the model-health switches. The gateway merges the patch. */
-    suspend fun saveModelHealth(patch: JSONObject): ApiClient.Result =
-        api.put("/api/models/health", patch)
 
 // ── Resilience: model breakers ──────────────────────────────────────
 
@@ -715,10 +675,6 @@ class DashboardApi(
     /** The tail of the headroom install log, for the on-screen preview. */
     suspend fun headroomLog(): ApiClient.Result = api.get(HEADROOM_LOG)
 
-    // ── Console Log ─────────────────────────────────────────────────────
-
-    suspend fun consoleLogs(): ApiClient.Result = api.get("/api/translator/console-logs")
-
     // ── Security ────────────────────────────────────────────────────────
 
     /**
@@ -741,14 +697,6 @@ class DashboardApi(
     }
 
     /**
-     * Re-wraps every data-encryption key under [masterKey] (a base64 32-byte
-     * value). The gateway answers 400 while the vault is disabled, and reports
-     * `{status, rewrapped, failures}` on success.
-     */
-    suspend fun rotateVault(masterKey: String): ApiClient.Result =
-        api.post("/api/vault/rotate", JSONObject().put("masterKey", masterKey))
-
-    /**
      * Lists the guardrail policies of one scope. The gateway's list route
      * requires `scope` (global/provider/model/chain/apikey) and hides nothing:
      * policies bound to a single provider or key live under their own scope
@@ -759,12 +707,6 @@ class DashboardApi(
             is ArrayResult.Ok -> GuardrailPolicy.listFrom(r.items)
             else -> emptyList()
         }
-
-    suspend fun createGuardrailPolicy(body: JSONObject): ApiClient.Result =
-        api.post("/api/guardrails/policies", body)
-
-    suspend fun deleteGuardrailPolicy(id: String): ApiClient.Result =
-        api.delete("/api/guardrails/policies/$id")
 
     /** The guardrail audit log: the last [limit] decisions the engine made. */
     suspend fun guardrailLogs(limit: Int = 50): List<GuardrailLog> =
@@ -822,10 +764,6 @@ class DashboardApi(
         else -> emptyList()
     }
 
-    suspend fun createPlan(body: JSONObject): ApiClient.Result = api.post("/api/plans", body)
-
-    suspend fun deletePlan(id: String): ApiClient.Result = api.delete(planUrl(id))
-
     /**
      * One plan as the gateway stores it, for the edit sheet that opens from a
      * row of [plans].
@@ -876,38 +814,7 @@ class DashboardApi(
             else -> emptyList()
         }
 
-    suspend fun createProxyPool(body: JSONObject): ApiClient.Result = api.post("/api/proxy-pools", body)
-
-    /**
-     * Updates a pool. The dashboard's row toggle sends `{isActive}` alone and
-     * the edit form sends the whole payload, so the body is left to the caller
-     * rather than assembled from a half-known field set.
-     */
-    suspend fun updateProxyPool(id: String, body: JSONObject): ApiClient.Result =
-        api.put("/api/proxy-pools/$id", body)
-
-    suspend fun deleteProxyPool(id: String): ApiClient.Result = api.delete("/api/proxy-pools/$id")
-
     suspend fun testProxyPool(id: String): ApiClient.Result = api.post("/api/proxy-pools/$id/test")
-
-    // ── Proxy Pools: relay deployment ────────────────────────────────────
-    //
-    // The four edge relays, one endpoint each. Every one takes a
-    // single-use credential and returns a `deployUrl` (or `proxyUrl`) the
-    // operator can copy; none of them stores the token, so the caller sends
-    // exactly what the dashboard's form sends and nothing more.
-
-    suspend fun deployVercelRelay(body: JSONObject): ApiClient.Result =
-        api.post("/api/proxy-pools/vercel-deploy", body)
-
-    suspend fun deployCloudflareRelay(body: JSONObject): ApiClient.Result =
-        api.post("/api/proxy-pools/cloudflare-deploy", body)
-
-    suspend fun deployDenoRelay(body: JSONObject): ApiClient.Result =
-        api.post("/api/proxy-pools/deno-deploy", body)
-
-    suspend fun deployNetlifyRelay(body: JSONObject): ApiClient.Result =
-        api.post("/api/proxy-pools/netlify-deploy", body)
 
     // ── CLI Tools ───────────────────────────────────────────────────────
 
