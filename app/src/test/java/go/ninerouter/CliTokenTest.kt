@@ -151,4 +151,44 @@ class CliTokenTest {
             cliTokenCacheKey(File("/data/dir-two"), longArrayOf(1_700_000_000_000L, 1_700_000_000_500L)),
         )
     }
+/**
+ * The graceful stop derives its credential through the same function as every
+ * native screen.
+ *
+ * GatewayStop used to carry its own copy of the formula — same salt, same
+ * truncation, uncached, and through the platform's default charset where the
+ * shared one pins UTF-8. The failure that copy risks is not a test failure:
+ * the native screens keep working through [CliTokenDerive] while the stop
+ * answers 401 and the caller falls back to `destroy()`, the SIGKILL cut of a
+ * SQLite write. This test pins the stop path to the gateway's vector directly,
+ * so a drift here cannot hide behind a copy that is only ever pinned against
+ * itself.
+ */
+@Test
+fun `the graceful stop derives the gateway token`() {
+    val dataDir = java.nio.file.Files.createTempDirectory("gateway-stop").toFile()
+    File(dataDir, "auth").mkdirs()
+    File(dataDir, "machine-id").writeText("0123456789abcdef")
+    File(dataDir, "auth/cli-secret")
+        .writeText("fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210")
+
+    assertEquals("9f0c1508f12f88f9", GatewayStop.deriveToken(dataDir))
+}
+
+/**
+ * An absent file derives nothing. The gateway writes both files on its first
+ * boot, and a stop requested before that must not present a token the gateway
+ * would refuse — an empty one sends request() to the destroy() fallback, which
+ * is the honest path for a gateway that never finished booting.
+ */
+@Test
+fun `an incomplete credential derives no token`() {
+    val dataDir = java.nio.file.Files.createTempDirectory("gateway-stop").toFile()
+    File(dataDir, "auth").mkdirs()
+    File(dataDir, "machine-id").writeText("0123456789abcdef")
+    assertEquals("", GatewayStop.deriveToken(dataDir))
+
+    val both = java.nio.file.Files.createTempDirectory("gateway-stop").toFile()
+    assertEquals("", GatewayStop.deriveToken(both))
+}
 }
