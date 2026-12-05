@@ -89,6 +89,7 @@ class HomeFragment : Fragment() {
     private lateinit var headroomStop: Button
     private lateinit var headroomRestart: Button
     private lateinit var modelHealth: ModelHealthSection
+    private lateinit var cache: CacheSection
 
     /**
      * Reads the publisher's state straight from the gateway, for the address
@@ -292,6 +293,11 @@ class HomeFragment : Fragment() {
             viewLifecycleOwner.lifecycleScope,
             view.findViewById(R.id.model_health_card),
         )
+        cache = CacheSection(
+            requireContext(),
+            viewLifecycleOwner.lifecycleScope,
+            view.findViewById(R.id.cache_card),
+        )
         return view
     }
 
@@ -317,6 +323,7 @@ class HomeFragment : Fragment() {
         loadPlans()
         loadHeadroom()
         modelHealth.start()
+        cache.start()
         loadCliTools()
         requireView().findViewById<com.google.android.material.button.MaterialButton>(
             R.id.api_keys_create,
@@ -1797,6 +1804,9 @@ class HomeFragment : Fragment() {
         // provider that starts failing does it on its own schedule - so the
         // rows are re-read rather than trusted from what was last drawn.
         modelHealth.start()
+        // Same reason: an entry invalidated from the dashboard while this
+        // screen was in the background is a row the gateway no longer has.
+        cache.start()
         // Same reason: a CLI installed on the gateway's host while this screen
         // was in the background has to show up as installed on resume.
         loadCliTools()

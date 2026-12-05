@@ -1,0 +1,232 @@
+package go.ninerouter.app
+
+import android.view.View
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.appcompat.view.ContextThemeWrapper
+import com.google.android.material.button.MaterialButton
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import go.ninerouter.app.R
+
+/**
+ * Pins the parsing of the semantic-cache entry list and the shape of the
+ * invalidate body - the two reads and the one write this app adds against
+ * the gateway's cache routes.
+ *
+ * All fail silently: `hit_count` and `tokens_saved` are snake_case on this
+ * route alone while every other route this client reads is camelCase, so a
+ * parser written from the house habit reads 0 for both - the two numbers
+ * that decide whether an entry is worth its slot. The fixtures are the
+ * shapes the upstream handlers write
+ * (`internal/handlers/dashboard/cache.go`,
+ * `internal/semanticcache/types.go`), not an invented convenient one.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class CacheEntriesTest {
+
+    /**
+     * `GET /api/cache/entries` answers `{"entries":[…],"pagination":{…}}`
+     * (`cache.go` HandleGetCacheEntries), with the entry's fields written
+     * snake_case by `semanticcache.EntryMeta`. A row's `id` and `signature`
+     * are both optional at the store's discretion, and the delete route
+     * takes either - so both halves of the identity are pinned, and the row
+     * missing one is parsed rather than dropped.
+     */
+    @Test
+    fun `entries parse with the gateway field names, id and signature halves`() {
+        val payload = JSONObject(
+            """
+            {
+              "entries": [
+                {"id": "e1", "signature": "sig-1", "model": "claude-sonnet-4",
+                 "hit_count": 7, "tokens_saved": 4200,
+                 "created_at": "2026-12-01T10:00:00Z", "expires_at": "2026-12-02T10:00:00Z"},
+                {"signature": "sig-2", "model": "gpt-5",
+                 "hit_count": 0, "tokens_saved": 0,
+                 "created_at": "2026-12-03T10:00:00Z", "expires_at": "2026-12-04T10:00:00Z"},
+                {"id": "e3", "model": "glm-5",
+                 "hit_count": 3, "tokens_saved": 900,
+                 "created_at": "2026-12-05T10:00:00Z", "expires_at": "2026-12-06T10:00:00Z"}
+              ],
+              "pagination": {"page": 1, "limit": 20, "total": 3, "totalPages": 1}
+            }
+            """.trimIndent(),
+        )
+
+        val page = CacheEntriesPage.from(payload)
+
+        assertEquals(3, page.entries.size)
+        assertEquals(3, page.total)
+        assertEquals(1, page.page)
+        val first = page.entries[0]
+        assertEquals("e1", first.id)
+        assertEquals("sig-1", first.signature)
+        assertEquals("claude-sonnet-4", first.model)
+        assertEquals(7L, first.hitCount)
+        assertEquals(4200L, first.tokensSaved)
+        assertEquals("2026-12-01T10:00:00Z", first.createdAt)
+        assertEquals("2026-12-02T10:00:00Z", first.expiresAt)
+        // The store assigned a signature and no id: the delete route reads
+        // ?signature= for exactly this row, so the key must be the signature.
+        assertEquals("sig-2", page.entries[1].deleteKey)
+        assertEquals("sig-2", page.entries[1].label)
+        // And the mirror case: an id and no signature.
+        assertEquals("e3", page.entries[2].deleteKey)
+        assertEquals("e3", page.entries[2].label)
+        // A row carrying both names itself to the delete route by its id.
+        assertEquals("e1", first.deleteKey)
+    }
+
+    /**
+     * A disabled semantic cache is the honest empty answer.
+     *
+     * `h.getSemanticCache()` falls back to a disabled cache when the wiring
+     * is absent (`cache.go`), and the gateway answers a normal page for it.
+     * The parser must read that as zero entries rather than as a failure,
+     * and the pagination floor must not render "page 1 of 0" - the gateway
+     * itself floors `ceil(total/limit)` at 1 for the same reason.
+     */
+    @Test
+    fun `empty entries read as an empty page with totalPages floored at one`() {
+        val page = CacheEntriesPage.from(
+            JSONObject(
+                """
+                {"entries": [], "pagination": {"page": 1, "limit": 20, "total": 0, "totalPages": 1}}
+                """.trimIndent(),
+            ),
+        )
+
+        assertTrue(page.entries.isEmpty())
+        assertEquals(0, page.total)
+        assertEquals(1, page.totalPages)
+        assertEquals(0L, page.tokensSaved)
+
+        // A body without the pagination object at all still floors at one
+        // page rather than dividing by zero into a "0 of 0" header.
+        assertEquals(1, CacheEntriesPage.from(JSONObject("{}")).totalPages)
+    }
+
+    /**
+     * `POST /api/cache/semantic/invalidate` answers 400 for a body with
+     * neither `model` nor `prefix` (`cache.go` HandleInvalidateSemanticCache),
+     * so the app refuses the same body locally instead of spending a round
+     * trip. Both fields are trimmed, the gateway trims them too - and an
+     * all-whitespace model would pass a naive emptiness check and hit the
+     * gateway's 400 anyway.
+     */
+    @Test
+    fun `invalidate body carries one trimmed filter and rejects the empty case`() {
+        assertNull(invalidateBody("", ""))
+        assertNull(invalidateBody("   ", "\t"))
+        val modelOnly = invalidateBody(" claude-sonnet-4 ", "")
+        assertEquals("claude-sonnet-4", modelOnly?.optString("model"))
+        assertFalse(modelOnly!!.has("prefix"))
+        val prefixOnly = invalidateBody("", " v1: ")
+        assertEquals("v1:", prefixOnly?.optString("prefix"))
+        assertFalse(prefixOnly!!.has("model"))
+        // Both set: the gateway ANDs them, so the body keeps both.
+        val both = invalidateBody("gpt-5", "v2:")
+        assertEquals("gpt-5", both?.optString("model"))
+        assertEquals("v2:", both?.optString("prefix"))
+    }
+
+    /**
+     * One fixture response, painted through the real section and the real
+     * card layout.
+     *
+     * A parser test alone cannot prove the card answers "which cached prompt
+     * is stale": the rows are built in code, so the claim that matters is
+     * that a parsed response paints one row per entry - signature, hits and
+     * saved tokens - each carrying its delete, and that the empty gateway
+     * answer says so instead of painting nothing. The fixture is the shape
+     * the upstream handler writes, parsed by the same [CacheEntriesPage]
+     * parser the network path uses.
+     */
+    @Test
+    fun `cache rows render from a fixture response, each carrying its delete`() {
+        val view = android.view.LayoutInflater.from(themedContext())
+            .inflate(R.layout.fragment_home, null)
+        val card = view.findViewById<View>(R.id.cache_card)
+        check(card != null) { "the cache card is missing from the home layout" }
+
+        val page = CacheEntriesPage.from(
+            JSONObject(
+                """
+                {
+                  "entries": [
+                    {"id": "e1", "signature": "sig-1", "model": "claude-sonnet-4",
+                     "hit_count": 7, "tokens_saved": 4200,
+                     "created_at": "2026-12-01T10:00:00Z", "expires_at": "2026-12-02T10:00:00Z"},
+                    {"signature": "sig-2", "model": "gpt-5",
+                     "hit_count": 0, "tokens_saved": 0,
+                     "created_at": "2026-12-03T10:00:00Z", "expires_at": "2026-12-04T10:00:00Z"}
+                  ],
+                  "pagination": {"page": 1, "limit": 20, "total": 2, "totalPages": 1}
+                }
+                """.trimIndent(),
+            ),
+        )
+
+        val section = CacheSection(
+            themedContext(),
+            CoroutineScope(Dispatchers.Unconfined),
+            card,
+            DashboardApi(themedContext()),
+        )
+        section.render(page)
+
+        val summary = card.findViewById<TextView>(R.id.cache_summary)
+        check(summary.text.toString().contains("2")) { "summary must count the rows: ${summary.text}" }
+        check(summary.text.toString().contains("4200")) { "summary must total saved tokens: ${summary.text}" }
+
+        val list = card.findViewById<LinearLayout>(R.id.cache_list)
+        check(list.childCount == page.entries.size) {
+            "one row per entry; got ${list.childCount} for ${page.entries.size}"
+        }
+        // The row an operator scans for: the signature, its hits, and the
+        // tokens it has saved - the numbers that say whether it is earning
+        // its slot.
+        val first = list.getChildAt(0) as LinearLayout
+        val firstText = (first.getChildAt(0) as TextView).text.toString()
+        check(firstText.contains("sig-1")) { "first row identity: $firstText" }
+        check(firstText.contains("7 hits")) { "first row hits: $firstText" }
+        check(firstText.contains("4200 tokens saved")) { "first row tokens: $firstText" }
+        // Every row carries its delete, including the signature-only one the
+        // delete route reaches through ?signature=.
+        check(first.childCount == 2) { "a row must offer its delete" }
+        check((list.getChildAt(1) as LinearLayout).childCount == 2) {
+            "a signature-only row is deletable too"
+        }
+        check(card.findViewById<TextView>(R.id.cache_empty).visibility == View.GONE) {
+            "a card with entries must not claim it is empty"
+        }
+        check(card.findViewById<MaterialButton>(R.id.cache_invalidate).isEnabled) {
+            "the invalidate action is offered while nothing runs"
+        }
+
+        // The disabled cache the gateway answers for unwired installs: an
+        // empty list, said out loud.
+        section.render(CacheEntriesPage.from(JSONObject("{\"entries\":[]}")))
+        check(list.childCount == 0) { "the rows are cleared, not left stale" }
+        check(card.findViewById<TextView>(R.id.cache_empty).visibility == View.VISIBLE) {
+            "the honest empty answer must be shown"
+        }
+    }
+
+    private fun themedContext() = ContextThemeWrapper(
+        RuntimeEnvironment.getApplication(),
+        R.style.AppTheme,
+    )
+}
