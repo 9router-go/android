@@ -1,0 +1,240 @@
+package go.ninerouter.app
+
+import android.view.View
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.appcompat.view.ContextThemeWrapper
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import org.json.JSONObject
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import go.ninerouter.app.R
+
+/**
+ * The Request Details card, proven from the gateway's own payload shapes.
+ *
+ * The parsers are pinned elsewhere; what this class pins is the binding between
+ * them and the card: that a page of the live envelope paints one row per
+ * request with the loop-warning and saved-token badges on it, that an empty
+ * window and a gateway that did not answer draw different things, and that a
+ * tap on a row reports the request it belongs to. The fixtures are the shapes
+ * `HandleRequestDetails` and `HandleRequestDetail` actually write, so the card
+ * is exercised against rows the gateway really sends rather than against a
+ * convenient one.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class RequestDetailsSectionTest {
+    private fun themedContext() = ContextThemeWrapper(
+        RuntimeEnvironment.getApplication(),
+        R.style.AppTheme,
+    )
+
+    /**
+     * The live envelope: `details` is the array key the handler writes, `total`
+     * and `offset` ride beside it, and the token counts are the snake_case
+     * names the stored `TokensJSON` carries.
+     */
+    private fun envelope(): JSONObject = JSONObject(
+        """
+        {
+          "details": [
+            {
+              "id": "req-1",
+              "timestamp": "2026-12-03T12:00:00Z",
+              "provider": "claude",
+              "model": "claude-sonnet-4",
+              "account": "Default",
+              "status": "success",
+              "latency": {"ttft": 320, "total": 4820},
+              "tokens": {"prompt_tokens": 1200, "completion_tokens": 300, "saved_tokens": 40},
+              "cost": 0.0123,
+              "loopWarning": "repeated tool call"
+            },
+            {
+              "id": "req-2",
+              "timestamp": "2026-12-03T11:58:00Z",
+              "provider": "openai",
+              "model": "gpt-5.5",
+              "status": "error",
+              "latency": {"ttft": 0, "total": 900},
+              "tokens": {"prompt_tokens": 0, "completion_tokens": 0}
+            }
+          ],
+          "total": 37,
+          "limit": 20,
+          "offset": 0
+        }
+        """.trimIndent(),
+    )
+
+    private fun card(): View {
+        val view = android.view.LayoutInflater.from(themedContext())
+            .inflate(R.layout.fragment_home, null)
+        val card = view.findViewById<View>(R.id.request_details_card)
+        check(card != null) { "the request details card is missing from the home layout" }
+        return card
+    }
+
+    private fun section(card: View, onOpen: (RequestDetailRow) -> Unit): RequestDetailsSection =
+        RequestDetailsSection(
+            themedContext(),
+            CoroutineScope(Dispatchers.Unconfined),
+            card,
+            onOpen,
+            DashboardApi(themedContext()),
+        )
+
+    @Test
+    fun `the live envelope paints one row per request, with the badges`() {
+        val page = RequestDetailsPage.from(envelope())
+        val card = card()
+        val opened = mutableListOf<String>()
+        section(card, { opened.add(it.id) }).render(page)
+
+        val list = card.findViewById<LinearLayout>(R.id.request_details_list)
+        check(list.childCount == page.rows.size) {
+            "one row per request; got ${list.childCount} for ${page.rows.size}"
+        }
+        // The count names the page it is showing and the window it came from:
+        // the dashboard's table holds the other seventeen.
+        val count = card.findViewById<TextView>(R.id.request_details_count)
+        check(count.text.toString() == "2 of 37") { "count reads ${count.text}, want 2 of 37" }
+
+        val first = list.getChildAt(0) as LinearLayout
+        val title = (first.getChildAt(0) as TextView).text.toString()
+        val meta = (first.getChildAt(1) as TextView).text.toString()
+        check(title == "claude-sonnet-4") { "row title: $title" }
+        // Tokens are the snake_case counts the gateway sent, not zeroes.
+        check(meta.contains("1,200 in · 300 out")) { "row tokens: $meta" }
+        check(meta.contains("4,820 ms")) { "row duration: $meta" }
+        check(meta.contains("$0.0123")) { "row cost: $meta" }
+        check(meta.contains("loop warning")) { "loop badge: $meta" }
+        check(meta.contains("40 tokens saved")) { "saved badge: $meta" }
+        // Status is the word the gateway sent, not a code it did not.
+        check(meta.contains("success")) { "row status: $meta" }
+
+        // A tap reports the request the operator chose.
+        first.performClick()
+        check(opened == listOf("req-1")) { "tap opened $opened" }
+    }
+
+    /** A row with no tokens, no cost and no badges carries only what it has. */
+    @Test
+    fun `a sparse row paints no badge lines`() {
+        val page = RequestDetailsPage.from(envelope())
+        val card = card()
+        section(card, {}).render(page)
+        val list = card.findViewById<LinearLayout>(R.id.request_details_list)
+        val second = list.getChildAt(1) as LinearLayout
+        val meta = (second.getChildAt(1) as TextView).text.toString()
+        check(meta == "error · 900 ms") { "sparse row meta: $meta" }
+    }
+
+    /**
+     * An empty window and a gateway that did not answer are different facts,
+     * and the page alone cannot tell them apart: both parse to no rows.
+     */
+    @Test
+    fun `an empty window says so and an unanswered read admits it`() {
+        val card = card()
+        val empty = RequestDetailsPage.from(JSONObject("""{"details":[],"total":0,"offset":0}"""))
+        section(card, {}).render(empty)
+        check(card.findViewById<TextView>(R.id.request_details_empty).visibility == View.VISIBLE) {
+            "a window with no requests must say so"
+        }
+        check(card.findViewById<TextView>(R.id.request_details_error).visibility == View.GONE) {
+            "an empty window is not a failed read"
+        }
+
+        section(card, {}).render(RequestDetailsPage.empty(), answered = false)
+        check(card.findViewById<TextView>(R.id.request_details_error).visibility == View.VISIBLE) {
+            "a read that failed must name the gateway"
+        }
+        check(card.findViewById<View>(R.id.request_details_retry).visibility == View.VISIBLE) {
+            "a failed read offers the same read again"
+        }
+        check(card.findViewById<TextView>(R.id.request_details_empty).visibility == View.GONE) {
+            "a failed read must not claim an empty window"
+        }
+        check(card.findViewById<LinearLayout>(R.id.request_details_list).childCount == 0) {
+            "a failed read paints no rows"
+        }
+    }
+
+    /**
+     * The detail body the sheet reads, under its `detail` key: the values the
+     * list endpoint omits travel only here, and they must survive the unwrap.
+     */
+    @Test
+    fun `the detail body unwraps to the fields the sheet renders`() {
+        val body = JSONObject(
+            """
+            {
+              "detail": {
+                "id": "req-1",
+                "requestedModel": "claude-sonnet-4-20250514",
+                "provider": "claude",
+                "account": "Default",
+                "status": "success",
+                "protocol": "OpenAI-Chat",
+                "combo": "coding",
+                "timestamp": "2026-12-03T12:00:00Z",
+                "latency": {"ttft": 320, "total": 4820},
+                "tokens": {"prompt_tokens": 1200, "completion_tokens": 300, "saved_tokens": 40},
+                "cost": 0.0123,
+                "loopWarning": "repeated tool call",
+                "request": {"messages": [{"role": "user", "content": "summarise this"}]},
+                "response": {"content": "done"}
+              }
+            }
+            """.trimIndent(),
+        )
+
+        val detail = body.requestDetailBody() ?: error("the detail key must unwrap to the request itself")
+        val fields = RequestDetailSheet.detailFields(detail).toMap()
+        check(fields[R.string.request_detail_model] == "claude-sonnet-4-20250514") {
+            "the requested model leads: ${fields[R.string.request_detail_model]}"
+        }
+        check(fields[R.string.request_detail_status] == "success") { "status: $fields" }
+        check(fields[R.string.request_detail_protocol] == "OpenAI-Chat") { "protocol: $fields" }
+        check(fields[R.string.request_detail_combo] == "coding") { "combo: $fields" }
+        check(fields[R.string.request_detail_input] == "1,200") { "tokens in: $fields" }
+        check(fields[R.string.request_detail_output] == "300") { "tokens out: $fields" }
+        check(fields[R.string.request_detail_saved] == "40") { "tokens saved: $fields" }
+        check(fields[R.string.request_detail_duration] == "4.8 s") { "duration: $fields" }
+        check(fields[R.string.request_detail_ttft] == "320 ms") { "ttft: $fields" }
+        check(fields[R.string.request_detail_cost] == "$0.0123") { "cost: $fields" }
+        check(fields[R.string.request_detail_loop] == "repeated tool call") { "loop: $fields" }
+        // The payload the list endpoint omits is the reason this route exists.
+        check(fields[R.string.request_detail_preview]?.contains("summarise this") == true) {
+            "preview carries the request: ${fields[R.string.request_detail_preview]}"
+        }
+        check(fields[R.string.request_detail_preview]?.contains("done") == true) {
+            "preview carries the response: ${fields[R.string.request_detail_preview]}"
+        }
+    }
+
+    /** A body with nothing optional paints no row for it rather than a guess. */
+    @Test
+    fun `a sparse detail body paints only what it carries`() {
+        val detail = JSONObject("""{"detail": {"id": "req-9", "model": "gpt-5.5", "status": "success"}}""")
+        val body = detail.requestDetailBody() ?: error("the detail key must unwrap to the request itself")
+        val labels = RequestDetailSheet.detailFields(body).map { it.first }
+        check(labels == listOf(R.string.request_detail_id, R.string.request_detail_model, R.string.request_detail_status)) {
+            "sparse detail rows: $labels"
+        }
+    }
+
+    /** Milliseconds below a second stay milliseconds, as the web formats them. */
+    @Test
+    fun `durations format the way the dashboard formats them`() {
+        check(RequestDetailSheet.formatDuration(320) == "320 ms") { "320 ms" }
+        check(RequestDetailSheet.formatDuration(4820) == "4.8 s") { "4820 ms" }
+        check(RequestDetailSheet.formatDuration(null) == "—") { "absent duration" }
+    }
+}

@@ -171,6 +171,129 @@ class DashboardContractTest {
     }
 
     /**
+     * The gateway writes the token counts snake_case, off the stored
+     * `TokensJSON` the collapsed row carries verbatim (`detailListItem`,
+     * `internal/handlers/usage_stats.go`): `prompt_tokens`, `completion_tokens`,
+     * `saved_tokens`, with `input_tokens`/`output_tokens` as the Anthropic
+     * spellings. Reading the camelCase names parsed every live row as zero
+     * tokens, so the saved-token badge this row exists for never appeared on a
+     * gateway that had answered in full.
+     */
+    @Test
+    fun `request detail row reads the gateway's snake_case token counts`() {
+        val row = RequestDetailRow.from(
+            JSONObject(
+                """
+                {
+                  "id": "req-7",
+                  "provider": "openai",
+                  "model": "gpt-5.5",
+                  "status": "success",
+                  "latency": {"ttft": 120, "total": 900},
+                  "tokens": {
+                    "prompt_tokens": 1000,
+                    "completion_tokens": 200,
+                    "cached_tokens": 64,
+                    "saved_tokens": 320
+                  },
+                  "cost": 0.42
+                }
+                """.trimIndent(),
+            ),
+        )
+
+        assertEquals(1000L, row.promptTokens)
+        assertEquals(200L, row.completionTokens)
+        assertEquals(320L, row.savedTokens)
+        assertEquals(900L, row.durationMs)
+        assertEquals(120L, row.ttftMs)
+    }
+
+    /**
+     * The envelope `HandleRequestDetails` writes is `{details, total, limit,
+     * offset}`: the array key the parser's second branch reads, the total the
+     * header shows, and the offset the page starts at. A next page is the
+     * arithmetic of those three, and it is what tells a card that the window
+     * holds more than the page in front of the operator.
+     */
+    @Test
+    fun `request details page reads the pagination envelope`() {
+        val page = RequestDetailsPage.from(
+            JSONObject(
+                """
+                {
+                  "details": [
+                    {"id": "req-1", "model": "claude-sonnet-4"},
+                    {"id": "req-2", "model": "gpt-5.5"}
+                  ],
+                  "total": 37,
+                  "limit": 20,
+                  "offset": 0
+                }
+                """.trimIndent(),
+            ),
+        )
+
+        assertEquals(listOf("req-1", "req-2"), page.rows.map { it.id })
+        assertEquals(37, page.total)
+        assertEquals(0, page.offset)
+        assertTrue(page.hasMore)
+    }
+
+    /** The last page is the one where the offset and the rows reach the total. */
+    @Test
+    fun `a page that reaches the total has no next page`() {
+        val page = RequestDetailsPage.from(
+            JSONObject(
+                """
+                {
+                  "details": [
+                    {"id": "req-36", "model": "claude-sonnet-4"},
+                    {"id": "req-37", "model": "gpt-5.5"}
+                  ],
+                  "total": 37,
+                  "limit": 20,
+                  "offset": 35
+                }
+                """.trimIndent(),
+            ),
+        )
+
+        assertEquals(35, page.offset)
+        assertFalse(page.hasMore)
+    }
+
+    /**
+     * `GET /api/usage/request-details/{id}` answers the stored payload wrapped
+     * in a `detail` key (`HandleRequestDetail`), and the sheet the list opens
+     * reads exactly that inner object. Reading the outer body instead parsed
+     * every field as absent, which drew an empty sheet over a request the
+     * gateway had answered in full.
+     */
+    @Test
+    fun `the request detail body unwraps the detail key`() {
+        val body = JSONObject(
+            """
+            {
+              "detail": {
+                "id": "req-1",
+                "requestedModel": "claude-sonnet-4-20250514",
+                "provider": "claude",
+                "tokens": {"prompt_tokens": 1200, "saved_tokens": 40}
+              }
+            }
+            """.trimIndent(),
+        )
+
+        val detail = body.requestDetailBody()
+
+        assertEquals("req-1", detail?.optString("id"))
+        assertEquals("claude-sonnet-4-20250514", detail?.optString("requestedModel"))
+        // The unwrapped body parses through the same row parser the list uses.
+        assertEquals(40L, RequestDetailRow.from(detail!!).savedTokens)
+    }
+
+    /**
      * `GET /api/vault/status` answers `{enabled, sealedCount, plaintextCount}` —
      * the gateway's own map in `HandleGetVaultStatus`
      * (`internal/handlers/dashboard/vault.go`). The flag says sealing is armed,

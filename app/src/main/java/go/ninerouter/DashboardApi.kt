@@ -326,15 +326,28 @@ class DashboardApi(
      */
     suspend fun usageRequestDetails(period: String = "24h", offset: Int = 0, limit: Int = DETAILS_LIMIT):
         RequestDetailsPage =
+        usageRequestDetailsRead(period, offset, limit).page
+
+    /**
+     * The same read with the transport's own answer beside the page.
+     *
+     * The page alone collapses two different gateways into one empty list —
+     * one that did not answer and one with no traffic in the window — so a
+     * screen that must draw an error state rather than "no requests" reads
+     * the result off the same single GET this method makes.
+     */
+    suspend fun usageRequestDetailsRead(
+        period: String = "24h", offset: Int = 0, limit: Int = DETAILS_LIMIT,
+    ): RequestDetailsRead =
         when (val r = api.get("/api/usage/request-details?period=$period&limit=$limit&offset=$offset")) {
-            is ApiClient.Result.Ok -> RequestDetailsPage.from(r.body)
-            else -> RequestDetailsPage.empty()
+            is ApiClient.Result.Ok -> RequestDetailsRead(page = RequestDetailsPage.from(r.body), result = r)
+            else -> RequestDetailsRead(page = RequestDetailsPage.empty(), result = r)
         }
 
     /** One request's full payload, for the detail sheet the web's `View` opens. */
     suspend fun usageRequestDetail(id: String): JSONObject? =
         (api.get("/api/usage/request-details/${android.net.Uri.encode(id)}")
-            as? ApiClient.Result.Ok)?.body?.optJSONObject("detail")
+            as? ApiClient.Result.Ok)?.body?.requestDetailBody()
 
     /** The prompt/semantic cache stats plus their hourly trend and tables. */
     suspend fun cacheStats(period: String = "24h"): JSONObject? =
@@ -1327,11 +1340,17 @@ data class RequestDetailRow(
                     ?.takeIf { it > 0 }
                     ?: body.optLong("ttftMs", 0).takeIf { it > 0 },
                 cost = body.optDouble("cost", 0.0),
-                promptTokens = tokens?.optLong("promptTokens", 0)
+                // The gateway writes the token counts snake_case off the
+                // stored `TokensJSON` (`detailListItem`): `prompt_tokens`,
+                // `completion_tokens`, `saved_tokens`, with `input_tokens`
+                // /`output_tokens` as the Anthropic spellings. Reading the
+                // camelCase names parsed every live row as zero tokens, so
+                // the badges this row exists for never appeared.
+                promptTokens = tokens?.tokenCount("prompt_tokens", "input_tokens", "promptTokens")
                     ?: body.optLong("promptTokens", 0),
-                completionTokens = tokens?.optLong("completionTokens", 0)
+                completionTokens = tokens?.tokenCount("completion_tokens", "output_tokens", "completionTokens")
                     ?: body.optLong("completionTokens", 0),
-                savedTokens = tokens?.optLong("savedTokens", 0)
+                savedTokens = tokens?.tokenCount("saved_tokens", "savedTokens")
                     ?: body.optLong("savedTokens", 0),
                 // A loop warning is the gateway's text, not a flag: a row
                 // either carries the explanation or nothing.
@@ -1345,28 +1364,69 @@ data class RequestDetailRow(
 
         fun listFrom(arr: JSONArray): List<RequestDetailRow> =
             (0 until arr.length()).map { from(arr.getJSONObject(it)) }
+
+        /**
+         * The first of [keys] the body actually carries.
+         *
+         * `has` before the read: an absent key must fall through to the next
+         * spelling, while a present one holding 0 is a real zero the gateway
+         * answered.
+         */
+        private fun JSONObject.tokenCount(vararg keys: String): Long? =
+            keys.firstOrNull { has(it) }?.let { optLong(it) }
     }
+}
+
+/** The one request a detail body answers, under its `detail` key. */
+internal fun JSONObject.requestDetailBody(): JSONObject? = optJSONObject("detail")
+
+/**
+ * The status as the gateway states it: the code when it sent one, the word
+ * when it did not. The web's `formatDetailStatus` reads the same pair.
+ */
+internal fun RequestDetailRow.statusLabel(): String = when {
+    statusCode > 0 -> statusCode.toString()
+    status.isNotEmpty() -> status
+    else -> ""
 }
 
 /** One page of the Request Details table, with the total the header shows. */
 data class RequestDetailsPage(
     val rows: List<RequestDetailRow>,
     val total: Int,
+    /** How many rows the gateway skipped before this page, from its envelope. */
+    val offset: Int,
+    /** True when the gateway holds rows past this page. */
+    val hasMore: Boolean,
 ) {
     companion object {
-        fun from(body: JSONObject): RequestDetailsPage = RequestDetailsPage(
-            rows = RequestDetailRow.listFrom(
+        fun from(body: JSONObject): RequestDetailsPage {
+            val offset = body.optInt("offset", 0)
+            val rows = RequestDetailRow.listFrom(
                 body.optJSONArray("requests")
                     ?: body.optJSONArray("details")
                     ?: body.optJSONArray("rows")
                     ?: JSONArray(),
-            ),
-            total = body.optInt("total", body.optInt("totalRecorded", 0)),
-        )
+            )
+            val total = body.optInt("total", body.optInt("totalRecorded", 0))
+            return RequestDetailsPage(rows, total, offset, offset + rows.size < total)
+        }
 
-        fun empty() = RequestDetailsPage(emptyList(), 0)
+        fun empty() = RequestDetailsPage(emptyList(), 0, 0, false)
     }
 }
+
+/**
+ * One Request Details read: the page, and whether the gateway answered at all.
+ *
+ * The page is a value even on a failure (an empty one), so a caller that only
+ * wants the rows reads [page]; a caller that must say "the gateway did not
+ * answer" instead of "no requests" reads [result].
+ */
+data class RequestDetailsRead(
+    val page: RequestDetailsPage,
+    val result: ApiClient.Result,
+)
 
 data class UsageDetails(
     val stats: UsageStats,
