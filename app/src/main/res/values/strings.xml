@@ -541,6 +541,18 @@
     <string name="usage_providers_heading">By provider</string>
     <string name="usage_provider_column">Provider</string>
     <string name="usage_empty">No usage in the last 24 hours.</string>
+    <!-- Compression analytics card. Every value is the gateway's own, read
+         from /api/analytics/compression over the same 24h window the Usage
+         card reads: the tokens its compression saved, the average share, the
+         receipts-based dollar estimate, and one row per model. The window
+         label is the gateway's echo of the period, so an empty window names
+         the window it is empty over. -->
+    <string name="compression_heading">Compression</string>
+    <string name="compression_window">Window: %1$s</string>
+    <string name="compression_loading">Reading compression…</string>
+    <string name="compression_empty">No compression runs in this window (%1$s).</string>
+    <string name="compression_error">Could not read compression analytics.</string>
+    <string name="compression_cost">%1$s estimated saved</string>
     <string name="api_key_form_name_hint">What this key is for, in your own words (e.g. Production)</string>
     <string name="api_key_form_name_required">Give the key a name first</string>
     <!-- Guardrails card on Home. Read-only mirror of the gateway's Security page:
