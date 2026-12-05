@@ -299,46 +299,6 @@ class DashboardApi(
             JSONObject().put("model", modelId).put("connectionId", connectionId),
         )
 
-    /** The provider's custom-model rows (GET /api/models/custom). */
-    suspend fun customModels(): ApiClient.Result = api.get("/api/models/custom")
-
-    /** The per-provider disabled-model map (GET /api/models/disabled). */
-    suspend fun disabledModels(): ApiClient.Result = api.get("/api/models/disabled")
-
-    /** Adds or updates one custom model under [key] (`alias|id|llm`). */
-    suspend fun saveCustomModel(key: String, value: JSONObject): ApiClient.Result =
-        api.post("/api/models/custom", JSONObject().put("key", key).put("value", value))
-
-    /** Removes one custom-model row by key. */
-    suspend fun deleteCustomModel(key: String): ApiClient.Result =
-        api.delete("/api/models/custom/" + java.net.URLEncoder.encode(key, "UTF-8"))
-
-    /** Replaces a provider's disabled-model list. */
-    suspend fun saveDisabledModels(provider: String, ids: List<String>): ApiClient.Result =
-        api.put(
-            "/api/models/disabled/" + java.net.URLEncoder.encode(provider, "UTF-8"),
-            JSONObject().put("disabledModels", JSONArray(ids)),
-        )
-
-    /** Per-model capabilities (vision/reasoning/free/…) for one provider. */
-    suspend fun modelCaps(provider: String): ApiClient.Result =
-        api.get("/api/models/caps?provider=" + java.net.URLEncoder.encode(provider, "UTF-8"))
-
-    /** Deprecation entries for one provider. */
-    suspend fun modelDeprecations(provider: String): ApiClient.Result =
-        api.get("/api/models/deprecations?provider=" + java.net.URLEncoder.encode(provider, "UTF-8"))
-
-    /** Re-reads a provider's upstream catalogue into the gateway's cache. */
-    suspend fun syncProviderModels(provider: String): ApiClient.Result =
-        api.post("/api/models/sync?provider=" + java.net.URLEncoder.encode(provider, "UTF-8"))
-
-    /** Folds a list of dead model ids into the provider's disabled list. */
-    suspend fun autoDisableModels(provider: String, models: List<String>): ApiClient.Result =
-        api.post(
-            "/api/models/auto-disable",
-            JSONObject().put("provider", provider).put("models", JSONArray(models)),
-        )
-
     /**
      * The alias→model map, exactly as the gateway resolves it.
      *
@@ -374,17 +334,6 @@ class DashboardApi(
      */
     suspend fun deleteModelAlias(alias: String): ApiClient.Result =
         api.delete(deleteAliasUrl(alias))
-
-    /** The provider's header overrides, with the registry baseline pre-merged. */
-    suspend fun providerOverrides(provider: String): ApiClient.Result =
-        api.get("/api/providers/" + java.net.URLEncoder.encode(provider, "UTF-8") + "/overrides")
-
-    /** Saves the provider's custom headers ({ headers: {name: value} }). */
-    suspend fun saveProviderOverrides(provider: String, headers: JSONObject): ApiClient.Result =
-        api.put(
-            "/api/providers/" + java.net.URLEncoder.encode(provider, "UTF-8") + "/overrides",
-            JSONObject().put("headers", headers),
-        )
 
     /**
      * Restores the dashboard password to the gateway default.
@@ -2300,41 +2249,6 @@ data class ProxyPool(
         )
 
         fun listFrom(arr: JSONArray): List<ProxyPool> = (0 until arr.length())
-            .map { from(arr.getJSONObject(it)) }
-    }
-}
-
-/**
- * One provider's display metadata from the registry catalog; the provider
- * detail header renders `name`, `color`, `website` and the notice block.
- */
-data class ProviderMeta(
-    val id: String,
-    val name: String,
-    val alias: String = "",
-    val color: String = "",
-    val website: String = "",
-    val noAuth: Boolean = false,
-    val notice: JSONObject? = null,
-    val modelsFetcher: JSONObject? = null,
-) {
-    val noticeText: String get() = notice?.optString("text").orEmpty()
-    val apiKeyUrl: String get() = notice?.optString("apiKeyUrl").orEmpty()
-    val signupUrl: String get() = notice?.optString("signupUrl").orEmpty()
-
-    companion object {
-        fun from(body: JSONObject): ProviderMeta = ProviderMeta(
-            id = body.optString("id", ""),
-            name = body.optString("name", body.optString("id", "")),
-            alias = body.optString("alias", ""),
-            color = body.optString("color", ""),
-            website = body.optString("website", ""),
-            noAuth = body.optBoolean("noAuth", false),
-            notice = body.optJSONObject("notice"),
-            modelsFetcher = body.optJSONObject("modelsFetcher"),
-        )
-
-        fun listFrom(arr: JSONArray): List<ProviderMeta> = (0 until arr.length())
             .map { from(arr.getJSONObject(it)) }
     }
 }
