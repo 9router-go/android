@@ -17,9 +17,9 @@ internal enum class HeadroomAction { START, STOP, RESTART }
  * [ApiClient] owns the HTTP plumbing — auth, error shaping, timeout — and
  * this class owns the vocabulary: one method per endpoint, with the request
  * body and response fields named so a caller never has to know the JSON shape.
- * A screen that wants the tunnel status calls [tunnelStatus], not
- * `apiClient.get("/api/tunnel/status")`, and gets a [TunnelStatus] rather than
- * a `JSONObject` it has to dig through.
+ * A screen that wants the headroom status calls [headroomStatus], not
+ * `api.get(HEADROOM_STATUS)`, and gets an [ApiClient.Result] rather than a
+ * `JSONObject` it has to dig through.
  *
  * Every method is a `suspend fun` and every call runs on IO. The screens that
  * call these are already coroutine-aware (they collect state in a
@@ -51,11 +51,6 @@ class DashboardApi(
 
     // ── Settings ────────────────────────────────────────────────────────
 
-    /** The gateway's full settings object. Every field is optional. */
-    suspend fun settings(): JSONObject? = when (val r = api.get("/api/settings")) {
-        is ApiClient.Result.Ok -> r.body
-        else -> null
-    }
     /**
      * The project change log as markdown — from the gateway's
      * `/api/changelog` alone. AGENTS.md §4.6 forbids loading anything from
@@ -65,14 +60,6 @@ class DashboardApi(
      */
     suspend fun changelog(): String? =
         changelogFrom(fetch = { api.getText(it) }, cache = changelogCache)
-
-    /**
-     * Patches a subset of the gateway's settings.
-     *
-     * The gateway accepts a partial object and merges it into the stored
-     * settings; a screen that only changes one field sends only that field.
-     */
-    suspend fun updateSettings(patch: JSONObject): ApiClient.Result = api.put("/api/settings", patch)
 
     // ── Version ───────────────────────────────────────────────────────
 
@@ -131,20 +118,6 @@ class DashboardApi(
     suspend fun pruneUsageHistory(): ApiClient.Result =
         api.postLong(PATH_DATABASE_PRUNE_USAGE, JSONObject())
 
-    // ── Tunnel (Cloudflare) ─────────────────────────────────────────────
-
-    suspend fun tunnelStatus(): EndpointTunnelStatus = when (val r = api.get("/api/tunnel/status")) {
-        is ApiClient.Result.Ok -> EndpointTunnelStatus.from(r.body)
-        else -> EndpointTunnelStatus.offline()
-    }
-
-    suspend fun enableTunnel(payload: JSONObject = JSONObject()): ApiClient.Result =
-        api.post("/api/tunnel/enable", payload)
-
-    suspend fun disableTunnel(): ApiClient.Result = api.post("/api/tunnel/disable")
-
-    suspend fun repairTunnelOrigin(): ApiClient.Result = api.post("/api/tunnel/repair-origin")
-
     // ── API Keys ────────────────────────────────────────────────────────
 
     suspend fun apiKeys(): List<ApiKeyEntry> = when (val r = api.getArray("/api/keys")) {
@@ -160,12 +133,6 @@ class DashboardApi(
 
     suspend fun rotateApiKey(id: String): ApiClient.Result =
         api.post(rotatePath(id))
-
-    suspend fun resetApiKeyQuota(id: String): ApiClient.Result =
-        api.post(resetQuotaPath(id))
-
-    suspend fun setApiKeyActive(id: String, active: Boolean): ApiClient.Result =
-        api.put(togglePath(id, active), JSONObject().put("isActive", active))
 
     /**
      * Reads one key's period budget: the resolved limits, the spend in the
@@ -196,148 +163,7 @@ class DashboardApi(
             JSONObject().put("limitTokens", limitTokens).put("budgetPeriod", "monthly"),
         )
 
-    /** Updates a key's policy (name, rate limits, quota, expiry, metadata, plan). */
-    suspend fun updateApiKeyPolicy(id: String, body: JSONObject): ApiClient.Result =
-        api.put("/api/keys/$id", body)
-
-    /** Gets the model allowlist for a key. */
-    suspend fun getApiKeyModels(id: String): ApiClient.Result =
-        api.get("/api/keys/$id/models")
-
-    /** Sets the model allowlist for a key. */
-    suspend fun setApiKeyModels(id: String, body: JSONObject): ApiClient.Result =
-        api.put("/api/keys/$id/models", body)
-
     // ── Providers ───────────────────────────────────────────────────────
-
-    suspend fun connections(): List<ProviderConnection> = when (val r = api.getArray("/api/connections")) {
-        is ArrayResult.Ok -> ProviderConnection.listFrom(r.items)
-        else -> emptyList()
-    }
-
-    /**
-     * Adds an API-key connection for [provider]. `label` is the row's display
-     * name and `apiKey` the credential; the server stores only a mask of it.
-     */
-    suspend fun createApiKeyConnection(
-        provider: String,
-        label: String,
-        apiKey: String,
-        priority: Int? = null,
-        proxyPoolId: String? = null,
-    ): ApiClient.Result =
-        api.post(
-            "/api/connections",
-            JSONObject()
-                .put("provider", provider)
-                .put("authType", "apikey")
-                .put("name", label)
-                .put("apiKey", apiKey)
-                .apply {
-                    if (priority != null) put("priority", priority)
-                    if (proxyPoolId != null) put("proxyPoolId", proxyPoolId)
-                },
-        )
-
-    suspend fun testConnection(id: String): ApiClient.Result =
-        api.post("/api/connections/$id/test")
-
-    /**
-     * Patches one connection: a partial body the gateway merges (`isActive`,
-     * `name`, `priority`, `proxyPoolId`, `apiKey`, …). The gateway treats a
-     * body of only `isActive` as a fast-path status write, so a toggle sends
-     * just that field.
-     */
-    suspend fun updateConnection(id: String, body: JSONObject): ApiClient.Result =
-        api.put("/api/connections/$id", body)
-
-    /**
-     * Moves a connection one slot up or down inside its provider pool. The
-     * swap plus the 1..N renumbering happens server-side in one transaction,
-     * so the pool can never end up with two rows sharing a priority.
-     */
-    suspend fun reorderConnection(id: String, direction: String): ApiClient.Result =
-        api.post("/api/connections/$id/reorder", JSONObject().put("direction", direction))
-
-    /**
-     * Probes a raw API key against its provider without storing anything.
-     * `supported=false` in the answer means this provider has no probe, so the
-     * caller must not claim the key is invalid.
-     */
-    suspend fun validateProvider(provider: String, apiKey: String): ApiClient.Result =
-        api.post(
-            "/api/providers/validate",
-            JSONObject().put("provider", provider).put("apiKey", apiKey),
-        )
-
-    /** The models one compatible connection's upstream lists. */
-    suspend fun getConnectionModels(id: String): ApiClient.Result =
-        api.get("/api/providers/$id/models")
-
-    /** Renews a DeepSeek Web credential the gateway can refresh itself. */
-    suspend fun renewDeepSeekCredential(id: String): ApiClient.Result =
-        api.post("/api/connections/$id/renew-deepseek")
-
-    /** Unbinds one connection from any proxy pool. */
-    suspend fun unbindProxyPool(id: String): ApiClient.Result =
-        updateConnection(id, JSONObject().put("proxyPoolId", JSONObject.NULL))
-
-    /** The models one compatible connection's upstream lists. */
-    suspend fun getConnectionModelsCompat(id: String): ApiClient.Result =
-        api.get("/api/providers/$id/models")
-
-    /**
-     * Probes one model of a connection. The native list uses the shared
-     * `/api/models/test` route (the same one the web "Test" button fires),
-     * because the gateway has no per-connection test-model route; the
-     * connection id is sent along so a future server-side split does not
-     * change the call site.
-     */
-    suspend fun testModel(connectionId: String, modelId: String): ApiClient.Result =
-        api.post(
-            "/api/models/test",
-            JSONObject().put("model", modelId).put("connectionId", connectionId),
-        )
-
-    /** The provider's custom-model rows (GET /api/models/custom). */
-    suspend fun customModels(): ApiClient.Result = api.get("/api/models/custom")
-
-    /** The per-provider disabled-model map (GET /api/models/disabled). */
-    suspend fun disabledModels(): ApiClient.Result = api.get("/api/models/disabled")
-
-    /** Adds or updates one custom model under [key] (`alias|id|llm`). */
-    suspend fun saveCustomModel(key: String, value: JSONObject): ApiClient.Result =
-        api.post("/api/models/custom", JSONObject().put("key", key).put("value", value))
-
-    /** Removes one custom-model row by key. */
-    suspend fun deleteCustomModel(key: String): ApiClient.Result =
-        api.delete("/api/models/custom/" + java.net.URLEncoder.encode(key, "UTF-8"))
-
-    /** Replaces a provider's disabled-model list. */
-    suspend fun saveDisabledModels(provider: String, ids: List<String>): ApiClient.Result =
-        api.put(
-            "/api/models/disabled/" + java.net.URLEncoder.encode(provider, "UTF-8"),
-            JSONObject().put("disabledModels", JSONArray(ids)),
-        )
-
-    /** Per-model capabilities (vision/reasoning/free/…) for one provider. */
-    suspend fun modelCaps(provider: String): ApiClient.Result =
-        api.get("/api/models/caps?provider=" + java.net.URLEncoder.encode(provider, "UTF-8"))
-
-    /** Deprecation entries for one provider. */
-    suspend fun modelDeprecations(provider: String): ApiClient.Result =
-        api.get("/api/models/deprecations?provider=" + java.net.URLEncoder.encode(provider, "UTF-8"))
-
-    /** Re-reads a provider's upstream catalogue into the gateway's cache. */
-    suspend fun syncProviderModels(provider: String): ApiClient.Result =
-        api.post("/api/models/sync?provider=" + java.net.URLEncoder.encode(provider, "UTF-8"))
-
-    /** Folds a list of dead model ids into the provider's disabled list. */
-    suspend fun autoDisableModels(provider: String, models: List<String>): ApiClient.Result =
-        api.post(
-            "/api/models/auto-disable",
-            JSONObject().put("provider", provider).put("models", JSONArray(models)),
-        )
 
     /**
      * The alias→model map, exactly as the gateway resolves it.
@@ -375,17 +201,6 @@ class DashboardApi(
     suspend fun deleteModelAlias(alias: String): ApiClient.Result =
         api.delete(deleteAliasUrl(alias))
 
-    /** The provider's header overrides, with the registry baseline pre-merged. */
-    suspend fun providerOverrides(provider: String): ApiClient.Result =
-        api.get("/api/providers/" + java.net.URLEncoder.encode(provider, "UTF-8") + "/overrides")
-
-    /** Saves the provider's custom headers ({ headers: {name: value} }). */
-    suspend fun saveProviderOverrides(provider: String, headers: JSONObject): ApiClient.Result =
-        api.put(
-            "/api/providers/" + java.net.URLEncoder.encode(provider, "UTF-8") + "/overrides",
-            JSONObject().put("headers", headers),
-        )
-
     /**
      * Restores the dashboard password to the gateway default.
      *
@@ -403,33 +218,7 @@ class DashboardApi(
     suspend fun resetPassword(): ApiClient.Result =
         api.post("/api/auth/reset-password", JSONObject().put("confirm", true))
 
-    /** The provider registry's display metadata (catalog the detail header reads). */
-    suspend fun providerCatalog(): ApiClient.Result = api.get("/api/providers/catalog")
-
-    /** Suggested free models from a provider's public catalog (proxy fetch). */
-    suspend fun suggestedModels(url: String, type: String): ApiClient.Result =
-        api.get(
-            "/api/providers/suggested-models?url=" + java.net.URLEncoder.encode(url, "UTF-8") +
-                "&type=" + java.net.URLEncoder.encode(type, "UTF-8"),
-        )
-
-    suspend fun deleteConnection(id: String): ApiClient.Result =
-        api.delete("/api/connections/$id")
-
-    suspend fun providerNodes(connectionId: String): List<ProviderNode> =
-        when (val r = api.getArray("/api/provider-nodes?connectionId=$connectionId")) {
-            is ArrayResult.Ok -> ProviderNode.listFrom(r.items)
-            else -> emptyList()
-        }
-
     // ── Usage ───────────────────────────────────────────────────────────
-
-    /** The compact totals the Usage KPI cards render. */
-    suspend fun usageStats(period: String = "24h"): UsageStats =
-        when (val r = api.get("/api/usage/stats?period=$period")) {
-            is ApiClient.Result.Ok -> UsageStats.from(r.body)
-            else -> UsageStats.empty()
-        }
 
     /**
      * The full usage payload: the totals plus success rate, cost, the
@@ -440,15 +229,6 @@ class DashboardApi(
             is ApiClient.Result.Ok -> UsageDetails.from(r.body)
             else -> UsageDetails.empty()
         }
-
-    /**
-     * The Request Details table's page. The web pins `limit=20` and only
-     * shows pagination past 50 rows, so the page size is a constant here
-     * rather than a caller's guess.
-     */
-    suspend fun usageRequestDetails(period: String = "24h", offset: Int = 0, limit: Int = DETAILS_LIMIT):
-        RequestDetailsPage =
-        usageRequestDetailsRead(period, offset, limit).page
 
     /**
      * The same read with the transport's own answer beside the page.
@@ -470,10 +250,6 @@ class DashboardApi(
     suspend fun usageRequestDetail(id: String): JSONObject? =
         (api.get("/api/usage/request-details/${android.net.Uri.encode(id)}")
             as? ApiClient.Result.Ok)?.body?.requestDetailBody()
-
-    /** The prompt/semantic cache stats plus their hourly trend and tables. */
-    suspend fun cacheStats(period: String = "24h"): JSONObject? =
-        (api.get("/api/cache?period=$period") as? ApiClient.Result.Ok)?.body
 
 // ── Semantic cache: entries, one delete, invalidate by model ─────────
 
@@ -619,15 +395,6 @@ class DashboardApi(
         internal const val PATH_CLI_TOOL_STATUSES = "/api/cli-tools/all-statuses"
 
         /**
-         * The gateway's per-connection usage route, with the connection id
-         * appended.
-         *
-         * The usage read lives under `/api/usage/{connectionId}`
-         * (internal/handlers/dashboard/routes.go), not under `/api/connections/`.
-         */
-        internal const val PATH_CONNECTION_USAGE = "/api/usage/"
-
-        /**
          * The gateway's cached-version route, as the gateway registers it
          * (`internal/handlers/router.go`: `GET /api/version`, the public read
          * the dashboard's Sidebar polls, mounted beside the bare `/version`
@@ -766,73 +533,6 @@ class DashboardApi(
         internal fun planKeysUrl(id: String): String = "/api/plans/$id/keys"
     }
 
-    // ── Quota ───────────────────────────────────────────────────────────
-
-    suspend fun connectionUsage(connectionId: String): ConnectionUsage = when (val r = api.get("$PATH_CONNECTION_USAGE$connectionId")) {
-        is ApiClient.Result.Ok -> ConnectionUsage.from(r.body)
-        else -> ConnectionUsage.empty()
-    }
-
-    /**
-     * The per-quota rows the Quota Tracker renders: the gateway's live usage
-     * read for one connection, which is a named map (`session (5h)`, `weekly`,
-     * a model lock, …) rather than one flat token number.
-     *
-     * The flat [connectionUsage] shape is kept because a provider the gateway
-     * has no live fetcher for still answers with nothing here, and the row's
-     * fallback is the flat count of what the gateway recorded.
-     */
-    suspend fun connectionUsageRows(connectionId: String): List<QuotaRow> =
-        when (val r = api.get("/api/usage/$connectionId")) {
-            is ApiClient.Result.Ok -> QuotaRow.listFrom(
-                r.body.optJSONObject("quotas")
-                    ?: r.body.optJSONObject("usage")
-                    ?: r.body,
-            )
-            else -> emptyList()
-        }
-
-    /**
-     * The Codex reset-credit list, fetched when the sheet opens rather than on
-     * the refresh cycle: the list is what the operator reads before choosing,
-     * and polling it would spend the same request once per connection per
-     * minute for data nobody looks at.
-     */
-    suspend fun codexResetCredits(connectionId: String): JSONObject? =
-        (api.get("/api/usage/$connectionId/reset-credits") as? ApiClient.Result.Ok)?.body
-
-    /**
-     * Consumes one Codex reset credit.
-     *
-     * The idempotency key is a per-attempt UUID and the caller owns it: it is
-     * what stops a tapped-twice button from burning two credits, which is the
-     * one mistake on this page an operator cannot undo.
-     */
-    suspend fun codexConsumeReset(
-        connectionId: String,
-        selectionToken: String,
-        idempotencyKey: String,
-    ): ApiClient.Result = api.post(
-        "/api/usage/$connectionId/reset-credits/consume",
-        JSONObject()
-            .put("selectionToken", selectionToken)
-            .put("idempotencyKey", idempotencyKey),
-    )
-
-    /** The GLM reset cards, fetched when the sheet opens (provider `glm` only). */
-    suspend fun glmResetCards(connectionId: String): JSONObject? =
-        (api.get("/api/usage/$connectionId/glm-reset-cards") as? ApiClient.Result.Ok)?.body
-
-    /** Redeems one GLM reset card. No idempotency key: GLM rejects a replay itself. */
-    suspend fun glmRedeemReset(
-        connectionId: String,
-        recordId: String,
-        type: String,
-    ): ApiClient.Result = api.post(
-        "/api/usage/$connectionId/glm-reset-cards",
-        JSONObject().put("recordId", recordId).put("type", type),
-    )
-
     // ── Usage: providers and client keys ────────────────────────────────
     //
     // The three reads the dashboard's Usage page makes, which this app's own
@@ -841,20 +541,6 @@ class DashboardApi(
     // takes the same `period` the web sends, resolved by the gateway through
     // its own analyticsrange so a phone and a browser reading "7d" cannot
     // disagree about the window.
-
-    /**
-     * The providers that have usage to report, as id/name pairs.
-     *
-     * One entry per distinct provider over the connection list, so a provider
-     * with several accounts appears once. Hidden providers are filtered by the
-     * gateway, not here: reimplementing that filter would drift the moment the
-     * registry changes.
-     */
-    suspend fun usageProviders(): List<ProviderRef> =
-        when (val r = api.get("/api/usage/providers")) {
-            is ApiClient.Result.Ok -> ProviderRef.listFrom(r.body.optJSONArray("providers"))
-            else -> emptyList()
-        }
 
     /**
      * Per-client-key usage over [period], the way the Usage page's key panel
@@ -886,30 +572,7 @@ class DashboardApi(
             else -> null
         }
 
-    /** A provider's live quota read, for the connection that owns it. */
-    suspend fun providerLiveUsage(connectionId: String): ConnectionLiveUsage =
-        when (val r = api.get("/api/usage/$connectionId")) {
-            is ApiClient.Result.Ok -> ConnectionLiveUsage.from(r.body)
-            else -> ConnectionLiveUsage.empty()
-        }
-
     // ── Console logs ────────────────────────────────────────────────────
-
-    /**
-     * The gateway's live console-log level, or null when it did not answer.
-     *
-     * The gateway reads `LOG_LEVEL` once at init, which is why the app's own
-     * debug switch only takes effect on a restart. This route is the runtime
-     * half: `GET /api/translator/console-logs/level` answers
-     * `{"success":true,"level":…}` and `PUT` on the same path sets it without
-     * a restart. The auth is the dashboard session or the local CLI token,
-     * which [ApiClient] already sends.
-     */
-    suspend fun consoleLogLevel(): String? =
-        when (val r = api.get("/api/translator/console-logs/level")) {
-            is ApiClient.Result.Ok -> r.body.optString("level", "").ifEmpty { null }
-            else -> null
-        }
 
     /** True when the gateway accepted the level. */
     suspend fun setConsoleLogLevel(level: String): Boolean =
@@ -935,10 +598,6 @@ class DashboardApi(
             is ApiClient.Result.Ok -> ModelHealth.from(r.body)
             else -> ModelHealth.empty()
         }
-
-    /** Saves the model-health switches. The gateway merges the patch. */
-    suspend fun saveModelHealth(patch: JSONObject): ApiClient.Result =
-        api.put("/api/models/health", patch)
 
 // ── Resilience: model breakers ──────────────────────────────────────
 
@@ -1016,10 +675,6 @@ class DashboardApi(
     /** The tail of the headroom install log, for the on-screen preview. */
     suspend fun headroomLog(): ApiClient.Result = api.get(HEADROOM_LOG)
 
-    // ── Console Log ─────────────────────────────────────────────────────
-
-    suspend fun consoleLogs(): ApiClient.Result = api.get("/api/translator/console-logs")
-
     // ── Security ────────────────────────────────────────────────────────
 
     /**
@@ -1042,14 +697,6 @@ class DashboardApi(
     }
 
     /**
-     * Re-wraps every data-encryption key under [masterKey] (a base64 32-byte
-     * value). The gateway answers 400 while the vault is disabled, and reports
-     * `{status, rewrapped, failures}` on success.
-     */
-    suspend fun rotateVault(masterKey: String): ApiClient.Result =
-        api.post("/api/vault/rotate", JSONObject().put("masterKey", masterKey))
-
-    /**
      * Lists the guardrail policies of one scope. The gateway's list route
      * requires `scope` (global/provider/model/chain/apikey) and hides nothing:
      * policies bound to a single provider or key live under their own scope
@@ -1060,12 +707,6 @@ class DashboardApi(
             is ArrayResult.Ok -> GuardrailPolicy.listFrom(r.items)
             else -> emptyList()
         }
-
-    suspend fun createGuardrailPolicy(body: JSONObject): ApiClient.Result =
-        api.post("/api/guardrails/policies", body)
-
-    suspend fun deleteGuardrailPolicy(id: String): ApiClient.Result =
-        api.delete("/api/guardrails/policies/$id")
 
     /** The guardrail audit log: the last [limit] decisions the engine made. */
     suspend fun guardrailLogs(limit: Int = 50): List<GuardrailLog> =
@@ -1116,50 +757,12 @@ class DashboardApi(
      */
     suspend fun auditVerify(): ApiClient.Result = api.get(AUDIT_VERIFY_PATH)
 
-    // ── Persona / Jailbreak ─────────────────────────────────────────────
-
-    suspend fun jailbreakPresets(): List<JailbreakPreset> = when (val r = api.getArray("/api/jailbreak/presets")) {
-        is ArrayResult.Ok -> JailbreakPreset.listFrom(r.items)
-        else -> emptyList()
-    }
-
-    /**
-     * Writes the jailbreak preset library back. The gateway's route is a PUT
-     * that accepts the full document set; the Android screens only ever need
-     * the presets, so the body carries them.
-     */
-    suspend fun saveJailbreak(body: JSONObject): ApiClient.Result = api.put("/api/jailbreak", body)
-
-    /** Deletes one preset from the library. */
-    suspend fun deleteJailbreakPreset(id: String): ApiClient.Result =
-        api.delete("/api/jailbreak/presets/$id")
-
-    /** Imports a preset collection from a repository or any http(s) URL. */
-    suspend fun importJailbreak(target: String, name: String = ""): ApiClient.Result =
-        api.post(
-            "/api/jailbreak/import",
-            JSONObject().put("target", target).put("name", name),
-        )
-
-    /**
-     * The per-model bindings the operator armed. An empty map is a valid
-     * answer — no binding has been made — not a failure.
-     */
-    suspend fun jailbreakModels(): JSONObject = when (val r = api.get("/api/jailbreak/models")) {
-        is ApiClient.Result.Ok -> r.body
-        else -> JSONObject()
-    }
-
     // ── Plans ───────────────────────────────────────────────────────────
 
     suspend fun plans(): List<PlanEntry> = when (val r = api.get("/api/plans")) {
         is ApiClient.Result.Ok -> PlanEntry.listFrom(r.body.optJSONArray("plans") ?: JSONArray())
         else -> emptyList()
     }
-
-    suspend fun createPlan(body: JSONObject): ApiClient.Result = api.post("/api/plans", body)
-
-    suspend fun deletePlan(id: String): ApiClient.Result = api.delete(planUrl(id))
 
     /**
      * One plan as the gateway stores it, for the edit sheet that opens from a
@@ -1211,38 +814,7 @@ class DashboardApi(
             else -> emptyList()
         }
 
-    suspend fun createProxyPool(body: JSONObject): ApiClient.Result = api.post("/api/proxy-pools", body)
-
-    /**
-     * Updates a pool. The dashboard's row toggle sends `{isActive}` alone and
-     * the edit form sends the whole payload, so the body is left to the caller
-     * rather than assembled from a half-known field set.
-     */
-    suspend fun updateProxyPool(id: String, body: JSONObject): ApiClient.Result =
-        api.put("/api/proxy-pools/$id", body)
-
-    suspend fun deleteProxyPool(id: String): ApiClient.Result = api.delete("/api/proxy-pools/$id")
-
     suspend fun testProxyPool(id: String): ApiClient.Result = api.post("/api/proxy-pools/$id/test")
-
-    // ── Proxy Pools: relay deployment ────────────────────────────────────
-    //
-    // The four edge relays, one endpoint each. Every one takes a
-    // single-use credential and returns a `deployUrl` (or `proxyUrl`) the
-    // operator can copy; none of them stores the token, so the caller sends
-    // exactly what the dashboard's form sends and nothing more.
-
-    suspend fun deployVercelRelay(body: JSONObject): ApiClient.Result =
-        api.post("/api/proxy-pools/vercel-deploy", body)
-
-    suspend fun deployCloudflareRelay(body: JSONObject): ApiClient.Result =
-        api.post("/api/proxy-pools/cloudflare-deploy", body)
-
-    suspend fun deployDenoRelay(body: JSONObject): ApiClient.Result =
-        api.post("/api/proxy-pools/deno-deploy", body)
-
-    suspend fun deployNetlifyRelay(body: JSONObject): ApiClient.Result =
-        api.post("/api/proxy-pools/netlify-deploy", body)
 
     // ── CLI Tools ───────────────────────────────────────────────────────
 
@@ -1359,48 +931,6 @@ data class GatewayVersion(
             latestVersion = body.optString("latestVersion", ""),
             hasUpdate = body.optBoolean("hasUpdate", false),
         )
-    }
-}
-
-/**
- * The tunnel status the Endpoint page renders.
- *
- * Enabled means the configuration says on, running means the process is alive,
- * and the public URL is what an operator can reach the gateway on from outside
- * the phone.
- */
-data class EndpointTunnelStatus(
-    val tunnelEnabled: Boolean = false,
-    val tunnelRunning: Boolean = false,
-    val tunnelState: String = "",
-    val tunnelUrl: String = "",
-    val publicUrl: String = "",
-    val tunnelPreviousUrl: String = "",
-    val tunnelMode: String = "quick",
-    val tunnelShortId: String = "",
-    val tunnelCustomDomain: String = "",
-    val tunnelToken: String = "",
-    val tunnelCfApiToken: String = "",
-    val tunnelWorkerUrl: String = "",
-) {
-    companion object {
-        fun from(body: JSONObject): EndpointTunnelStatus = EndpointTunnelStatus(
-            tunnelEnabled = body.optJSONObject("tunnel")?.optBoolean("enabled", false) ?: false,
-            tunnelRunning = body.optJSONObject("tunnel")?.optBoolean("running", false) ?: false,
-            tunnelState = body.optJSONObject("tunnel")?.optString("state", "").orEmpty(),
-            tunnelUrl = body.optJSONObject("tunnel")?.optString("tunnelUrl", "").orEmpty(),
-            publicUrl = body.optJSONObject("tunnel")?.optString("publicUrl", "").orEmpty(),
-            tunnelPreviousUrl = body.optJSONObject("tunnel")?.optString("previousUrl", "").orEmpty(),
-            tunnelMode = body.optJSONObject("tunnel")?.optString("mode", "quick").orEmpty(),
-            tunnelShortId = body.optJSONObject("tunnel")?.optString("shortId", "").orEmpty(),
-            tunnelCustomDomain = body.optJSONObject("tunnel")?.optString("customDomain", "").orEmpty(),
-            tunnelToken = body.optJSONObject("tunnel")?.optString("token", "").orEmpty(),
-            tunnelCfApiToken = body.optJSONObject("tunnel")?.optString("cfApiToken", "").orEmpty(),
-            tunnelWorkerUrl = body.optJSONObject("tunnel")?.optString("workerUrl", "").orEmpty(),
-        )
-
-        /** The state when the gateway is unreachable or has no tunnel configured. */
-        fun offline() = EndpointTunnelStatus()
     }
 }
 
@@ -1529,111 +1059,6 @@ data class ApiKeyBudget(
             status = body.optString("status", ""),
             note = body.optString("note", ""),
         )
-    }
-}
-
-/**
- * One provider connection: a configured upstream AI provider.
- *
- * `authType` is `oauth` or `apikey` (the server's spelling) and renders as a
- * badge. `email` identifies an OAuth account. `lastError` is the most recent
- * failure the gateway recorded for this connection; blank means none.
- * `apiKeyMasked` carries a never-secret hint of the stored credential.
- *
- * The server sanitizes rows before they leave (`sanitizeProviderConnection`),
- * so every field below is a safe hint: secrets never cross the wire, and the
- * operational fields (`testStatus`, cooldown stamps, `providerSpecificData`)
- * are present only when the stored row carries them — the safe defaults here
- * are the "no such field on file" state, not invented values.
- */
-data class ProviderConnection(
-    val id: String,
-    val provider: String,
-    val label: String,
-    val isActive: Boolean,
-    val modelCount: Int,
-    val authType: String,
-    val email: String,
-    val lastError: String,
-    val apiKeyMasked: String,
-    val priority: Int = 0,
-    val testStatus: String = "",
-    val effectiveStatus: String = "",
-    val displayName: String = "",
-    val lastErrorModel: String = "",
-    val assignedModel: String = "",
-    val providerSpecificData: JSONObject? = null,
-    val rateLimitedUntil: String = "",
-    val modelLocks: Map<String, String> = emptyMap(),
-    val createdAt: String = "",
-    val updatedAt: String = "",
-) {
-    /** True when the connection authenticates with OAuth rather than a key. */
-    val isOAuth: Boolean get() = authType == "oauth"
-
-    /**
-     * The pool slot this row holds, `1` when the server sent no priority.
-     * Rendering a bare 0 for a NULL-priority row would read as "top of the
-     * pool", which a row the server never ranked has not earned.
-     */
-    val priorityOrOne: Int get() = if (priority > 0) priority else 1
-
-    companion object {
-        fun from(body: JSONObject): ProviderConnection = ProviderConnection(
-            id = body.optString("id", ""),
-            provider = body.optString("provider", ""),
-            label = body.optString("label", body.optString("name", body.optString("provider", ""))),
-            isActive = when (val raw = body.opt("isActive")) {
-                is Number -> raw.toInt() == 1
-                is Boolean -> raw
-                else -> true
-            },
-            modelCount = body.optInt("modelCount", 0),
-            authType = body.optString("authType", "apikey"),
-            email = body.optString("email", ""),
-            lastError = body.optString("lastError", "").orEmpty(),
-            apiKeyMasked = body.optString("apiKeyMasked", "").orEmpty(),
-            priority = body.optInt("priority", 0),
-            testStatus = body.optString("testStatus", ""),
-            effectiveStatus = body.optString("effectiveStatus", ""),
-            displayName = body.optString("displayName", ""),
-            lastErrorModel = body.optString("lastErrorModel", ""),
-            assignedModel = body.optString("assignedModel", ""),
-            providerSpecificData = body.optJSONObject("providerSpecificData"),
-            rateLimitedUntil = body.optString("rateLimitedUntil", ""),
-            modelLocks = body.let { b ->
-                val locks = mutableMapOf<String, String>()
-                b.keys().asSequence().filter { it.startsWith("modelLock_") }.forEach { key ->
-                    val v = b.opt(key)
-                    if (v is String) locks[key] = v
-                }
-                locks
-            },
-            createdAt = body.optString("createdAt", ""),
-            updatedAt = body.optString("updatedAt", ""),
-        )
-
-        fun listFrom(arr: JSONArray): List<ProviderConnection> = (0 until arr.length())
-            .map { from(arr.getJSONObject(it)) }
-    }
-}
-
-
-/** One model node within a provider connection. */
-data class ProviderNode(
-    val id: String,
-    val model: String,
-    val isActive: Boolean,
-) {
-    companion object {
-        fun from(body: JSONObject): ProviderNode = ProviderNode(
-            id = body.optString("id", ""),
-            model = body.optString("model", ""),
-            isActive = body.optBoolean("isActive", true),
-        )
-
-        fun listFrom(arr: JSONArray): List<ProviderNode> = (0 until arr.length())
-            .map { from(arr.getJSONObject(it)) }
     }
 }
 
@@ -1918,33 +1343,6 @@ data class UsageDetails(
     }
 }
 
-/** Quota usage for a single provider connection. */
-data class ConnectionUsage(
-    val usedTokens: Long,
-    val tokenQuota: Long,
-    val usedRequests: Long,
-    val requestQuota: Long,
-) {
-    /** 0–100 percent of the token quota consumed, for a progress bar. */
-    val tokenPercent: Int
-        get() = if (tokenQuota <= 0) 0 else ((usedTokens * 100) / tokenQuota).toInt().coerceIn(0, 100)
-
-    /** 0–100 percent of the request quota consumed. */
-    val requestPercent: Int
-        get() = if (requestQuota <= 0) 0 else ((usedRequests * 100) / requestQuota).toInt().coerceIn(0, 100)
-
-    companion object {
-        fun from(body: JSONObject): ConnectionUsage = ConnectionUsage(
-            usedTokens = body.optLong("usedTokens", 0),
-            tokenQuota = body.optLong("tokenQuota", 0),
-            usedRequests = body.optLong("usedRequests", 0),
-            requestQuota = body.optLong("requestQuota", 0),
-        )
-
-        fun empty() = ConnectionUsage(0, 0, 0, 0)
-    }
-}
-
 /**
  * One named quota row the gateway reports for a connection: a label ("session
  * (5h)", "weekly", a model name) plus a used / total pair and, when the
@@ -2187,33 +1585,6 @@ data class GuardrailLog(
 }
 
 /**
- * One jailbreak/persona preset (Persona page). The gateway's preset document
- * carries no enabled flag of its own — injection is decided by the resolver's
- * bindings and exclude rules — so the dot a row shows is whether the preset
- * holds a prompt at all.
- */
-data class JailbreakPreset(
-    val id: String,
-    val name: String,
-    val prompt: String,
-    val kind: String,
-    val keywordCount: Int,
-) {
-    companion object {
-        fun from(body: JSONObject) = JailbreakPreset(
-            id = body.optString("id", ""),
-            name = body.optString("name", ""),
-            prompt = body.optString("prompt", ""),
-            kind = body.optString("kind", ""),
-            keywordCount = body.optJSONArray("keywords")?.length() ?: 0,
-        )
-
-        fun listFrom(arr: JSONArray): List<JailbreakPreset> = (0 until arr.length())
-            .map { from(arr.getJSONObject(it)) }
-    }
-}
-
-/**
  * One plan (policy template for API keys).
  *
  * Field names are the gateway's (`internal/handlers/dashboard/plans.go`,
@@ -2362,41 +1733,6 @@ data class ProxyPool(
         )
 
         fun listFrom(arr: JSONArray): List<ProxyPool> = (0 until arr.length())
-            .map { from(arr.getJSONObject(it)) }
-    }
-}
-
-/**
- * One provider's display metadata from the registry catalog; the provider
- * detail header renders `name`, `color`, `website` and the notice block.
- */
-data class ProviderMeta(
-    val id: String,
-    val name: String,
-    val alias: String = "",
-    val color: String = "",
-    val website: String = "",
-    val noAuth: Boolean = false,
-    val notice: JSONObject? = null,
-    val modelsFetcher: JSONObject? = null,
-) {
-    val noticeText: String get() = notice?.optString("text").orEmpty()
-    val apiKeyUrl: String get() = notice?.optString("apiKeyUrl").orEmpty()
-    val signupUrl: String get() = notice?.optString("signupUrl").orEmpty()
-
-    companion object {
-        fun from(body: JSONObject): ProviderMeta = ProviderMeta(
-            id = body.optString("id", ""),
-            name = body.optString("name", body.optString("id", "")),
-            alias = body.optString("alias", ""),
-            color = body.optString("color", ""),
-            website = body.optString("website", ""),
-            noAuth = body.optBoolean("noAuth", false),
-            notice = body.optJSONObject("notice"),
-            modelsFetcher = body.optJSONObject("modelsFetcher"),
-        )
-
-        fun listFrom(arr: JSONArray): List<ProviderMeta> = (0 until arr.length())
             .map { from(arr.getJSONObject(it)) }
     }
 }
