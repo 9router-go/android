@@ -982,7 +982,7 @@
     <string name="data_dir_switch_empty">%1$s has no data yet, so the gateway will start fresh there. The current data stays where it is.</string>
     <string name="data_dir_switch_confirm">Move and switch</string>
     <string name="data_dir_migrating">Moving data to %1$s…</string>
-    <string name="data_dir_migrate_failed">Could not move the data: %1$s</string>
+    <string name="data_dir_migrate_failed">Could not move the data: %1$s. Nothing that was already in the destination was deleted.</string>
 
     <!-- Removing a location. Only the entry goes: a folder the operator picked
          themselves is theirs, and this screen deleting it would be irreversible
@@ -1006,5 +1006,5 @@
     <string name="data_dir_location_restored">%1$s is back on the list. The active location is unchanged.</string>
     <string name="data_dir_merging">Merging %1$s into the active location…</string>
     <string name="data_dir_merged">%1$s merged into %2$s</string>
-    <string name="data_dir_merge_failed">Could not merge: %1$s. The entry was kept.</string>
+    <string name="data_dir_merge_failed">Could not merge: %1$s. The entry was kept, and nothing that was already in the destination was deleted.</string>
 </resources>

@@ -45,9 +45,39 @@ object DataDirMigrator {
         data object Moved : Result
         /** Nothing to move - the source had no database yet. */
         data object NothingToMove : Result
-        /** The move failed; the source is left untouched. */
+        /**
+         * The move failed. The source is untouched, and the destination keeps
+         * everything it already held: the rollback removes only what this run
+         * created.
+         */
         data class Failed(val reason: String) : Result
     }
+
+    /**
+     * One path this run wrote into the destination.
+     *
+     * [preexisting] is what makes the rollback safe: a path the destination
+     * already had is not this run's to remove, even though the copy wrote over
+     * it. Deleting it would destroy the destination's own data instead of
+     * undoing this run's work.
+     */
+    internal data class Written(val path: File, val preexisting: Boolean)
+
+    /**
+     * What a failed move's rollback deletes.
+     *
+     * The destructive half of the migrator, kept as a pure function because the
+     * decision is the contract and the effects are the device's. Two rules:
+     * a path the destination already owned is never a target, and the order is
+     * reversed so a directory is only emptied once its children are gone.
+     *
+     * The rollback used to be `to.deleteRecursively()`, which removed the whole
+     * destination - including the installation an operator was switching *back*
+     * to, and every unrelated file beside it. A failed move then left them with
+     * neither copy.
+     */
+    internal fun rollbackTargets(written: List<Written>): List<File> =
+        written.filterNot { it.preexisting }.asReversed().map { it.path }
 
     /**
      * Copies the installation at [from] to [to].
@@ -58,6 +88,10 @@ object DataDirMigrator {
      * source intact, so the operator can retry or switch back, and the caller
      * removes the source only once the copy is complete.
      *
+     * A copy that fails halfway also has to leave the *destination* no worse
+     * than it was: the rollback removes only the paths this run created, never
+     * the folder's own files. See [rollbackTargets].
+     *
      * Returns [Result.Failed] rather than throwing: the caller is a UI path and
      * needs a sentence, not a stack trace.
      */
@@ -65,6 +99,7 @@ object DataDirMigrator {
         if (from == to) return Result.Moved
         val sourceDb = File(from, "db")
         val moved = mutableListOf<String>()
+        val written = mutableListOf<Written>()
         try {
             if (!sourceDb.isDirectory) {
                 // A folder that was picked but never used. There is nothing to
@@ -72,11 +107,12 @@ object DataDirMigrator {
                 // empty installation that looks like a fresh one.
                 return Result.NothingToMove
             }
+            written += Written(to, preexisting = to.exists())
             to.mkdirs()
             MOVABLE.forEach { name ->
                 val src = File(from, name)
                 if (src.exists()) {
-                    copyTree(src, File(to, name))
+                    copyTree(src, File(to, name), written)
                     moved += name
                 }
             }
@@ -84,10 +120,17 @@ object DataDirMigrator {
             return Result.Moved
         } catch (e: IOException) {
             AppLog.e(TAG, "migrate $from -> $to failed after $moved", e)
-            // Best-effort rollback: the destination is an installation this run
-            // created, and leaving a partial one behind would make the next
-            // start open a database that is missing tables.
-            runCatching { to.deleteRecursively() }
+            // Best-effort rollback: remove only the paths this run created.
+            // The destination may already hold an installation of its own, and
+            // the folder is not ours to delete - so the half-copied files go
+            // and what was already there stays.
+            val targets = rollbackTargets(written)
+            targets.forEach { path -> runCatching { path.deleteRecursively() } }
+            AppLog.w(
+                TAG,
+                "rollback removed ${targets.size} path(s) and kept " +
+                    "${written.size - targets.size} the destination already had",
+            )
             return Result.Failed(e.message ?: e.javaClass.simpleName)
         }
     }
@@ -100,14 +143,17 @@ object DataDirMigrator {
      * tell the operator which part of the installation is incomplete. Walking
      * the tree and copying file by file keeps the failure specific.
      */
-    private fun copyTree(src: File, dest: File) {
+    private fun copyTree(src: File, dest: File, written: MutableList<Written>) {
+        val preexisting = dest.exists()
         if (src.isDirectory) {
             dest.mkdirs()
+            written += Written(dest, preexisting)
             src.listFiles()?.forEach { child ->
-                copyTree(child, File(dest, child.name))
+                copyTree(child, File(dest, child.name), written)
             }
         } else {
             src.copyTo(dest, overwrite = true)
+            written += Written(dest, preexisting)
         }
     }
 
