@@ -7,6 +7,9 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.view.ContextThemeWrapper
 import go.ninerouter.app.R
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -319,4 +322,59 @@ class HomeVerbsTest {
         requireApiKey = true,
         requireLogin = false,
     )
+
+/**
+ * The API-keys card with its spend axis wired.
+ *
+ * Two keys, one with spend and one without, plus a usage row for a key that
+ * was deleted after it spent. The claims are the three the render decides:
+ * the spending key carries the line under its name, the quiet key carries
+ * nothing (a zero and a "not loaded yet" read the same, so neither is drawn),
+ * and the deleted key's spend attaches to no live row — the numbers are real
+ * but there is no key on this card they belong to.
+ */
+@Test
+fun `a key with spend carries it, a quiet key carries nothing`() {
+    withHome { root, fragment ->
+        val keys = listOf(
+            ApiKeyEntry(id = "k1", name = "reseller-a", key = "", keyDisplay = "sk-****…abcd", isActive = true, usedTokens = 0, tokenQuota = 0, usedCount = 0, rateLimitRpm = 0, rateLimitTpm = 0, rateLimitConcurrency = 0, queueTimeoutMs = 0, expiresAt = "", metadata = "", planId = "", alertPct = 0, hardCutoff = false, createdAt = ""),
+            ApiKeyEntry(id = "k2", name = "backup", key = "", keyDisplay = "sk-****ef01", isActive = true, usedTokens = 0, tokenQuota = 0, usedCount = 0, rateLimitRpm = 0, rateLimitTpm = 0, rateLimitConcurrency = 0, queueTimeoutMs = 0, expiresAt = "", metadata = "", planId = "", alertPct = 0, hardCutoff = false, createdAt = ""),
+        )
+        val usage = UsageByKey(
+            period = "24h",
+            rows = listOf(
+                UsageKeyRow(
+                    id = "k1", name = "reseller-a", key = "sk-****abcd", keyDisplay = "sk-****…abcd",
+                    active = true, deleted = false,
+                    totals = UsageTotals(requests = 12, errors = 0, promptTokens = 1000, completionTokens = 500, cachedTokens = 2500, cost = 0.0421),
+                    lastUsed = "2026-12-05T10:00:00Z",
+                ),
+                UsageKeyRow(
+                    id = "k9", name = "Deleted key", key = "sk-****wxyz", keyDisplay = "sk-****…wxyz",
+                    active = false, deleted = true,
+                    totals = UsageTotals(requests = 3, errors = 3, promptTokens = 10, completionTokens = 0, cachedTokens = 0, cost = 0.0),
+                    lastUsed = "2026-12-05T09:00:00Z",
+                ),
+            ),
+            totals = UsageTotals(),
+        )
+        fragment.renderApiKeysForTest(keys, usage)
+
+        val list = root.findViewById<LinearLayout>(R.id.api_keys_list)
+        assertEquals(2, list.childCount)
+        // A row is [label column, mask text, copy?]; the label column is
+        // [name, spend?].
+        val rows = (0 until list.childCount).map { list.getChildAt(it) as LinearLayout }
+        val labelOf = { r: LinearLayout -> r.getChildAt(0) as LinearLayout }
+        val texts = { column: LinearLayout ->
+            (0 until column.childCount).map { (column.getChildAt(it) as TextView).text.toString() }
+        }
+        assertEquals("12 req · 1.5K tok · $0.0421", texts(labelOf(rows[0]))[1])
+        // The quiet key's label holds only its name: no spend line, no zero.
+        assertEquals(listOf("backup"), texts(labelOf(rows[1])))
+        // The deleted key's spend appears nowhere on the card.
+        val all = rows.flatMap { texts(labelOf(it)) }
+        assertFalse(all.any { it.contains("3 req") })
+        }
+    }
 }

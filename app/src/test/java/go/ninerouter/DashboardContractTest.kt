@@ -11,14 +11,17 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * Pins the parsing of the plans list and the request-details rows — the two
+ * Pins the parsing of the plans list, the request-details rows and the
+ * per-client-key spend — the three
  * gateway reads whose wire shapes this app previously had wrong.
  *
- * Both fail silently: a field named differently in the gateway's response than
+ * All fail silently: a field named differently in the gateway's response than
  * here parses as 0 or "" and whatever screen consumes the result renders an
  * empty table over a gateway that answered. The fixtures are the shapes the
  * upstream handlers write (`internal/handlers/dashboard/plans.go`,
- * `internal/handlers/usage_stats.go`), not an invented convenient one.
+ * `internal/handlers/usage_stats.go`,
+ * `internal/handlers/dashboard/usage_by_api_key.go`), not an invented
+ * convenient one.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -255,5 +258,82 @@ fun `request detail row without latency or tokens stays zero and silent`() {
     fun `combo row without a model list stays at zero models`() {
         assertEquals(0, ComboEntry.from(JSONObject("""{"id":"cmb-3","name":"empty"}""")).modelCount)
         assertEquals(0, ComboEntry.from(JSONObject("""{"id":"cmb-4","models":"not json"}""")).modelCount)
+    }
+
+    /**
+     * `GET /api/usage/api-keys` answers `{period, keys:[…], totals}`, the body
+     * `usageBy_api_key.go`'s `UsageByAPIKeyResponse` writes. Two traps live in
+     * that shape, and the parser that had them wrong served the Usage page's
+     * key panel. The row's `active` is a JSON boolean here, but a gateway that
+     * answers 1 for true is real (`opt` with both types); and a key deleted
+     * after it spent arrives named "Deleted key" — the spend is real and the
+     * row stays, which is why `deleted` is a parsed field and not a filter.
+     */
+    @Test
+    fun `per client key spend parses the envelope the usage route writes`() {
+        val payload = JSONObject(
+            """
+            {
+              "period": "24h",
+              "keys": [
+                {
+                  "id": "k1", "name": "reseller-a", "key": "sk-****abcd",
+                  "keyDisplay": "sk-****…abcd", "active": true,
+                  "requests": 12, "errors": 1,
+                  "promptTokens": 1000, "completionTokens": 500,
+                  "cachedTokens": 2500, "cost": 0.0421,
+                  "lastUsed": "2026-12-05T10:00:00Z"
+                },
+                {
+                  "id": "k9", "name": "Deleted key", "key": "sk-****wxyz",
+                  "keyDisplay": "sk-****…wxyz", "active": 0,
+                  "requests": 3, "errors": 3,
+                  "promptTokens": 10, "completionTokens": 0,
+                  "cachedTokens": 0, "cost": 0.0
+                }
+              ],
+              "totals": {
+                "requests": 15, "errors": 4,
+                "promptTokens": 1010, "completionTokens": 500,
+                "cachedTokens": 2500, "cost": 0.0421
+              }
+            }
+            """.trimIndent(),
+        )
+
+        val spend = UsageByKey.from(payload)
+
+        assertEquals("24h", spend.period)
+        assertEquals(2, spend.rows.size)
+        // The masked key on the API keys page's own form survives: a parser
+        // reading only `key` drops the mask the dashboard shows.
+        assertEquals("sk-****…abcd", spend.rows[0].keyDisplay)
+        // A 1 for true is a real gateway answer, not a bug to crash on.
+        assertFalse(spend.rows[1].active)
+        // The deleted key's row stays — spend that no live key holds is still
+        // money spent, and dropping it under-counts the panel.
+        assertTrue(spend.rows[1].deleted)
+        assertEquals(1L, spend.rows[0].totals.errors)
+        assertEquals(12L, spend.rows[0].totals.requests)
+        // Totals come from the nested object: a flat read of `totals.*` parses
+        // as 0 and the panel's summary reads empty over a full list.
+        assertEquals(15L, spend.totals.requests)
+        assertEquals(0.0421, spend.totals.cost, 1e-9)
+    }
+
+    /**
+     * The same envelope on a gateway that predates the route is a 404 the API
+     * turns into `UsageByKey.empty(period)`: no rows, zero totals. Whatever
+     * renders it must be able to draw that, and this is the proof — an empty
+     * spend lists no rows rather than throwing.
+     */
+    @Test
+    fun `missing usage route reads as empty`() {
+        val spend = UsageByKey.empty("24h")
+
+        assertEquals("24h", spend.period)
+        assertTrue(spend.rows.isEmpty())
+        assertEquals(0L, spend.totals.requests)
+        assertEquals(0.0, spend.totals.cost, 1e-9)
     }
 }

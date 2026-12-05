@@ -938,6 +938,18 @@ class HomeFragment : Fragment() {
         addVaultRows(list, status)
 
     /**
+     * [renderApiKeys] under its own name, for the test only.
+     *
+     * The production path reads two routes on a coroutine, and a test that
+     * waited for those reads would assert on a card that had not been painted.
+     * Exposing the render makes the spend axis a direct input: pass a key list
+     * and a usage body and the card paints the way it would after both
+     * answers, with no looper to pump.
+     */
+    internal fun renderApiKeysForTest(keys: List<ApiKeyEntry>, usage: UsageByKey) =
+        renderApiKeys(keys, usage)
+
+    /**
      * Whether Android lets the gateway run in the background.
      *
      * Read from the system rather than from a stored preference, because the
@@ -994,8 +1006,16 @@ class HomeFragment : Fragment() {
         val api = DashboardApi(requireContext())
         viewLifecycleOwner.lifecycleScope.launch {
             val keys = api.apiKeys()
+            // The per-key spend axis, on the same card: the keys list answers
+            // "who has access" and this answers "who is spending", which is
+            // the question an operator who issued keys to clients actually
+            // has. The read is the API method the Usage page's panel defined
+            // with nothing rendering it; a gateway without the route (it
+            // arrives with v1.9.18-exp.8) answers 404, which resolves to
+            // UsageByKey.empty and draws the card exactly as it was.
+            val usage = runCatching { api.usageByApiKey("24h") }.getOrNull() ?: UsageByKey.empty("24h")
             if (view == null) return@launch
-            renderApiKeys(keys)
+            renderApiKeys(keys, usage)
         }
     }
     /**
@@ -1006,14 +1026,25 @@ class HomeFragment : Fragment() {
      * are the state the dashboard itself is in for every previously created
      * key: the plaintext was hashed away at creation and cannot be read back,
      * so offering copy there would copy a mask.
+     *
+     * A key with spend in the window also carries the spend under its name:
+     * the request count, the token total and the cost. A key with no spend
+     * carries nothing — a zero line and a "still loading" line read the same,
+     * so neither is drawn.
      */
-    private fun renderApiKeys(keys: List<ApiKeyEntry>) {
+    private fun renderApiKeys(keys: List<ApiKeyEntry>, usage: UsageByKey = UsageByKey.empty("")) {
         val list = requireView().findViewById<LinearLayout>(R.id.api_keys_list)
         val empty = requireView().findViewById<TextView>(R.id.api_keys_empty)
         val count = requireView().findViewById<TextView>(R.id.api_keys_count)
         list.removeAllViews()
         count.text = getString(R.string.api_keys_count, keys.size)
         empty.visibility = if (keys.isEmpty()) View.VISIBLE else View.GONE
+        // Keyed by the apiKeys row id, which is how the usage route names the
+        // spend. The parser keeps rows whose key was deleted after it spent,
+        // because their spend is real; here they match no live key, and a
+        // number the operator cannot act on is not drawn under a stranger's
+        // name — the row simply has no counterpart on this card.
+        val spendById = usage.rows.filter { !it.deleted }.associateBy { it.id }
         val pad = (12 * resources.displayMetrics.density).toInt()
         keys.forEach { key ->
             val row = LinearLayout(requireContext()).apply {
@@ -1021,10 +1052,32 @@ class HomeFragment : Fragment() {
                 gravity = android.view.Gravity.CENTER_VERTICAL
                 setPadding(0, pad / 2, 0, pad / 2)
             }
-            val label = TextView(requireContext()).apply {
-                text = key.name.ifEmpty { key.id }
-                setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodyMedium)
+            // The label is a column: the name, then the spend when the key has
+            // any. Keeping the name's line untouched is what lets the spend be
+            // added without moving anything an existing row already showed.
+            val label = LinearLayout(requireContext()).apply {
+                orientation = LinearLayout.VERTICAL
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            label.addView(
+                TextView(requireContext()).apply {
+                    text = key.name.ifEmpty { key.id }
+                    setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodyMedium)
+                },
+            )
+            spendById[key.id]?.takeIf { it.totals.requests > 0 }?.let { spend ->
+                label.addView(
+                    TextView(requireContext()).apply {
+                        text = spendLine(spend)
+                        setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodySmall)
+                        setTextColor(
+                            com.google.android.material.color.MaterialColors.getColor(
+                                this,
+                                com.google.android.material.R.attr.colorOnSurfaceVariant,
+                            ),
+                        )
+                    },
+                )
             }
             row.addView(label)
             // A key the gateway can no longer show is drawn as its mask,
@@ -1818,4 +1871,30 @@ class HomeFragment : Fragment() {
         clipboard.setPrimaryClip(android.content.ClipData.newPlainText(label, value))
         android.widget.Toast.makeText(requireContext(), getString(R.string.address_copied, label), android.widget.Toast.LENGTH_SHORT).show()
     }
+}
+
+/**
+ * The spend line under a key's name on the API-keys card: requests, tokens, cost.
+ *
+ * Cost is the number the operator acts on, and per-key spend is usually
+ * fractions of a cent per request — so the format keeps four decimals under a
+ * dollar and two above. A plain `$%.2f` renders real spend as `$0.00`, and a
+ * row reading free for money spent is worse than no row. Tokens use the
+ * compact K/M scale because the totals reach six figures and the line has to
+ * fit one row next to a mask.
+ */
+internal fun spendLine(spend: UsageKeyRow): String {
+    val tokens = spend.totals.tokens
+    val shown = when {
+        tokens >= 1_000_000 -> String.format(Locale.US, "%.1fM", tokens / 1_000_000.0)
+        tokens >= 1_000 -> String.format(Locale.US, "%.1fK", tokens / 1_000.0)
+        else -> tokens.toString()
+    }
+    val cost = when {
+        spend.totals.cost >= 1.0 -> String.format(Locale.US, "$%.2f", spend.totals.cost)
+        else -> String.format(Locale.US, "$%.4f", spend.totals.cost)
+    }
+    return String.format(Locale.US, "%d req", spend.totals.requests) +
+        " · " + shown + " tok" +
+        " · " + cost
 }
