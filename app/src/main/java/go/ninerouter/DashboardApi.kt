@@ -460,15 +460,6 @@ class DashboardApi(
         internal const val PATH_CLI_TOOL_STATUSES = "/api/cli-tools/all-statuses"
 
         /**
-         * The gateway's per-connection usage route, with the connection id
-         * appended.
-         *
-         * The usage read lives under `/api/usage/{connectionId}`
-         * (internal/handlers/dashboard/routes.go), not under `/api/connections/`.
-         */
-        internal const val PATH_CONNECTION_USAGE = "/api/usage/"
-
-        /**
          * The gateway's cached-version route, as the gateway registers it
          * (`internal/handlers/router.go`: `GET /api/version`, the public read
          * the dashboard's Sidebar polls, mounted beside the bare `/version`
@@ -607,73 +598,6 @@ class DashboardApi(
         internal fun planKeysUrl(id: String): String = "/api/plans/$id/keys"
     }
 
-    // ── Quota ───────────────────────────────────────────────────────────
-
-    suspend fun connectionUsage(connectionId: String): ConnectionUsage = when (val r = api.get("$PATH_CONNECTION_USAGE$connectionId")) {
-        is ApiClient.Result.Ok -> ConnectionUsage.from(r.body)
-        else -> ConnectionUsage.empty()
-    }
-
-    /**
-     * The per-quota rows the Quota Tracker renders: the gateway's live usage
-     * read for one connection, which is a named map (`session (5h)`, `weekly`,
-     * a model lock, …) rather than one flat token number.
-     *
-     * The flat [connectionUsage] shape is kept because a provider the gateway
-     * has no live fetcher for still answers with nothing here, and the row's
-     * fallback is the flat count of what the gateway recorded.
-     */
-    suspend fun connectionUsageRows(connectionId: String): List<QuotaRow> =
-        when (val r = api.get("/api/usage/$connectionId")) {
-            is ApiClient.Result.Ok -> QuotaRow.listFrom(
-                r.body.optJSONObject("quotas")
-                    ?: r.body.optJSONObject("usage")
-                    ?: r.body,
-            )
-            else -> emptyList()
-        }
-
-    /**
-     * The Codex reset-credit list, fetched when the sheet opens rather than on
-     * the refresh cycle: the list is what the operator reads before choosing,
-     * and polling it would spend the same request once per connection per
-     * minute for data nobody looks at.
-     */
-    suspend fun codexResetCredits(connectionId: String): JSONObject? =
-        (api.get("/api/usage/$connectionId/reset-credits") as? ApiClient.Result.Ok)?.body
-
-    /**
-     * Consumes one Codex reset credit.
-     *
-     * The idempotency key is a per-attempt UUID and the caller owns it: it is
-     * what stops a tapped-twice button from burning two credits, which is the
-     * one mistake on this page an operator cannot undo.
-     */
-    suspend fun codexConsumeReset(
-        connectionId: String,
-        selectionToken: String,
-        idempotencyKey: String,
-    ): ApiClient.Result = api.post(
-        "/api/usage/$connectionId/reset-credits/consume",
-        JSONObject()
-            .put("selectionToken", selectionToken)
-            .put("idempotencyKey", idempotencyKey),
-    )
-
-    /** The GLM reset cards, fetched when the sheet opens (provider `glm` only). */
-    suspend fun glmResetCards(connectionId: String): JSONObject? =
-        (api.get("/api/usage/$connectionId/glm-reset-cards") as? ApiClient.Result.Ok)?.body
-
-    /** Redeems one GLM reset card. No idempotency key: GLM rejects a replay itself. */
-    suspend fun glmRedeemReset(
-        connectionId: String,
-        recordId: String,
-        type: String,
-    ): ApiClient.Result = api.post(
-        "/api/usage/$connectionId/glm-reset-cards",
-        JSONObject().put("recordId", recordId).put("type", type),
-    )
-
     // ── Usage: providers and client keys ────────────────────────────────
     //
     // The three reads the dashboard's Usage page makes, which this app's own
@@ -682,20 +606,6 @@ class DashboardApi(
     // takes the same `period` the web sends, resolved by the gateway through
     // its own analyticsrange so a phone and a browser reading "7d" cannot
     // disagree about the window.
-
-    /**
-     * The providers that have usage to report, as id/name pairs.
-     *
-     * One entry per distinct provider over the connection list, so a provider
-     * with several accounts appears once. Hidden providers are filtered by the
-     * gateway, not here: reimplementing that filter would drift the moment the
-     * registry changes.
-     */
-    suspend fun usageProviders(): List<ProviderRef> =
-        when (val r = api.get("/api/usage/providers")) {
-            is ApiClient.Result.Ok -> ProviderRef.listFrom(r.body.optJSONArray("providers"))
-            else -> emptyList()
-        }
 
     /**
      * Per-client-key usage over [period], the way the Usage page's key panel
@@ -725,13 +635,6 @@ class DashboardApi(
         when (val r = api.get(compressionUrl(period))) {
             is ApiClient.Result.Ok -> CompressionAnalytics.from(r.body)
             else -> null
-        }
-
-    /** A provider's live quota read, for the connection that owns it. */
-    suspend fun providerLiveUsage(connectionId: String): ConnectionLiveUsage =
-        when (val r = api.get("/api/usage/$connectionId")) {
-            is ApiClient.Result.Ok -> ConnectionLiveUsage.from(r.body)
-            else -> ConnectionLiveUsage.empty()
         }
 
     // ── Console logs ────────────────────────────────────────────────────
@@ -1617,33 +1520,6 @@ data class UsageDetails(
             UsageStats.empty(), null, 0.0, 0, 0, 0,
             emptyList(), emptyList(), emptyList(), "",
         )
-    }
-}
-
-/** Quota usage for a single provider connection. */
-data class ConnectionUsage(
-    val usedTokens: Long,
-    val tokenQuota: Long,
-    val usedRequests: Long,
-    val requestQuota: Long,
-) {
-    /** 0–100 percent of the token quota consumed, for a progress bar. */
-    val tokenPercent: Int
-        get() = if (tokenQuota <= 0) 0 else ((usedTokens * 100) / tokenQuota).toInt().coerceIn(0, 100)
-
-    /** 0–100 percent of the request quota consumed. */
-    val requestPercent: Int
-        get() = if (requestQuota <= 0) 0 else ((usedRequests * 100) / requestQuota).toInt().coerceIn(0, 100)
-
-    companion object {
-        fun from(body: JSONObject): ConnectionUsage = ConnectionUsage(
-            usedTokens = body.optLong("usedTokens", 0),
-            tokenQuota = body.optLong("tokenQuota", 0),
-            usedRequests = body.optLong("usedRequests", 0),
-            requestQuota = body.optLong("requestQuota", 0),
-        )
-
-        fun empty() = ConnectionUsage(0, 0, 0, 0)
     }
 }
 
