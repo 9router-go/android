@@ -1116,40 +1116,6 @@ class DashboardApi(
      */
     suspend fun auditVerify(): ApiClient.Result = api.get(AUDIT_VERIFY_PATH)
 
-    // ── Persona / Jailbreak ─────────────────────────────────────────────
-
-    suspend fun jailbreakPresets(): List<JailbreakPreset> = when (val r = api.getArray("/api/jailbreak/presets")) {
-        is ArrayResult.Ok -> JailbreakPreset.listFrom(r.items)
-        else -> emptyList()
-    }
-
-    /**
-     * Writes the jailbreak preset library back. The gateway's route is a PUT
-     * that accepts the full document set; the Android screens only ever need
-     * the presets, so the body carries them.
-     */
-    suspend fun saveJailbreak(body: JSONObject): ApiClient.Result = api.put("/api/jailbreak", body)
-
-    /** Deletes one preset from the library. */
-    suspend fun deleteJailbreakPreset(id: String): ApiClient.Result =
-        api.delete("/api/jailbreak/presets/$id")
-
-    /** Imports a preset collection from a repository or any http(s) URL. */
-    suspend fun importJailbreak(target: String, name: String = ""): ApiClient.Result =
-        api.post(
-            "/api/jailbreak/import",
-            JSONObject().put("target", target).put("name", name),
-        )
-
-    /**
-     * The per-model bindings the operator armed. An empty map is a valid
-     * answer — no binding has been made — not a failure.
-     */
-    suspend fun jailbreakModels(): JSONObject = when (val r = api.get("/api/jailbreak/models")) {
-        is ApiClient.Result.Ok -> r.body
-        else -> JSONObject()
-    }
-
     // ── Plans ───────────────────────────────────────────────────────────
 
     suspend fun plans(): List<PlanEntry> = when (val r = api.get("/api/plans")) {
@@ -1617,7 +1583,6 @@ data class ProviderConnection(
             .map { from(arr.getJSONObject(it)) }
     }
 }
-
 
 /** One model node within a provider connection. */
 data class ProviderNode(
@@ -2182,33 +2147,6 @@ data class GuardrailLog(
         )
 
         fun listFrom(arr: JSONArray): List<GuardrailLog> = (0 until arr.length())
-            .map { from(arr.getJSONObject(it)) }
-    }
-}
-
-/**
- * One jailbreak/persona preset (Persona page). The gateway's preset document
- * carries no enabled flag of its own — injection is decided by the resolver's
- * bindings and exclude rules — so the dot a row shows is whether the preset
- * holds a prompt at all.
- */
-data class JailbreakPreset(
-    val id: String,
-    val name: String,
-    val prompt: String,
-    val kind: String,
-    val keywordCount: Int,
-) {
-    companion object {
-        fun from(body: JSONObject) = JailbreakPreset(
-            id = body.optString("id", ""),
-            name = body.optString("name", ""),
-            prompt = body.optString("prompt", ""),
-            kind = body.optString("kind", ""),
-            keywordCount = body.optJSONArray("keywords")?.length() ?: 0,
-        )
-
-        fun listFrom(arr: JSONArray): List<JailbreakPreset> = (0 until arr.length())
             .map { from(arr.getJSONObject(it)) }
     }
 }
