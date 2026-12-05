@@ -994,6 +994,22 @@
     <string name="data_dir_used_years">%1$d y ago</string>
     <string name="settings_backup_db">Export database</string>
     <string name="settings_restore_db">Import database</string>
+    <!-- Database maintenance: the gateway\'s own measurement of its SQLite
+         file, plus the two writes it exposes. -->
+    <string name="db_stats_line">%1$s database · %2$s reclaimable (%3$d%%) · %4$,d request rows · %5$,d usage rows</string>
+    <string name="db_stats_loading">Reading database stats…</string>
+    <string name="db_stats_unavailable">Database stats unavailable: %1$s</string>
+    <string name="db_vacuum">Vacuum</string>
+    <string name="db_prune">Prune usage</string>
+    <string name="db_vacuum_confirm_title">Vacuum the database?</string>
+    <string name="db_vacuum_confirm_body">Rewrites the file so free pages return to storage. The gateway may be busy for a moment; requests keep working.</string>
+    <string name="db_prune_confirm_title">Prune usage history?</string>
+    <string name="db_prune_confirm_body">Deletes the usage rows the gateway\'s retention window has expired. Pruned rows cannot be recovered.</string>
+    <string name="db_vacuum_running">Vacuuming…</string>
+    <string name="db_prune_running">Pruning…</string>
+    <string name="db_vacuum_done">Vacuumed. %1$s on disk, %2$s reclaimable.</string>
+    <string name="db_prune_done">Pruned %1$,d usage rows.</string>
+    <string name="db_action_failed">Failed: %1$s</string>
     <string name="data_dir_restore_title">Replace the current database?</string>
     <string name="data_dir_restore_message">The backup will replace the providers, keys and usage history in the active folder. The current database is kept alongside until the restore is confirmed, so a failed import changes nothing.</string>
     <string name="data_dir_restore_confirm">Replace</string>
