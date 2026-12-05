@@ -466,4 +466,45 @@ class HomeLayoutTest {
         check(keys in 0 until combos) { "the credentials sit below the combos" }
         check(combos in 0 until diagnostics) { "the combos sit below the diagnostics" }
     }
+
+    /**
+     * The plan edit sheet the Plans card opens, proven by inflation.
+     *
+     * [PlanEditSheet] reaches every one of these by id: the read-in-flight text,
+     * the read-failure text, the three fields it fills from
+     * `GET /api/plans/{id}`, the companion key count, and the two buttons. A
+     * layout that dropped one of them fails at runtime with a null
+     * findViewById the moment a plan row is tapped — the operator gets a
+     * closed sheet or a crash instead of the edit they asked for.
+     */
+    @Test
+    fun `the plan edit sheet carries the fields the sheet fills`() {
+        val view = android.view.LayoutInflater.from(themedContext())
+            .inflate(R.layout.dialog_plan_edit, null)
+
+        check(view.findViewById<View>(R.id.plan_edit_scrim) != null) { "the scrim is missing" }
+        check(view.findViewById<TextView>(R.id.plan_edit_title) != null) { "the title is missing" }
+        check(view.findViewById<TextView>(R.id.plan_edit_subtitle) != null) { "the subtitle is missing" }
+        check(view.findViewById<TextView>(R.id.plan_edit_loading) != null) { "the loading text is missing" }
+        check(view.findViewById<TextView>(R.id.plan_edit_error) != null) { "the error text is missing" }
+        check(view.findViewById<View>(R.id.plan_edit_scroll) != null) { "the form container is missing" }
+        check(view.findViewById<TextView>(R.id.plan_edit_keys) != null) { "the key count line is missing" }
+        check(
+            view.findViewById<com.google.android.material.textfield.TextInputEditText>(
+                R.id.plan_edit_name_input,
+            ) != null,
+        ) { "the name field is missing" }
+        check(
+            view.findViewById<com.google.android.material.textfield.TextInputEditText>(
+                R.id.plan_edit_tokens_input,
+            ) != null,
+        ) { "the token limit field is missing" }
+        check(
+            view.findViewById<com.google.android.material.textfield.TextInputEditText>(
+                R.id.plan_edit_rpm_input,
+            ) != null,
+        ) { "the rpm field is missing" }
+        check(view.findViewById<Button>(R.id.plan_edit_cancel) != null) { "the cancel button is missing" }
+        check(view.findViewById<Button>(R.id.plan_edit_save) != null) { "the save button is missing" }
+    }
 }

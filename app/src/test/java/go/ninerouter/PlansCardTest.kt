@@ -77,6 +77,41 @@ class PlansCardTest {
         }
     }
 
+    /**
+     * A row opens the plan's edit sheet, and the row it reports is the one
+     * the operator tapped.
+     *
+     * [DashboardApi.plans] is a list read the card already painted; what was
+     * missing was the write path behind it, so this is the binding between a
+     * rendered row and the sheet that reads the plan back before it writes.
+     * Attaching the real fragment makes the claim against the real rows — a
+     * click listener the renderer dropped is a row that silently does nothing.
+     */
+    @Test
+    fun `a plan row opens the edit sheet for the plan it holds`() {
+        withHome { root, fragment ->
+            val list = root.findViewById<LinearLayout>(R.id.plans_list)
+            val opened = mutableListOf<String>()
+            fragment.renderPlansForTest(
+                listOf(
+                    PlanEntry(id = "default", name = "Default", limitTokens = 200_000, rpmLimit = 60),
+                    PlanEntry(id = "pro", name = "Pro", limitTokens = 1_000_000, rpmLimit = 600),
+                ),
+            ) { opened.add(it.id) }
+
+            check(list.childCount == 2) { "two plans drew ${list.childCount} rows" }
+            // The row names itself for TalkBack: a clickable row with no
+            // description is a silent tap target.
+            val firstRow = list.getChildAt(0) as LinearLayout
+            check(firstRow.contentDescription == "Edit Default") { "${firstRow.contentDescription}" }
+
+            firstRow.performClick()
+            check(opened == listOf("default")) { "a tap on the first row opened $opened" }
+            (list.getChildAt(1) as LinearLayout).performClick()
+            check(opened == listOf("default", "pro")) { "a tap on the second row opened $opened" }
+        }
+    }
+
     @Test
     fun `a gateway that answered nothing shows the empty text and no rows`() {
         withHome { root, fragment ->

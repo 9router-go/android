@@ -656,6 +656,19 @@ class DashboardApi(
          */
         internal fun compressionUrl(period: String): String =
             "/api/analytics/compression?period=${urlEnc(period)}"
+
+        /**
+         * The one-plan route (`GET` to read it, `PUT` to write it), and the
+         * companion key count.
+         *
+         * The gateway registers both (`internal/handlers/router.go`,
+         * `/api/plans/{id}` and `/api/plans/{id}/keys`) and no screen called
+         * them, so the edit path is the first caller. Built here so the test
+         * that pins the URL and the reads that use it cannot drift.
+         */
+        internal fun planUrl(id: String): String = "/api/plans/$id"
+
+        internal fun planKeysUrl(id: String): String = "/api/plans/$id/keys"
     }
 
     // ── Quota ───────────────────────────────────────────────────────────
@@ -1051,7 +1064,41 @@ class DashboardApi(
 
     suspend fun createPlan(body: JSONObject): ApiClient.Result = api.post("/api/plans", body)
 
-    suspend fun deletePlan(id: String): ApiClient.Result = api.delete("/api/plans/$id")
+    suspend fun deletePlan(id: String): ApiClient.Result = api.delete(planUrl(id))
+
+    /**
+     * One plan as the gateway stores it, for the edit sheet that opens from a
+     * row of [plans].
+     *
+     * The list row carries only three of the plan's columns; a form that
+     * wrote from the row alone would reset every other column to zero, because
+     * the gateway reads a sent field as a deliberate value. So the edit path
+     * reads this first (a blind PUT loses fields), and null means the gateway
+     * did not answer with the plan rather than a plan with empty fields.
+     */
+    suspend fun planDetail(id: String): PlanDetail? =
+        (api.get(planUrl(id)) as? ApiClient.Result.Ok)?.body?.let(PlanDetail::from)
+
+    /**
+     * Writes the fields the edit sheet holds and answers with the stored plan.
+     *
+     * The route is a partial update: an omitted field keeps its stored value,
+     * which is what lets the sheet send the two limits and the name only and
+     * leave the period, the alert threshold and the model allowlist to the
+     * dashboard's full editor (AGENTS.md 4.7).
+     */
+    suspend fun updatePlan(id: String, body: JSONObject): ApiClient.Result =
+        api.put(planUrl(id), body)
+
+    /**
+     * How many keys inherit the plan, shown beside the edit form.
+     *
+     * Null when the gateway did not answer, which is a different fact from
+     * zero keys: the dashboard uses this same count to explain the 409 a
+     * delete of a plan in use gets.
+     */
+    suspend fun planKeys(id: String): PlanKeys? =
+        (api.get(planKeysUrl(id)) as? ApiClient.Result.Ok)?.body?.let(PlanKeys::from)
 
     // ── Proxy Pools ─────────────────────────────────────────────────────
 
@@ -2097,6 +2144,85 @@ data class PlanEntry(
             .map { from(arr.getJSONObject(it)) }
     }
 }
+
+/**
+ * One plan as `GET /api/plans/{id}` answers it: every column the gateway
+ * stores, not the three [PlanEntry] carries.
+ *
+ * The edit sheet reads this before it writes, because the gateway's PUT is a
+ * partial update that reads a sent field as a deliberate value — a form that
+ * wrote the row's three columns alone would zero the period, the alert
+ * threshold and the model allowlist. So the read is the whole row.
+ *
+ * Every number and the cutoff flag are nullable on purpose: a field the
+ * gateway omitted is absent, and absent is not zero. Zero is a real value the
+ * gateway stores (an unlimited plan carries 0 for its caps), and a parser
+ * that collapsed the two would fill the form with a zero the operator then
+ * writes back over a stored limit.
+ */
+data class PlanDetail(
+    val id: String,
+    val name: String,
+    val description: String,
+    val limitMicros: Long?,
+    val limitTokens: Long?,
+    val rpmLimit: Int?,
+    val tpmLimit: Int?,
+    val rphLimit: Int?,
+    val rpdLimit: Int?,
+    val concurrencyLimit: Int?,
+    val period: String?,
+    val alertPct: Int?,
+    val hardCutoff: Boolean?,
+    val allowedModels: List<String>,
+) {
+    companion object {
+        fun from(body: JSONObject) = PlanDetail(
+            id = body.optString("id", ""),
+            name = body.optString("name", ""),
+            description = body.optString("description", ""),
+            limitMicros = body.optLongOrNull("limitMicros"),
+            limitTokens = body.optLongOrNull("limitTokens"),
+            rpmLimit = body.optIntOrNull("rpmLimit"),
+            tpmLimit = body.optIntOrNull("tpmLimit"),
+            rphLimit = body.optIntOrNull("rphLimit"),
+            rpdLimit = body.optIntOrNull("rpdLimit"),
+            concurrencyLimit = body.optIntOrNull("concurrencyLimit"),
+            period = body.optStringOrNull("period"),
+            alertPct = body.optIntOrNull("alertPct"),
+            hardCutoff = body.optBooleanOrNull("hardCutoff"),
+            allowedModels = body.optJSONArray("allowedModels")?.let { arr ->
+                (0 until arr.length()).map { arr.optString(it) }
+            } ?: emptyList(),
+        )
+    }
+}
+
+/** The key count `GET /api/plans/{id}/keys` answers, beside the edit form. */
+data class PlanKeys(
+    val planId: String,
+    val keys: Int,
+) {
+    companion object {
+        fun from(body: JSONObject) = PlanKeys(
+            planId = body.optString("id", ""),
+            keys = body.optInt("keys", 0),
+        )
+    }
+}
+
+/** A field the gateway omitted is null, not zero; a zero it sent stays zero. */
+private fun JSONObject.optLongOrNull(key: String): Long? =
+    if (has(key) && !isNull(key)) optLong(key) else null
+
+private fun JSONObject.optIntOrNull(key: String): Int? =
+    if (has(key) && !isNull(key)) optInt(key) else null
+
+private fun JSONObject.optBooleanOrNull(key: String): Boolean? =
+    if (has(key) && !isNull(key)) optBoolean(key) else null
+
+private fun JSONObject.optStringOrNull(key: String): String? =
+    if (has(key) && !isNull(key)) optString(key) else null
 
 /**
  * One proxy pool entry. `type` is the gateway's field name (`http`, `socks5`,

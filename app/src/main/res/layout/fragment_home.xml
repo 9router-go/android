@@ -1052,10 +1052,10 @@
               LinearLayout of rows because a plan list is short, and the row is
               a name and two limits - three views, no adapter indirection.
 
-              Read-only. DashboardApi already carries createPlan/deletePlan,
-              but mutating a policy template from a phone is the dashboard's
-              job (AGENTS.md 4.7: no second implementation of a dashboard
-              feature); a row here that edited would be that second copy.
+              A row opens the plan's edit sheet (PlanEditSheet): the sheet reads
+              the whole row back before it writes, so the columns this card does
+              not show are left alone rather than zeroed. The dashboard's Plans
+              page stays the full editor (AGENTS.md 4.7).
             -->
             <LinearLayout
                 android:id="@+id/plans_card"
