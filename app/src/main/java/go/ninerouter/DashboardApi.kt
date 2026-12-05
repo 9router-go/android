@@ -17,9 +17,9 @@ internal enum class HeadroomAction { START, STOP, RESTART }
  * [ApiClient] owns the HTTP plumbing — auth, error shaping, timeout — and
  * this class owns the vocabulary: one method per endpoint, with the request
  * body and response fields named so a caller never has to know the JSON shape.
- * A screen that wants the tunnel status calls [tunnelStatus], not
- * `apiClient.get("/api/tunnel/status")`, and gets a [TunnelStatus] rather than
- * a `JSONObject` it has to dig through.
+ * A screen that wants the headroom status calls [headroomStatus], not
+ * `api.get(HEADROOM_STATUS)`, and gets an [ApiClient.Result] rather than a
+ * `JSONObject` it has to dig through.
  *
  * Every method is a `suspend fun` and every call runs on IO. The screens that
  * call these are already coroutine-aware (they collect state in a
@@ -51,11 +51,6 @@ class DashboardApi(
 
     // ── Settings ────────────────────────────────────────────────────────
 
-    /** The gateway's full settings object. Every field is optional. */
-    suspend fun settings(): JSONObject? = when (val r = api.get("/api/settings")) {
-        is ApiClient.Result.Ok -> r.body
-        else -> null
-    }
     /**
      * The project change log as markdown — from the gateway's
      * `/api/changelog` alone. AGENTS.md §4.6 forbids loading anything from
@@ -65,14 +60,6 @@ class DashboardApi(
      */
     suspend fun changelog(): String? =
         changelogFrom(fetch = { api.getText(it) }, cache = changelogCache)
-
-    /**
-     * Patches a subset of the gateway's settings.
-     *
-     * The gateway accepts a partial object and merges it into the stored
-     * settings; a screen that only changes one field sends only that field.
-     */
-    suspend fun updateSettings(patch: JSONObject): ApiClient.Result = api.put("/api/settings", patch)
 
     // ── Version ───────────────────────────────────────────────────────
 
@@ -131,20 +118,6 @@ class DashboardApi(
     suspend fun pruneUsageHistory(): ApiClient.Result =
         api.postLong(PATH_DATABASE_PRUNE_USAGE, JSONObject())
 
-    // ── Tunnel (Cloudflare) ─────────────────────────────────────────────
-
-    suspend fun tunnelStatus(): EndpointTunnelStatus = when (val r = api.get("/api/tunnel/status")) {
-        is ApiClient.Result.Ok -> EndpointTunnelStatus.from(r.body)
-        else -> EndpointTunnelStatus.offline()
-    }
-
-    suspend fun enableTunnel(payload: JSONObject = JSONObject()): ApiClient.Result =
-        api.post("/api/tunnel/enable", payload)
-
-    suspend fun disableTunnel(): ApiClient.Result = api.post("/api/tunnel/disable")
-
-    suspend fun repairTunnelOrigin(): ApiClient.Result = api.post("/api/tunnel/repair-origin")
-
     // ── API Keys ────────────────────────────────────────────────────────
 
     suspend fun apiKeys(): List<ApiKeyEntry> = when (val r = api.getArray("/api/keys")) {
@@ -160,12 +133,6 @@ class DashboardApi(
 
     suspend fun rotateApiKey(id: String): ApiClient.Result =
         api.post(rotatePath(id))
-
-    suspend fun resetApiKeyQuota(id: String): ApiClient.Result =
-        api.post(resetQuotaPath(id))
-
-    suspend fun setApiKeyActive(id: String, active: Boolean): ApiClient.Result =
-        api.put(togglePath(id, active), JSONObject().put("isActive", active))
 
     /**
      * Reads one key's period budget: the resolved limits, the spend in the
@@ -195,18 +162,6 @@ class DashboardApi(
             pathKey(id),
             JSONObject().put("limitTokens", limitTokens).put("budgetPeriod", "monthly"),
         )
-
-    /** Updates a key's policy (name, rate limits, quota, expiry, metadata, plan). */
-    suspend fun updateApiKeyPolicy(id: String, body: JSONObject): ApiClient.Result =
-        api.put("/api/keys/$id", body)
-
-    /** Gets the model allowlist for a key. */
-    suspend fun getApiKeyModels(id: String): ApiClient.Result =
-        api.get("/api/keys/$id/models")
-
-    /** Sets the model allowlist for a key. */
-    suspend fun setApiKeyModels(id: String, body: JSONObject): ApiClient.Result =
-        api.put("/api/keys/$id/models", body)
 
     // ── Providers ───────────────────────────────────────────────────────
 
@@ -1069,48 +1024,6 @@ data class GatewayVersion(
             latestVersion = body.optString("latestVersion", ""),
             hasUpdate = body.optBoolean("hasUpdate", false),
         )
-    }
-}
-
-/**
- * The tunnel status the Endpoint page renders.
- *
- * Enabled means the configuration says on, running means the process is alive,
- * and the public URL is what an operator can reach the gateway on from outside
- * the phone.
- */
-data class EndpointTunnelStatus(
-    val tunnelEnabled: Boolean = false,
-    val tunnelRunning: Boolean = false,
-    val tunnelState: String = "",
-    val tunnelUrl: String = "",
-    val publicUrl: String = "",
-    val tunnelPreviousUrl: String = "",
-    val tunnelMode: String = "quick",
-    val tunnelShortId: String = "",
-    val tunnelCustomDomain: String = "",
-    val tunnelToken: String = "",
-    val tunnelCfApiToken: String = "",
-    val tunnelWorkerUrl: String = "",
-) {
-    companion object {
-        fun from(body: JSONObject): EndpointTunnelStatus = EndpointTunnelStatus(
-            tunnelEnabled = body.optJSONObject("tunnel")?.optBoolean("enabled", false) ?: false,
-            tunnelRunning = body.optJSONObject("tunnel")?.optBoolean("running", false) ?: false,
-            tunnelState = body.optJSONObject("tunnel")?.optString("state", "").orEmpty(),
-            tunnelUrl = body.optJSONObject("tunnel")?.optString("tunnelUrl", "").orEmpty(),
-            publicUrl = body.optJSONObject("tunnel")?.optString("publicUrl", "").orEmpty(),
-            tunnelPreviousUrl = body.optJSONObject("tunnel")?.optString("previousUrl", "").orEmpty(),
-            tunnelMode = body.optJSONObject("tunnel")?.optString("mode", "quick").orEmpty(),
-            tunnelShortId = body.optJSONObject("tunnel")?.optString("shortId", "").orEmpty(),
-            tunnelCustomDomain = body.optJSONObject("tunnel")?.optString("customDomain", "").orEmpty(),
-            tunnelToken = body.optJSONObject("tunnel")?.optString("token", "").orEmpty(),
-            tunnelCfApiToken = body.optJSONObject("tunnel")?.optString("cfApiToken", "").orEmpty(),
-            tunnelWorkerUrl = body.optJSONObject("tunnel")?.optString("workerUrl", "").orEmpty(),
-        )
-
-        /** The state when the gateway is unreachable or has no tunnel configured. */
-        fun offline() = EndpointTunnelStatus()
     }
 }
 
