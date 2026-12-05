@@ -211,6 +211,111 @@
                         android:textColor="?android:attr/textColorSecondary" />
                 </LinearLayout>
 
+                <!--
+                     Model aliases. The alias map is what makes a client's
+                     model name resolve: a tool that calls a house name gets
+                     "model not found" from the gateway, and the mapping was
+                     only readable on a desktop. This card reads the
+                     gateway's own map, adds one pair and removes one - each
+                     write confirmed, held inert while it runs, and reported
+                     as the gateway answered. Nothing here is invented: an
+                     empty map says so, and a refusal says the gateway's own
+                     reason.
+                -->
+                <LinearLayout
+                    android:id="@+id/model_alias_card"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="28dp"
+                    android:background="@drawable/bg_card"
+                    android:orientation="vertical"
+                    android:padding="16dp">
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/model_alias_heading"
+                        android:textAppearance="?attr/textAppearanceTitleSmall" />
+
+                    <TextView
+                        android:id="@+id/model_alias_summary"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:textAppearance="?attr/textAppearanceBodySmall"
+                        android:textColor="?attr/colorOnSurfaceVariant" />
+
+                    <!-- The gateway's own reason the read did not answer. Shown
+                         instead of the list, because a blank list over a
+                         gateway that refused reads as "no alias is set". -->
+                    <TextView
+                        android:id="@+id/model_alias_error"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:textAppearance="?attr/textAppearanceBodySmall"
+                        android:visibility="gone" />
+
+                    <!-- One row per pair, built in code: the alias, the model it
+                         resolves to, and the remove. -->
+                    <LinearLayout
+                        android:id="@+id/model_alias_list"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:orientation="vertical" />
+
+                    <TextView
+                        android:id="@+id/model_alias_empty"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:text="@string/model_alias_empty"
+                        android:textAppearance="?attr/textAppearanceBodySmall"
+                        android:textColor="?android:attr/textColorSecondary"
+                        android:visibility="gone" />
+
+                    <EditText
+                        android:id="@+id/model_alias_alias"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:hint="@string/model_alias_alias_hint"
+                        android:imeOptions="actionNext"
+                        android:inputType="text"
+                        android:maxLines="1"
+                        android:textAppearance="?attr/textAppearanceBodyMedium" />
+
+                    <EditText
+                        android:id="@+id/model_alias_model"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:hint="@string/model_alias_model_hint"
+                        android:imeOptions="actionDone"
+                        android:inputType="text"
+                        android:maxLines="1"
+                        android:textAppearance="?attr/textAppearanceBodyMedium" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/button_model_alias_add"
+                        style="@style/Widget.App.Button.Compact.Secondary"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:text="@string/model_alias_add" />
+
+                    <!-- What the last write did, in the gateway's own words when
+                         it refused. Blank until a write has run. -->
+                    <TextView
+                        android:id="@+id/model_alias_status"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:textAppearance="?attr/textAppearanceBodySmall"
+                        android:textColor="?android:attr/textColorSecondary" />
+                </LinearLayout>
+
                 <!-- Bind port. Below the data directory and above the tunnels it
                      feeds: the port is the one value every connector and every
                      address row inherits, so it is chosen before the addresses it
