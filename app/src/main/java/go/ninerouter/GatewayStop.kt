@@ -1,8 +1,6 @@
 package go.ninerouter.app
 
-
 import java.io.File
-import java.security.MessageDigest
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -28,7 +26,6 @@ import java.net.URL
  */
 object GatewayStop {
     private const val TAG = "GatewayStop"
-    private const val SALT = "9r-cli-auth"
     private const val SHUTDOWN_PATH = "/api/version/shutdown"
 
     /**
@@ -71,22 +68,27 @@ object GatewayStop {
     }
 
     /**
-     * Mirrors [go.ninerouter.app]'s `auth.CLIToken()`: read or create the two
-     * hex files under the data dir, concatenate with the salt, take the SHA-256
-     * digest, hex-encode it, and keep the first 16 characters.
+     * Reads the two hex files and hands them to [CliTokenDerive], the single
+     * derivation the native screens use.
      *
-     * The "create" half matters. The gateway writes both files during its own
-     * first boot, but a stop can be requested from the notification before
-         * that has happened, and a token derived from files this side invented
-     * would not match the one the gateway derives. So an absent file yields an
-     * empty token rather than a fabricated one.
+     * This used to repeat the formula here: same salt, same `[:16]`
+     * truncation, but uncached and through the platform's default charset
+     * where the shared one pins UTF-8. Two copies of a credential formula is
+     * one drift away from a graceful stop answering 401 — and a 401 sends the
+     * caller to `destroy()`, the SIGKILL cut of a SQLite write this class
+     * exists to prevent. The gateway's own formula is pinned against vectors
+     * in [go.ninerouter.app.CliTokenTest]; a copy of it here could only be
+     * pinned against itself.
+     *
+     * The "read" half stays here because it is this class's own contract: the
+     * gateway writes both files during its first boot, and a stop requested
+     * before that must derive nothing rather than a token the gateway would
+     * refuse. An absent file yields an empty token, never a fabricated one.
      */
-    private fun deriveToken(dataDir: File): String {
+    internal fun deriveToken(dataDir: File): String {
         val machineId = readHex(File(dataDir, "machine-id")) ?: return ""
         val secret = readHex(File(dataDir, "auth/cli-secret")) ?: return ""
-        val digest = MessageDigest.getInstance("SHA-256")
-            .digest((machineId + SALT + secret).toByteArray())
-        return digest.joinToString("") { "%02x".format(it) }.take(16)
+        return CliTokenDerive.tokenFrom(machineId, secret)
     }
 
     private fun readHex(file: File): String? {
