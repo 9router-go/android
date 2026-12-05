@@ -85,7 +85,7 @@ class DashboardFragment : Fragment() {
             domStorageEnabled = true
             useWideViewPort = true
             loadWithOverviewMode = true
-            mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+            mixedContentMode = dashboardMixedContentMode(dashboardUrl)
             cacheMode = android.webkit.WebSettings.LOAD_NO_CACHE
         }
         webView.clearCache(true)
@@ -347,3 +347,22 @@ internal fun navigableTarget(input: String, baseUrl: String): String? {
     if (host == baseHost && uri.port == base.port) return typed
     return null
 }
+
+/**
+ * The WebView's mixed-content mode for a dashboard at [baseUrl].
+ *
+ * MIXED_CONTENT_ALWAYS_ALLOW let any https page the operator typed into the
+ * address bar pull http subresources: the page looks like the gateway and is
+ * not. NEVER_ALLOW costs the real dashboard nothing — it is
+ * `http://127.0.0.1:<port>`, its assets are same-origin http, and a page that
+ * is entirely http has no mixed content to block — and it makes the typed
+ * https origin untrustworthy to impersonate. The parameter stays so the rule
+ * reads against the URL it governs; there is no origin for which the answer
+ * changes, and a future exception has to argue with this doc.
+ *
+ * This is the page's half of the loopback scoping §4.6 requires; the other
+ * half is `network_security_config`, where the base-config entry used to
+ * permit cleartext for every host.
+ */
+internal fun dashboardMixedContentMode(baseUrl: String): Int =
+    android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
