@@ -74,6 +74,31 @@ class DashboardApi(
      */
     suspend fun updateSettings(patch: JSONObject): ApiClient.Result = api.put("/api/settings", patch)
 
+    // ── Version ───────────────────────────────────────────────────────
+
+    /**
+     * The gateway's cached version info, from `GET /api/version`.
+     *
+     * The route is public (`internal/handlers/router.go`: the dashboard's
+     * Sidebar polls it before any session exists) and answers the updater's
+     * cached `UpdateInfo` — the release the gateway is running, the newest
+     * one its own updater found, and whether that is an update. This app
+     * only *reads* the cache: `POST /api/version/check` is the trigger and
+     * stays with the dashboard, and `POST /api/version/update` is the
+     * gateway's own self-update, which would race the app's staged-binary
+     * path and the restart that follows it.
+     *
+     * `null` means the route could not be read at all — the gateway is down
+     * or refused the call. A caller renders no row rather than claiming an
+     * up-to-date gateway it never heard from: an unanswered question is not
+     * an answer of "up to date".
+     */
+    suspend fun gatewayVersion(): GatewayVersion? =
+        when (val r = api.get(versionUrl())) {
+            is ApiClient.Result.Ok -> GatewayVersion.from(r.body)
+            else -> null
+        }
+
     // ── Tunnel (Cloudflare) ─────────────────────────────────────────────
 
     suspend fun tunnelStatus(): EndpointTunnelStatus = when (val r = api.get("/api/tunnel/status")) {
@@ -516,6 +541,15 @@ class DashboardApi(
          * (internal/handlers/dashboard/routes.go), not under `/api/connections/`.
          */
         internal const val PATH_CONNECTION_USAGE = "/api/usage/"
+
+        /**
+         * The gateway's cached-version route, as the gateway registers it
+         * (`internal/handlers/router.go`: `GET /api/version`, the public read
+         * the dashboard's Sidebar polls, mounted beside the bare `/version`
+         * spelling). Built here so the test that pins the URL and the read
+         * that uses it cannot drift.
+         */
+        internal fun versionUrl(): String = "/api/version"
 
         /**
          * Percent-encodes a query value.
@@ -1041,6 +1075,41 @@ class ChangelogCache(private val file: File) {
 }
 
 // ── Response data classes ───────────────────────────────────────────────
+
+/**
+ * What `GET /api/version` answers: the gateway's cached updater info.
+ *
+ * [currentVersion] is the release the gateway process is running — which
+ * after a binary-only update is the staged one, not the release this APK
+ * bundled — and [latestVersion] the newest release the gateway's own
+ * updater has seen. [hasUpdate] is the gateway's verdict and [hasNewer] the
+ * app's, because the two can disagree and a row must never name a release
+ * that is not newer than the one being run: a flag left over from an
+ * earlier check, or an experimental numbering a plain string compare
+ * reverses (`exp.9` sorts after `exp.13`), would offer a downgrade.
+ *
+ * The ordering is [InAppUpdater.compare]'s — the one the release-list path
+ * already sorts with — so the phone and a browser reading
+ * `1.9.18-exp.13` cannot disagree about which build is newer.
+ */
+data class GatewayVersion(
+    val currentVersion: String,
+    val latestVersion: String,
+    val hasUpdate: Boolean,
+) {
+    /** True when the gateway reports an update that is strictly newer. */
+    val hasNewer: Boolean
+        get() = hasUpdate && latestVersion.isNotEmpty() &&
+            InAppUpdater.isNewer(latestVersion, currentVersion)
+
+    companion object {
+        fun from(body: JSONObject): GatewayVersion = GatewayVersion(
+            currentVersion = body.optString("currentVersion", ""),
+            latestVersion = body.optString("latestVersion", ""),
+            hasUpdate = body.optBoolean("hasUpdate", false),
+        )
+    }
+}
 
 /**
  * The tunnel status the Endpoint page renders.

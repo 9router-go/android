@@ -66,6 +66,22 @@
                 android:fontFamily="@font/jetbrains_mono_regular"
                 android:textColor="?attr/colorOnSurface"
                 android:textSize="14sp" />
+
+            <!-- Whether a newer gateway release exists, read from
+                 GET /api/version. Hidden until the gateway answers: no row
+                 is the honest state for a gateway that said nothing. Tapping
+                 it goes to Settings, where the binary update itself lives. -->
+            <TextView
+                android:id="@+id/about_gateway_update"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="?attr/selectableItemBackground"
+                android:fontFamily="@font/jetbrains_mono_regular"
+                android:paddingTop="8dp"
+                android:paddingBottom="8dp"
+                android:textColor="?attr/colorOnSurfaceVariant"
+                android:textSize="13sp"
+                android:visibility="gone" />
         </LinearLayout>
 
         <!-- Access card: the addresses the gateway answers on. -->

@@ -689,6 +689,11 @@
          is what the next start runs, and it is not the one this APK bundled,
          so it is marked rather than shown bare. -->
     <string name="about_gateway_staged">%1$s (staged)</string>
+    <!-- The newer-gateway row, read from GET /api/version. The row names the
+         release the gateway's own updater found; the update itself lives on
+         Settings, so the row is the link to it. -->
+    <string name="about_gateway_newer">Newer gateway available: %1$s — tap to update</string>
+    <string name="about_gateway_up_to_date">Gateway up to date</string>
     <!-- The Endpoint & Key page. The endpoint URL is the address the gateway
          serves on; the tunnel card shows the public address that reaches the
          same gateway from outside the phone. -->
