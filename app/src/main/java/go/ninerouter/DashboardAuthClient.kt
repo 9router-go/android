@@ -45,6 +45,19 @@ class DashboardAuthClient(private val context: Context) {
          */
         data class Rejected(val message: String) : Result()
 
+        /**
+         * The gateway refused the rotation for a reason the operator has to act
+         * on, and it is not the password.
+         *
+         * 403 for SSO or a transport-gated dashboard, 429 for lockout. The
+         * sibling [LoginResult.Forbidden] exists for exactly these states and
+         * [login] already returns it; this variant is what keeps the promise
+         * the comment above [rotate] makes, because flattening a 403 into
+         * [Rejected] reads as "the password is wrong" and sends the operator
+         * to retype a credential that was right.
+         */
+        data class Forbidden(val message: String) : Result()
+
         /** The gateway could not be reached at all. */
         data class Unreachable(val reason: String) : Result()
     }
@@ -119,9 +132,13 @@ class DashboardAuthClient(private val context: Context) {
                     when {
                         resp.isSuccessful -> Result.Done
                         // 401 is the ordinary "wrong password" answer; anything
-                        // else (403 for SSO or tunnel-gated, 429 for lockout)
-                        // is a state the operator has to act on differently, so
-                        // it is surfaced rather than flattened.
+                        // else (403 for SSO or tunnel-gated, 429 for lockout) is
+                        // a state the operator has to act on differently, so it
+                        // is surfaced rather than flattened — the same split
+                        // [login] makes, against the comment this honors.
+                        resp.code == 403 || resp.code == 429 -> Result.Forbidden(
+                            message.ifBlank { "Rejected (HTTP ${resp.code})" },
+                        )
                         else -> Result.Rejected(
                             message.ifBlank { "Rejected (HTTP ${resp.code})" },
                         )

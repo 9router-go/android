@@ -904,6 +904,12 @@ class SettingsFragment : Fragment() {
                 }
                 is DashboardAuthClient.Result.Rejected ->
                     passwordStatus.text = result.message
+                // Not the password: SSO or a transport-gated gateway, or a
+                // lockout. Retyping the same credential cannot fix any of them,
+                // so the message says what the gateway said rather than the
+                // screen claiming the password was wrong.
+                is DashboardAuthClient.Result.Forbidden ->
+                    passwordStatus.text = result.message
                 is DashboardAuthClient.Result.Unreachable ->
                     passwordStatus.text = getString(R.string.password_unreachable, result.reason)
             }
