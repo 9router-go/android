@@ -76,6 +76,20 @@ class SettingsLayoutTest {
         view.findViewById<Button>(R.id.button_db_vacuum)
         view.findViewById<Button>(R.id.button_db_prune)
         view.findViewById<TextView>(R.id.db_maintenance_status)
+        // The model-alias card: the map's rows, the two write fields, the
+        // verb that submits them, the status line they report into and the
+        // two states an unanswered or empty map shows. The layout compiles
+        // with any of them missing, and the section's findViewById then
+        // returns null on the first open.
+        view.findViewById<View>(R.id.model_alias_card)
+        view.findViewById<TextView>(R.id.model_alias_summary)
+        view.findViewById<TextView>(R.id.model_alias_error)
+        view.findViewById<LinearLayout>(R.id.model_alias_list)
+        view.findViewById<TextView>(R.id.model_alias_empty)
+        view.findViewById<EditText>(R.id.model_alias_alias)
+        view.findViewById<EditText>(R.id.model_alias_model)
+        view.findViewById<Button>(R.id.button_model_alias_add)
+        view.findViewById<TextView>(R.id.model_alias_status)
         // The Tailscale half of the same card: the auth key field and the two
         // verbs that start and stop the node.
         view.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.ts_key)

@@ -146,6 +146,12 @@ class SettingsFragment : Fragment() {
     private lateinit var dbVacuumButton: Button
     private lateinit var dbPruneButton: Button
     private lateinit var dbMaintenanceStatus: TextView
+
+    /**
+     * The model-alias card: the gateway's alias→model map, the one pair it
+     * adds and the one it removes.
+     */
+    private lateinit var modelAliases: ModelAliasSection
     private lateinit var dataDirStatus: TextView
     private lateinit var dataDirStore: DataDirStore
 
@@ -495,6 +501,15 @@ class SettingsFragment : Fragment() {
             view.findViewById<TextView>(R.id.theme_note).text = themeController.dashboardThemeNote()
         }
         attachDashboardSettings()
+        // The alias map is the gateway's own KV row, and the dashboard writes
+        // it too, so the card is read fresh on every open rather than trusted
+        // from a row this screen last drew.
+        modelAliases = ModelAliasSection(
+            requireContext(),
+            viewLifecycleOwner.lifecycleScope,
+            view.findViewById(R.id.model_alias_card),
+        )
+        modelAliases.start()
         return root
     }
 
@@ -611,6 +626,10 @@ class SettingsFragment : Fragment() {
         // dashboard's own maintenance, so a number read once at open would
         // be stale the moment the operator came back to it.
         if (::dbStatsLine.isInitialized) refreshDbStats()
+        // An alias can be set from the dashboard's own Models page while this
+        // screen is backgrounded, and a row this screen still shows is one the
+        // gateway no longer resolves - so the map is re-read on the way back.
+        if (::modelAliases.isInitialized) modelAliases.start()
         // Dashboard settings are read fresh on every resume: the dashboard on a
         // desktop can have changed them while this screen was backgrounded, and
         // a stale form saved back would overwrite that change.

@@ -503,6 +503,28 @@
     <string name="cache_invalidate">Invalidate model</string>
     <string name="cache_invalidate_done">Entries invalidated</string>
     <string name="cache_invalidate_failed">The gateway refused the invalidation</string>
+    <!-- Model alias card. The map GET /api/models/alias answers, the one pair
+         PUT /api/models/alias writes and the one DELETE /api/models/alias
+         drops. A refusal carries the gateway\'s own sentence through %1$s,
+         because "model and alias required" is its answer, not this app\'s
+         judgement of one. -->
+    <string name="model_alias_heading">Model Aliases</string>
+    <string name="model_alias_summary">%1$d aliases</string>
+    <string name="model_alias_loading">Reading the alias map…</string>
+    <string name="model_alias_empty">No alias is set. Every model is reached by its own name.</string>
+    <string name="model_alias_error">Could not read the alias map: %1$s</string>
+    <string name="model_alias_row_format">%1$s → %2$s</string>
+    <string name="model_alias_alias_hint">Alias (the name a client sends)</string>
+    <string name="model_alias_model_hint">Model (what it resolves to)</string>
+    <string name="model_alias_add">Add alias</string>
+    <string name="model_alias_add_done">Alias added: %1$s → %2$s</string>
+    <string name="model_alias_adding">Adding…</string>
+    <string name="model_alias_remove">Remove</string>
+    <string name="model_alias_remove_title">Remove this alias?</string>
+    <string name="model_alias_remove_message">%1$s will stop resolving. Adding the pair back is one row away.</string>
+    <string name="model_alias_remove_done">Alias removed: %1$s</string>
+    <string name="model_alias_removing">Removing…</string>
+    <string name="model_alias_action_failed">The gateway refused: %1$s</string>
     <!-- API Keys card. A key\'s plaintext is returned once, when it is created,
          so the list shows the masked secret and the copy button is offered only
          where a real value still exists. -->

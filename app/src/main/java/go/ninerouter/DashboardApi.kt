@@ -339,6 +339,42 @@ class DashboardApi(
             JSONObject().put("provider", provider).put("models", JSONArray(models)),
         )
 
+    /**
+     * The alias→model map, exactly as the gateway resolves it.
+     *
+     * `GET /api/models/alias` answers `{"aliases":{alias:model}}`: the alias
+     * is the key a client sends and the model is what it resolves to, which
+     * is the whole reason a house name works. The map is read, never written
+     * wholesale — the two writes below are per pair, so a full-map PUT can
+     * never drop a pair this screen did not show.
+     */
+    suspend fun modelAliases(): ApiClient.Result = api.get(PATH_MODEL_ALIAS)
+
+    /**
+     * Adds or rewrites one alias→model pair.
+     *
+     * `PUT /api/models/alias` with `{model, alias}` — both required, and a
+     * missing half is a 400 (`models.go` HandleSetModelAlias) that
+     * [setAliasBody] refuses here rather than spend a round trip on. Writing
+     * an existing alias overwrites it: the map is one entry per alias, so
+     * there is no "alias already taken" answer to report.
+     */
+    suspend fun setModelAlias(model: String, alias: String): ApiClient.Result =
+        setAliasBody(model, alias)
+            ?.let { api.put(PATH_MODEL_ALIAS, it) }
+            ?: ApiClient.Result.Refused(400, "model and alias required")
+
+    /**
+     * Removes one alias, by key.
+     *
+     * The gateway takes the alias in the query (`DELETE /api/models/alias?
+     * alias=`), so [deleteAliasUrl] builds the path: an alias is a free-form
+     * house name, and an unencoded one would end the query at its first `?`
+     * or `&`.
+     */
+    suspend fun deleteModelAlias(alias: String): ApiClient.Result =
+        api.delete(deleteAliasUrl(alias))
+
     /** The provider's header overrides, with the registry baseline pre-merged. */
     suspend fun providerOverrides(provider: String): ApiClient.Result =
         api.get("/api/providers/" + java.net.URLEncoder.encode(provider, "UTF-8") + "/overrides")
@@ -613,6 +649,19 @@ class DashboardApi(
         internal const val PATH_DATABASE_STATS = "/api/settings/database/stats"
         internal const val PATH_DATABASE_VACUUM = "/api/settings/database/vacuum"
         internal const val PATH_DATABASE_PRUNE_USAGE = "/api/settings/database/prune-usage"
+
+        /**
+         * The gateway's three model-alias routes, as it registers them
+         * (`internal/handlers/router.go:516-520`): `GET /api/models/alias`
+         * reads the map, `PUT /api/models/alias` sets one pair,
+         * `DELETE /api/models/alias?alias=` drops one.
+         *
+         * `alias`, singular — the plural spelling is a 404 on a gateway that
+         * is up, which reads as "this gateway has no aliases" rather than a
+         * typo. One path for all three verbs: the gateway mounts the three
+         * methods on the same route.
+         */
+        internal const val PATH_MODEL_ALIAS = "/api/models/alias"
 
         /**
          * Percent-encodes a query value.
@@ -3073,3 +3122,32 @@ internal fun invalidateBody(model: String, prefix: String): JSONObject? {
         if (p.isNotEmpty()) put("prefix", p)
     }
 }
+
+/**
+ * The `PUT /api/models/alias` body, or null when either half is blank.
+ *
+ * The gateway answers 400 for a body missing `model` or `alias`
+ * (`models.go` HandleSetModelAlias), so the app refuses the same body here
+ * rather than spend a round trip on a request that can only fail. Both are
+ * trimmed: the alias is the gateway's own KV key, so an all-whitespace
+ * alias would store a mapping no client can ever name, and the gateway's
+ * emptiness check would catch it one round trip later.
+ */
+internal fun setAliasBody(model: String, alias: String): JSONObject? {
+    val m = model.trim()
+    val a = alias.trim()
+    if (m.isEmpty() || a.isEmpty()) return null
+    return JSONObject().put("model", m).put("alias", a)
+}
+
+/**
+ * The `DELETE /api/models/alias` URL for one alias, percent-encoded.
+ *
+ * The gateway reads the alias off the query (`models.go`
+ * HandleDeleteModelAlias), so an alias carrying `?`, `&` or `=` would end
+ * the query at the first one and delete a different key - or none. Built
+ * here rather than at the call site for the same reason as [invalidateBody]:
+ * the encoding is the part that is easy to forget and silent when missed.
+ */
+internal fun deleteAliasUrl(alias: String): String =
+    DashboardApi.PATH_MODEL_ALIAS + "?alias=" + DashboardApi.urlEnc(alias.trim())
