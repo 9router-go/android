@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Ids the app assigns in code, where no layout file holds them.
+
+  The API-key rows are built programmatically, and each one carries a budget
+  line and three verbs. Without ids here a row's parts could only be found by
+  walking the tree and guessing positions, which is exactly what the layout
+  assertions refuse to do.
+-->
+<resources>
+    <item name="api_key_budget" type="id" />
+    <item name="api_key_budget_action" type="id" />
+    <item name="api_key_rotate" type="id" />
+    <item name="api_key_revoke" type="id" />
+</resources>

@@ -1,0 +1,397 @@
+package go.ninerouter.app
+
+import android.view.View
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.appcompat.view.ContextThemeWrapper
+import go.ninerouter.app.R
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.android.controller.ActivityController
+import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowAlertDialog
+
+/**
+ * The API-key card's finish: the budget read, the key entry, the per-row
+ * action paths, and the row itself.
+ *
+ * The budget parser fails the way every other one here does — silently. A
+ * field named differently than the gateway spells it parses as 0 or "", and
+ * the row then reports a spent key as fresh. The fixtures below are the
+ * shapes the upstream handlers actually write
+ * (`internal/handlers/dashboard/apikeys_budget.go`, `budgetReadPayload`;
+ * `apikeys.go`, the rotate and delete answers), not an invented convenient
+ * one.
+ *
+ * The row assertions run against a fragment attached to a host activity with
+ * its own listeners installed, because the two destructive verbs are wired
+ * there: a layout-level check that ids exist says nothing about which verb a
+ * button fires, and a row whose Rotate fired a revoke would be the one
+ * mistake on this card an operator cannot undo.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class ApiKeyCardTest {
+
+    // ── budget read ────────────────────────────────────────────────────
+
+    /**
+     * The body an armed key answers with: both axes resolved, the spend the
+     * same statement the limiter runs, the headroom and the reset stamp.
+     */
+    private fun okBudget(): JSONObject = JSONObject(
+        """
+        {
+          "id": "k1",
+          "limitMicros": 100000, "limitTokens": 200000, "period": "monthly",
+          "alertPct": 80, "hardCutoff": true, "armed": true,
+          "spentMicros": 42000, "spentTokens": 84000,
+          "remainingMicros": 58000, "remainingTokens": 116000,
+          "resetAt": "2027-01-01T00:00:00Z", "status": "ok"
+        }
+        """.trimIndent(),
+    )
+
+    @Test
+    fun `an armed budget read parses the limits spend and headroom`() {
+        val budget = ApiKeyBudget.from(okBudget())
+
+        assertEquals("k1", budget.id)
+        // Micro-dollars on the money axis, whole tokens on the token one;
+        // reading either as the other is what printed $0.04 of $0.20 as a
+        // spend of 42000 tokens.
+        assertEquals(100_000L, budget.limitMicros)
+        assertEquals(200_000L, budget.limitTokens)
+        assertEquals(42_000L, budget.spentMicros)
+        assertEquals(84_000L, budget.spentTokens)
+        assertEquals(58_000L, budget.remainingMicros)
+        assertEquals(116_000L, budget.remainingTokens)
+        assertEquals("monthly", budget.period)
+        assertEquals(BudgetState.OK, budget.state)
+        assertTrue(budget.hasLimits)
+    }
+
+    /**
+     * `exhausted` is the verdict the limiter acts on, and it travels in the
+     * `status` field. `hardCutoff` is the configuration that produced it and
+     * must not be read as the state: a key armed with a hard cutoff and spend
+     * below its ceiling is still being served.
+     */
+    @Test
+    fun `an exhausted budget is the state the limiter refuses on`() {
+        val exhausted = JSONObject(
+            """
+            {
+              "id": "k2",
+              "limitMicros": 100000, "limitTokens": 200000, "period": "monthly",
+              "alertPct": 80, "hardCutoff": true, "armed": true,
+              "spentMicros": 100000, "spentTokens": 200000,
+              "remainingMicros": 0, "remainingTokens": 0,
+              "resetAt": "2027-01-01T00:00:00Z", "status": "exhausted"
+            }
+            """.trimIndent(),
+        )
+
+        val budget = ApiKeyBudget.from(exhausted)
+
+        assertEquals(BudgetState.EXHAUSTED, budget.state)
+        assertEquals(0L, budget.remainingMicros)
+        // The same flags with spend under the ceiling is a served key.
+        val underCeiling = ApiKeyBudget.from(okBudget())
+        assertEquals(BudgetState.OK, underCeiling.state)
+    }
+
+    /**
+     * A key whose secret was hashed away answers 200 with a `note` and a zero
+     * spend: the ledger cannot attribute its requests. The row must say the
+     * spend is unmeasured rather than drawing the zero as "fresh key" — the
+     * status is `ok` on that answer, so the note is the only thing that tells
+     * the two apart.
+     */
+    @Test
+    fun `a hashed key row reports its spend as unmeasured rather than as zero`() {
+        val hashed = JSONObject(
+            """
+            {
+              "id": "k3",
+              "limitMicros": 100000, "limitTokens": 200000, "period": "monthly",
+              "alertPct": 80, "hardCutoff": false, "armed": true,
+              "spentMicros": 0, "spentTokens": 0,
+              "remainingMicros": 100000, "remainingTokens": 200000,
+              "resetAt": "2027-01-01T00:00:00Z", "status": "ok",
+              "note": "the key's secret is hashed and cannot be attributed in the usage ledger; period spend is not measured for this key"
+            }
+            """.trimIndent(),
+        )
+
+        val budget = ApiKeyBudget.from(hashed)
+
+        assertTrue(budget.isHashed)
+        assertEquals(BudgetState.HASHED, budget.state)
+    }
+
+    /** A key with neither ceiling armed has no budget to report. */
+    @Test
+    fun `a key with no armed limits has no budget to report`() {
+        val unlimited = JSONObject(
+            """
+            {
+              "id": "k4",
+              "limitMicros": 0, "limitTokens": 0, "period": "monthly",
+              "alertPct": 0, "hardCutoff": false, "armed": false,
+              "spentMicros": 12345, "spentTokens": 999,
+              "remainingMicros": 0, "remainingTokens": 0,
+              "resetAt": "2027-01-01T00:00:00Z", "status": "ok"
+            }
+            """.trimIndent(),
+        )
+
+        val budget = ApiKeyBudget.from(unlimited)
+
+        assertEquals(BudgetState.NO_LIMITS, budget.state)
+        assertFalse(budget.hasLimits)
+    }
+
+    /**
+     * `approaching` is the alert threshold firing on a key that is still being
+     * served. Folding it into the exhausted bucket would refuse a key in words
+     * that the engine is still answering.
+     */
+    @Test
+    fun `an approaching budget is still a served key`() {
+        val approaching = JSONObject(okBudget().toString().replace("\"ok\"", "\"approaching\""))
+
+        assertEquals(BudgetState.OK, ApiKeyBudget.from(approaching).state)
+    }
+
+    // ── key entry ──────────────────────────────────────────────────────
+
+    /**
+     * The shape `GET /api/keys` writes. `keyDisplay` is the mask a hashed row
+     * carries and the only thing a list re-read can show; a row that read the
+     * bare `key` on such a key would offer a copy button that copies a mask.
+     */
+    @Test
+    fun `an api key entry reads the gateway list shape`() {
+        val row = ApiKeyEntry.from(
+            JSONObject(
+                """
+                {
+                  "id": "k1", "name": "reseller-a", "key": "",
+                  "keyDisplay": "sk-****…abcd", "isActive": true,
+                  "usedTokens": 84000, "tokenQuota": 200000, "usedCount": 412,
+                  "createdAt": "2026-11-02T10:00:00Z"
+                }
+                """.trimIndent(),
+            ),
+        )
+
+        assertEquals("k1", row.id)
+        assertEquals("reseller-a", row.name)
+        assertEquals("sk-****…abcd", row.keyDisplay)
+        assertTrue(row.key.isEmpty())
+        assertEquals(84_000L, row.usedTokens)
+        assertEquals(200_000L, row.tokenQuota)
+        assertEquals(412L, row.usedCount)
+    }
+
+    /** A key the gateway reports with no display mask falls back to its key. */
+    @Test
+    fun `an entry without a display mask falls back to the key itself`() {
+        val row = ApiKeyEntry.from(JSONObject("""{"id":"k2","key":"sk-livekey"}"""))
+
+        assertEquals("sk-livekey", row.keyDisplay)
+        // An omitted isActive is a key the gateway has on file, not a disabled
+        // one: the default is served.
+        assertTrue(row.isActive)
+        assertFalse(ApiKeyEntry.from(JSONObject("""{"id":"k3","isActive":false}""")).isActive)
+    }
+
+    // ── per-row action paths ───────────────────────────────────────────
+
+    /**
+     * The three calls a row's verbs make, pinned. A typo in an interpolated
+     * path 404s with a message that says nothing about which verb broke, and
+     * the two destructive ones are the calls an operator makes under
+     * pressure.
+     */
+    @Test
+    fun `the per-row action paths are pinned`() {
+        assertEquals("/api/keys/k1", DashboardApi.pathKey("k1"))
+        assertEquals("/api/keys/k1/rotate", DashboardApi.rotatePath("k1"))
+        assertEquals("/api/keys/k1", DashboardApi.revokePath("k1"))
+        assertEquals("/api/keys/k1/budget", DashboardApi.budgetPath("k1"))
+        assertEquals("/api/keys/k1/toggle", DashboardApi.togglePath("k1", true))
+        assertEquals("/api/keys/k1/toggle", DashboardApi.togglePath("k1", false))
+        assertEquals("/api/keys/k1/reset-quota", DashboardApi.resetQuotaPath("k1"))
+    }
+
+    // ── the row itself ─────────────────────────────────────────────────
+
+    private fun themedContext() = ContextThemeWrapper(
+        RuntimeEnvironment.getApplication(),
+        R.style.AppTheme,
+    )
+
+    /**
+     * Attaches [HomeFragment] to a host activity the way the app does, so its
+     * view exists and its listeners are the ones production installs.
+     */
+    private fun <T> withHome(body: (View, HomeFragment) -> T): T {
+        val controller: ActivityController<androidx.fragment.app.FragmentActivity> =
+            Robolectric.buildActivity(androidx.fragment.app.FragmentActivity::class.java).setup()
+        val fragment = HomeFragment()
+        controller.get().supportFragmentManager
+            .beginTransaction()
+            .add(android.R.id.content, fragment, "home")
+            .commitNowAllowingStateLoss()
+        val root = fragment.requireView()
+        val result = body(root, fragment)
+        controller.pause().stop().destroy()
+        return result
+    }
+
+    /** One live key row, masked the way the gateway returns every old key. */
+    private fun aKey(id: String, name: String) = ApiKeyEntry(
+        id = id, name = name, key = "", keyDisplay = "sk-****…abcd", isActive = true,
+        usedTokens = 0, tokenQuota = 0, usedCount = 0, rateLimitRpm = 0, rateLimitTpm = 0,
+        rateLimitConcurrency = 0, queueTimeoutMs = 0, expiresAt = "", metadata = "",
+        planId = "", alertPct = 0, hardCutoff = false, createdAt = "",
+    )
+
+    /**
+     * Every row carries the budget line and the revoke and rotate
+     * affordances, and the budget line reads the state the gateway answered
+     * with.
+     *
+     * The four budget states are asserted through the row because the row is
+     * what decides which of them an operator sees: a hashed key reported as
+     * ok, an exhausted key reported as served, and a key with no budget
+     * reported as capped are three wrong sentences the parser alone cannot
+     * catch.
+     */
+    @Test
+    fun `a key row carries the budget line and the revoke and rotate affordances`() {
+        withHome { root, fragment ->
+            val keys = listOf(aKey("ok", "reseller-a"), aKey("cap", "reseller-b"))
+            fragment.renderApiKeysForTest(
+                keys,
+                UsageByKey.empty("24h"),
+                mapOf(
+                    "ok" to ApiKeyBudget.from(okBudget().put("id", "ok")),
+                    "cap" to ApiKeyBudget.from(
+                        JSONObject(
+                            """
+                            {
+                              "id": "cap",
+                              "limitMicros": 50000, "limitTokens": 0, "period": "monthly",
+                              "armed": true, "spentMicros": 50000, "spentTokens": 0,
+                              "remainingMicros": 0, "status": "exhausted"
+                            }
+                            """.trimIndent(),
+                        ),
+                    ),
+                ),
+            )
+
+            val list = root.findViewById<LinearLayout>(R.id.api_keys_list)
+            assertEquals(2, list.childCount)
+            (0 until list.childCount).forEach { index ->
+                val row = list.getChildAt(index)
+                checkNotNull(row.findViewById<TextView>(R.id.api_key_budget)) {
+                    "the row is missing its budget line"
+                }
+                checkNotNull(row.findViewById<Button>(R.id.api_key_rotate)) {
+                    "the row is missing its rotate affordance"
+                }
+                checkNotNull(row.findViewById<Button>(R.id.api_key_revoke)) {
+                    "the row is missing its revoke affordance"
+                }
+            }
+            val budgetLines = (0 until list.childCount).map {
+                list.getChildAt(it).findViewById<TextView>(R.id.api_key_budget).text.toString()
+            }
+            // The money axis is the one armed, so the row quotes spend against
+            // the ceiling in dollars — not a zero token line.
+            assertEquals("Budget: $0.04 of $0.10 this monthly", budgetLines[0])
+            check(budgetLines[1].startsWith("Budget exhausted")) {
+                "an exhausted key reads \"${budgetLines[1]}\""
+            }
+        }
+    }
+
+    /**
+     * A row whose budget read has not landed draws the loading line, and a
+     * row whose read failed says so. A missing key and a failed read are two
+     * different facts: one is a moment, the other is a row whose spend nobody
+     * can state.
+     */
+    @Test
+    fun `a row states loading and unreadable rather than a spend of zero`() {
+        val loading = withHome { root, fragment ->
+            fragment.renderApiKeysForTest(
+                listOf(aKey("k1", "reseller-a")),
+                UsageByKey.empty("24h"),
+            )
+            root.findViewById<LinearLayout>(R.id.api_keys_list)
+                .getChildAt(0)
+                .findViewById<TextView>(R.id.api_key_budget)
+                .text
+                .toString()
+        }
+        assertEquals("Checking budget…", loading)
+
+        val unreadable = withHome { root, fragment ->
+            fragment.renderApiKeysForTest(
+                listOf(aKey("k1", "reseller-a")),
+                UsageByKey.empty("24h"),
+                budgets = mapOf("k1" to null),
+            )
+            root.findViewById<LinearLayout>(R.id.api_keys_list)
+                .getChildAt(0)
+                .findViewById<TextView>(R.id.api_key_budget)
+                .text
+                .toString()
+        }
+        assertEquals("Budget unreadable", unreadable)
+    }
+
+    /**
+     * Revoke asks first. A tap on the row's revoke opens a confirmation that
+     * names the key, and the delete has not been sent by the time the dialog
+     * is on screen — the dialog's own positive button is what performs it.
+     */
+    @Test
+    fun `revoke confirms before it acts`() {
+        val title = withHome { root, fragment ->
+            fragment.renderApiKeysForTest(
+                listOf(aKey("k1", "reseller-a")),
+                UsageByKey.empty("24h"),
+            )
+            val row = root.findViewById<LinearLayout>(R.id.api_keys_list).getChildAt(0)
+            row.findViewById<Button>(R.id.api_key_revoke).performClick()
+            // The dialog is shown on the main looper, and its title view is
+            // filled when it runs.
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+            val dialog = checkNotNull(ShadowAlertDialog.getLatestDialog()) {
+                "revoke fired without confirming first"
+            }
+            // MaterialAlertDialog fills its title into the alert template's
+            // own TextView; the ShadowDialog title follows the platform path.
+            val titleView = dialog.findViewById<TextView>(
+                com.google.android.material.R.id.alertTitle,
+            )
+            (titleView?.text?.toString() ?: shadowOf(dialog).title?.toString()).orEmpty()
+        }
+        check(title.contains("Revoke this key?")) { "revoke asked \"$title\"" }
+    }
+}

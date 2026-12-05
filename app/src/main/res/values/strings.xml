@@ -524,6 +524,40 @@
     <string name="api_keys_copied">Key copied</string>
     <string name="api_keys_created">Key created</string>
     <string name="api_keys_create_failed">The gateway did not return a key</string>
+    <!-- The per-row budget line. Four states the read distinguishes: a
+         served key, a refused one, a key whose secret was hashed away so
+         its spend cannot be measured, and a key no budget was ever set
+         on. A fifth and sixth state belong to the card, not the budget:
+         the read is still in flight, or it failed. -->
+    <string name="api_key_budget_loading">Checking budget…</string>
+    <string name="api_key_budget_unreadable">Budget unreadable</string>
+    <string name="api_key_budget_none">No budget limits</string>
+    <string name="api_key_budget_hashed">Secret hashed; period spend not measured</string>
+    <string name="api_key_budget_exhausted">Budget exhausted; requests refused until the %1$s window resets</string>
+    <string name="api_key_budget_money">Budget: %1$s of %2$s this %3$s</string>
+    <string name="api_key_budget_tokens">Budget: %1$s of %2$s tokens this %3$s</string>
+    <string name="api_key_budget_period_default">monthly</string>
+    <!-- The per-row verbs. Rotate mints a replacement secret in place;
+         revoke deletes the key; both confirm first because both are
+         destructive. The budget verb writes the token ceiling over
+         PUT /api/keys/{id}. -->
+    <string name="api_key_budget_action">Budget</string>
+    <string name="api_key_rotate">Rotate</string>
+    <string name="api_key_rotate_title">Rotate this key?</string>
+    <string name="api_key_rotate_message">A new secret is minted for %1$s and the old one stops working. Copy the new secret when it appears — it is shown once.</string>
+    <string name="api_key_rotated">Key rotated</string>
+    <string name="api_key_rotate_failed">The gateway refused the rotation</string>
+    <string name="api_key_revoke">Revoke</string>
+    <string name="api_key_revoke_title">Revoke this key?</string>
+    <string name="api_key_revoke_message">%1$s is deleted and every caller using it is refused. This cannot be undone.</string>
+    <string name="api_key_revoked">Key revoked</string>
+    <string name="api_key_revoke_failed">The gateway refused the revoke</string>
+    <string name="api_key_budget_set_title">Monthly token budget</string>
+    <string name="api_key_budget_form">Tokens per period</string>
+    <string name="api_key_budget_form_hint">0 removes the token ceiling</string>
+    <string name="api_key_budget_saved">Budget saved</string>
+    <string name="api_key_budget_save_failed">The gateway refused the budget</string>
+    <string name="api_key_budget_invalid">Enter a whole number of tokens</string>
     <string name="api_key_form_name">Key name</string>
     <!-- Usage summary card. The gateway's own totals for the last 24 hours,
          read from /api/usage/stats and its per-provider breakdown, plus the

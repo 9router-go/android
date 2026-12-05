@@ -362,10 +362,11 @@ fun `a key with spend carries it, a quiet key carries nothing`() {
 
         val list = root.findViewById<LinearLayout>(R.id.api_keys_list)
         assertEquals(2, list.childCount)
-        // A row is [label column, mask text, copy?]; the label column is
+        // A row is [head, budget line, verbs]; the head is
+        // [label column, mask text, copy?], and the label column is
         // [name, spend?].
         val rows = (0 until list.childCount).map { list.getChildAt(it) as LinearLayout }
-        val labelOf = { r: LinearLayout -> r.getChildAt(0) as LinearLayout }
+        val labelOf = { r: LinearLayout -> (r.getChildAt(0) as LinearLayout).getChildAt(0) as LinearLayout }
         val texts = { column: LinearLayout ->
             (0 until column.childCount).map { (column.getChildAt(it) as TextView).text.toString() }
         }
