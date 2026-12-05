@@ -651,6 +651,25 @@
     <string name="guardrails_policy_no_detectors">none</string>
     <string name="guardrails_log_row">%1$s · %2$s · %3$s</string>
     <string name="guardrails_log_detail">%1$s · %2$s · %3$s</string>
+    <!-- The audit-trail card, read from GET /api/audit, /api/audit/status
+         and /api/audit/verify. Rows are the gateway\'s own vocabulary
+         (key.create, tunnel.enable, stage.binary) and are not translated;
+         the dashboard\'s Audit page stays the full surface. -->
+    <string name="audit_heading">Audit trail</string>
+    <string name="audit_hint">The mutating requests this gateway has recorded — key creations, tunnel enables, binary stages. Read-only; the dashboard\'s Audit page is the full surface.</string>
+    <string name="audit_empty">No entries recorded on this gateway yet.</string>
+    <string name="audit_error">Audit trail unavailable: %1$s</string>
+    <string name="audit_status_on">Retention %1$d days · %2$d rows written</string>
+    <string name="audit_status_no_retention">No retention set · %1$d rows written</string>
+    <string name="audit_status_off">Auditing is off on this gateway</string>
+    <string name="audit_status_unknown">Recorder status unknown</string>
+    <string name="audit_row">%1$s · %2$s · %3$s</string>
+    <string name="audit_row_detail">%1$s · %2$s · %3$s %4$s → %5$d</string>
+    <string name="audit_verify">Verify chain</string>
+    <string name="audit_verify_running">Verifying…</string>
+    <string name="audit_verify_ok">Chain verified: %1$d entries across %2$d chains</string>
+    <string name="audit_verify_broken">Chain broken: %1$d break(s) — %2$s</string>
+    <string name="audit_verify_unavailable">Chain verify unavailable: %1$s</string>
     <!-- Combos card, read from /api/combos. A combo is a named model group
          the gateway routes through; the dashboard owns its rules editor, so
          this card lists, renames, creates and deletes only. -->

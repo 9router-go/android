@@ -104,6 +104,7 @@ class HomeFragment : Fragment() {
      * the twenty rows shown here.
      */
     private lateinit var requestDetails: RequestDetailsSection
+    private lateinit var auditTrail: AuditTrailSection
 
     /**
      * Reads the publisher's state straight from the gateway, for the address
@@ -339,6 +340,11 @@ class HomeFragment : Fragment() {
                 RequestDetailSheet.new(row.id).show(parentFragmentManager, TAG_REQUEST_DETAIL)
             },
         )
+        auditTrail = AuditTrailSection(
+            requireContext(),
+            viewLifecycleOwner.lifecycleScope,
+            view.findViewById(R.id.audit_trail_card),
+        )
         return view
     }
 
@@ -367,6 +373,7 @@ class HomeFragment : Fragment() {
         cache.start()
         compression.start()
         requestDetails.start()
+        auditTrail.start()
         loadCliTools()
         requireView().findViewById<com.google.android.material.button.MaterialButton>(
             R.id.api_keys_create,
@@ -2348,6 +2355,9 @@ class HomeFragment : Fragment() {
             // reads them before it does. The empty notes are the state the
             // operator would otherwise be left reading.
             loadGuardrails()
+            // Same edge for the audit trail: the rows and the recorder status
+            // only answer once the gateway listens.
+            auditTrail.start()
             // Same edge, same cause: a cold start reads the settings before the
             // gateway listens, and the configuration card would render its
             // unreadable line for a gateway that is, a moment later, answering.

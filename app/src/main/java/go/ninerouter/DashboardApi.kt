@@ -610,6 +610,42 @@ class DashboardApi(
             "/api/guardrails/logs?limit=$limit"
 
         /**
+         * The audit-trail routes, as the gateway registers them
+         * (`internal/handlers/router.go:959-962`): `GET /api/audit`,
+         * `GET /api/audit/verify`, `GET /api/audit/status`.
+         */
+        internal const val AUDIT_PATH = "/api/audit"
+        internal const val AUDIT_VERIFY_PATH = "/api/audit/verify"
+
+        /**
+         * The recorder-status route, built here so the test that pins the URL
+         * and the read that uses it cannot drift.
+         */
+        internal fun auditStatusUrl(): String = "/api/audit/status"
+
+        /**
+         * The audit-list route with its `limit` and the paging `cursor`.
+         *
+         * The cursor is the gateway's own `time|id` marker, and the pipe is
+         * percent-encoded: an unencoded one arrives at the query parser as
+         * part of the value and a decoder that splits on it first reads a
+         * broken timestamp — the gateway answers 400 "invalid cursor" for
+         * what looks like a corrupt continuation.
+         */
+        internal fun auditEntriesUrl(limit: Int, cursor: String? = null): String = buildString {
+            append(AUDIT_PATH).append("?limit=").append(limit)
+            if (!cursor.isNullOrBlank()) append("&cursor=").append(urlEnc(cursor))
+        }
+
+        /**
+         * The rows one audit page carries.
+         *
+         * The gateway defaults to 100 and caps at 500; a phone card reads a
+         * screenful, and the cursor is what asks for the rest.
+         */
+        internal const val AUDIT_LIMIT = 50
+
+        /**
          * The compression-analytics route with its `period` query.
          *
          * The gateway registers `GET /api/analytics/compression`
@@ -929,6 +965,48 @@ class DashboardApi(
             is ArrayResult.Ok -> GuardrailLog.listFrom(r.items)
             else -> emptyList()
         }
+
+    // ── Audit trail ─────────────────────────────────────────────────────
+
+    /**
+     * The gateway's own audit rows, newest first, as the endpoint shapes them.
+     *
+     * One page of the log the dashboard's Audit page reads. The whole
+     * [ApiClient.Result] is handed back rather than a parsed page, because an
+     * unanswered read and an answered empty log are two different screens: the
+     * gateway is down, or it is up with nothing recorded, and flattening both
+     * into an empty list would render "no entries" over a gateway that never
+     * answered.
+     *
+     * [cursor] is the [AuditPage.nextCursor] from the previous page — the
+     * gateway's own `time|id` marker — so paging is its continuation, not a
+     * second count of rows already seen.
+     */
+    suspend fun auditEntries(limit: Int = AUDIT_LIMIT, cursor: String? = null): ApiClient.Result {
+        return api.get(auditEntriesUrl(limit, cursor))
+    }
+
+    /**
+     * The recorder's counters and the configured retention, or null when the
+     * route could not be read at all.
+     *
+     * A nil recorder answers `stats.enabled=false`, so "auditing is off" is
+     * the gateway's own report — a caller renders that line rather than an
+     * empty trail it would have to invent a reason for.
+     */
+    suspend fun auditStatus(): AuditStatus? =
+        when (val r = api.get(auditStatusUrl())) {
+            is ApiClient.Result.Ok -> AuditStatus.from(r.body)
+            else -> null
+        }
+
+    /**
+     * Recomputes the hash chain the gateway wrote. Answers the report
+     * (`{ok, chains, entries, breaks}`), or 503 with "audit trail is not
+     * enabled on this gateway" — the latter is the answer to read as
+     * unavailable, not as a broken chain.
+     */
+    suspend fun auditVerify(): ApiClient.Result = api.get(AUDIT_VERIFY_PATH)
 
     // ── Persona / Jailbreak ─────────────────────────────────────────────
 
@@ -2482,6 +2560,130 @@ data class VaultStatus(
             enabled = body.optBoolean("enabled", false),
             sealedCount = body.optInt("sealedCount", 0),
             plaintextCount = body.optInt("plaintextCount", 0),
+        )
+    }
+}
+
+// ── Audit trail ─────────────────────────────────────────────────────────
+
+/**
+ * One audit row, as `GET /api/audit` writes it (`auditEntryJSON`,
+ * `internal/handlers/dashboard/audit.go:280-302`).
+ *
+ * The field spellings are the gateway's own and several of them are
+ * snake_case — `actor_type`, `actor_id`, `status_code`, `resource_type`,
+ * `resource_id` — so a parser written from the camelCase house habit reads
+ * empty strings for every one of them: the row would render with no actor, no
+ * target and a zero status code, which is the whole content of an audit row.
+ * `time` is the gateway's own RFC 3339 timestamp string, kept verbatim.
+ */
+data class AuditEntry(
+    val id: String,
+    val time: String,
+    val action: String,
+    val outcome: String,
+    val severity: String,
+    val actorType: String,
+    val actorId: String,
+    val clientIp: String,
+    val method: String,
+    val route: String,
+    val statusCode: Int,
+    val resourceType: String,
+    val resourceId: String,
+) {
+    /**
+     * Who did it, as the gateway names them: the actor id when it recorded
+     * one (`local-cli`, a key id), else the actor type. Blank only when the
+     * row names neither, and the render shows "-" rather than nothing.
+     */
+    val actor: String
+        get() = when {
+            actorId.isNotEmpty() -> actorId
+            actorType.isNotEmpty() -> actorType
+            else -> "-"
+        }
+
+    /**
+     * What it was done to: the resource pair when the gateway recorded one,
+     * else the route the request took. A mutating request always has a route,
+     * so a row with no resource still names what it hit.
+     */
+    val target: String
+        get() = when {
+            resourceId.isNotEmpty() && resourceType.isNotEmpty() -> "$resourceType/$resourceId"
+            resourceId.isNotEmpty() -> resourceId
+            resourceType.isNotEmpty() -> resourceType
+            route.isNotEmpty() -> route
+            else -> "-"
+        }
+
+    companion object {
+        fun from(body: JSONObject): AuditEntry = AuditEntry(
+            id = body.optString("id", ""),
+            time = body.optString("time", ""),
+            action = body.optString("action", ""),
+            outcome = body.optString("outcome", ""),
+            severity = body.optString("severity", ""),
+            actorType = body.optString("actor_type", ""),
+            actorId = body.optString("actor_id", ""),
+            clientIp = body.optString("client_ip", ""),
+            method = body.optString("method", ""),
+            route = body.optString("route", ""),
+            statusCode = body.optInt("status_code", 0),
+            resourceType = body.optString("resource_type", ""),
+            resourceId = body.optString("resource_id", ""),
+        )
+
+        fun listFrom(arr: JSONArray?): List<AuditEntry> {
+            arr ?: return emptyList()
+            return (0 until arr.length()).map { from(arr.getJSONObject(it)) }
+        }
+    }
+}
+
+/**
+ * One page of the audit log: the rows, and the cursor for the next page.
+ *
+ * The gateway emits `next_cursor` only when the page was full
+ * (`len(rows) == limit`), so a present cursor is the gateway saying "there is
+ * more", not a decoration: a screen shows it as the end when it is absent.
+ */
+data class AuditPage(
+    val entries: List<AuditEntry>,
+    val nextCursor: String?,
+) {
+    companion object {
+        fun from(body: JSONObject): AuditPage = AuditPage(
+            // Go marshals a nil slice as null, so the absent key and a null
+            // value both mean "no rows on this page".
+            entries = AuditEntry.listFrom(body.optJSONArray("entries")),
+            nextCursor = body.optString("next_cursor").takeIf { it.isNotEmpty() },
+        )
+
+        fun empty() = AuditPage(emptyList(), null)
+    }
+}
+
+/**
+ * The recorder's own report, from `GET /api/audit/status`.
+ *
+ * [enabled] is the gateway's flag: a nil recorder answers
+ * `stats.enabled=false`, which is the gateway saying auditing is off — never
+ * a value this client invents. [retentionDays] is the configured sweep; 0
+ * means none is configured, which is a state to display rather than to
+ * parse as forever.
+ */
+data class AuditStatus(
+    val enabled: Boolean,
+    val retentionDays: Int,
+    val written: Long,
+) {
+    companion object {
+        fun from(body: JSONObject): AuditStatus = AuditStatus(
+            enabled = body.optJSONObject("stats")?.optBoolean("enabled", false) ?: false,
+            retentionDays = body.optInt("retention_days", 0),
+            written = body.optJSONObject("stats")?.optLong("written", 0) ?: 0L,
         )
     }
 }
