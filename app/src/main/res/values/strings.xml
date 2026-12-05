@@ -670,13 +670,32 @@
     <string name="combo_form_name_hint">The name callers address this group by (e.g. coding)</string>
     <string name="combo_form_name_required">Give the combo a name first</string>
     <!-- Plans card, read from /api/plans. The row shows the plan's two limits
-         because those are what an operator checks a key against; the period and
-         allowed-models lists are the dashboard's edit surface, not read data. -->
+         because those are what an operator checks a key against; a tap opens
+         the edit sheet, which reads the whole row back before it writes. -->
     <string name="plans_heading">Plans</string>
-    <string name="plans_hint">Policy templates keys are bound to. Read-only here — create and edit on the dashboard.</string>
+    <string name="plans_hint">Policy templates keys are bound to. Tap a row to edit its name and limits; the dashboard\'s Plans page holds the rest.</string>
     <string name="plans_empty">No plans on this gateway.</string>
     <string name="plans_count">%1$d plans</string>
     <string name="plans_row_value">%1$d tokens · %2$d rpm</string>
+    <string name="plans_row_edit">Edit %1$s</string>
+    <!-- Plan edit sheet. The gateway\'s PUT is partial, so a blank field is
+         "leave the stored value alone" and an explicit 0 is the unlimited
+         limit the gateway itself stores. -->
+    <string name="plan_edit_title">Edit plan</string>
+    <string name="plan_edit_loading">Reading the plan…</string>
+    <string name="plan_edit_read_error">This plan could not be read. The gateway did not answer with it.</string>
+    <string name="plan_edit_name">Plan name</string>
+    <string name="plan_edit_name_hint">The name the rows and the keys bound to it carry</string>
+    <string name="plan_edit_tokens">Token limit</string>
+    <string name="plan_edit_tokens_hint">0 means unlimited. Blank leaves the stored limit.</string>
+    <string name="plan_edit_rpm">Requests per minute</string>
+    <string name="plan_edit_rpm_hint">0 means unlimited. Blank leaves the stored limit.</string>
+    <string name="plan_edit_keys">%1$d keys inherit this plan</string>
+    <string name="plan_edit_save">Save</string>
+    <string name="plan_edit_saved">Plan saved</string>
+    <string name="plan_edit_save_failed">The gateway did not save the plan</string>
+    <string name="plan_edit_name_required">Give the plan a name</string>
+    <string name="plan_edit_invalid">Use a whole number of 0 or more, or leave the field blank</string>
     <!-- Edge Publishing card, read from /api/tunnel/status. -->
     <string name="nav_about">About</string>
     <!-- The About screen's section headers. Label-sized caps, per the design

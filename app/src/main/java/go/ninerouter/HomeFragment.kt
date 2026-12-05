@@ -48,6 +48,8 @@ class HomeFragment : Fragment() {
         const val SAVE_PROBE_TIMEOUT_MS = 400
         /** Tag for the request detail sheet, so a rotation reuses it. */
         private const val TAG_REQUEST_DETAIL = "request_detail"
+        /** Tag for the plan edit sheet, so a rotation reuses it. */
+        private const val TAG_PLAN_EDIT = "plan_edit"
     }
     private lateinit var statusDot: View
     private lateinit var statusText: TextView
@@ -365,6 +367,13 @@ class HomeFragment : Fragment() {
         compression.start()
         requestDetails.start()
         loadCliTools()
+        // The edit sheet reports a write here: the card is re-read from the
+        // gateway rather than edited in place, the same rule the combo card
+        // follows after its own writes.
+        childFragmentManager.setFragmentResultListener(
+            PlanEditSheet.REQUEST_EDIT,
+            viewLifecycleOwner,
+        ) { _, _ -> loadPlans() }
         requireView().findViewById<com.google.android.material.button.MaterialButton>(
             R.id.api_keys_create,
         ).setOnClickListener { askCreateApiKey() }
@@ -1539,7 +1548,7 @@ class HomeFragment : Fragment() {
         viewLifecycleOwner.lifecycleScope.launch {
             val plans = api.plans()
             if (view == null) return@launch
-            renderPlans(plans)
+            renderPlans(plans) { openPlanEdit(it) }
         }
     }
 
@@ -1553,9 +1562,12 @@ class HomeFragment : Fragment() {
      * coroutine, so the row set for a gateway that answered is a direct
      * input here rather than something a test waits for.
      */
-    internal fun renderPlansForTest(plans: List<PlanEntry>) = renderPlans(plans)
+    internal fun renderPlansForTest(
+        plans: List<PlanEntry>,
+        onEdit: (PlanEntry) -> Unit = { openPlanEdit(it) },
+    ) = renderPlans(plans, onEdit)
 
-    private fun renderPlans(plans: List<PlanEntry>) {
+    private fun renderPlans(plans: List<PlanEntry>, onEdit: (PlanEntry) -> Unit) {
         val list = requireView().findViewById<LinearLayout>(R.id.plans_list)
         val empty = requireView().findViewById<TextView>(R.id.plans_empty)
         val count = requireView().findViewById<TextView>(R.id.plans_count)
@@ -1568,6 +1580,12 @@ class HomeFragment : Fragment() {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = android.view.Gravity.CENTER_VERTICAL
                 setPadding(0, pad / 2, 0, pad / 2)
+                // A row opens the plan's edit sheet: the card lists, and a
+                // row that could not be edited sent the operator to the
+                // dashboard for the one thing this card answers.
+                isClickable = true
+                contentDescription = getString(R.string.plans_row_edit, plan.name.ifEmpty { plan.id })
+                setOnClickListener { onEdit(plan) }
             }
             val label = TextView(requireContext()).apply {
                 text = plan.name.ifEmpty { plan.id }
@@ -1591,6 +1609,18 @@ class HomeFragment : Fragment() {
             row.addView(value)
             list.addView(row)
         }
+    }
+
+    /**
+     * Opens the edit sheet for one plan row.
+     *
+     * The sheet reads the plan back before it writes (the gateway's PUT is
+     * partial, so what the row does not carry must not be sent as zero) and
+     * reports a save through [PlanEditSheet.REQUEST_EDIT], which re-reads this
+     * card. The dashboard's Plans page stays the full editor (AGENTS.md 4.7).
+     */
+    private fun openPlanEdit(plan: PlanEntry) {
+        PlanEditSheet.new(plan.id).show(childFragmentManager, TAG_PLAN_EDIT)
     }
 
     /**
