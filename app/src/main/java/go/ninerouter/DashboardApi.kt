@@ -99,16 +99,45 @@ class DashboardApi(
         api.post("/api/keys", JSONObject().put("name", name))
 
     suspend fun deleteApiKey(id: String): ApiClient.Result =
-        api.delete("/api/keys/$id")
+        api.delete(revokePath(id))
 
     suspend fun rotateApiKey(id: String): ApiClient.Result =
-        api.post("/api/keys/$id/rotate")
+        api.post(rotatePath(id))
 
     suspend fun resetApiKeyQuota(id: String): ApiClient.Result =
-        api.post("/api/keys/$id/reset-quota")
+        api.post(resetQuotaPath(id))
 
     suspend fun setApiKeyActive(id: String, active: Boolean): ApiClient.Result =
-        api.put("/api/keys/$id/toggle", JSONObject().put("isActive", active))
+        api.put(togglePath(id, active), JSONObject().put("isActive", active))
+
+    /**
+     * Reads one key's period budget: the resolved limits, the spend in the
+     * current window, and the engine's verdict (`ok` / `approaching` /
+     * `exhausted`).
+     *
+     * The spend is the exact statement the limiter runs per request, so the
+     * number this row shows and the number that triggers a 402 are the same
+     * one. A hashed key row answers 200 with a `note` instead of a spend: its
+     * secret cannot be attributed in the ledger, and reporting zero would read
+     * as a fresh key. The refusal shapes (404 unknown key, 400 missing id)
+     * collapse to null, which the caller draws as an unreadable budget.
+     */
+    suspend fun apiKeyBudget(id: String): ApiKeyBudget? =
+        (api.get(budgetPath(id)) as? ApiClient.Result.Ok)?.let { ApiKeyBudget.from(it.body) }
+
+    /**
+     * Writes one key's period budget: the token ceiling and the window it is
+     * measured over.
+     *
+     * A partial PUT — the gateway merges it and leaves every other governance
+     * column alone. [limitTokens] of 0 is the deliberate "disable this axis"
+     * the dashboard sends when the operator blanks the field, not a reset.
+     */
+    suspend fun setApiKeyBudget(id: String, limitTokens: Long): ApiClient.Result =
+        api.put(
+            pathKey(id),
+            JSONObject().put("limitTokens", limitTokens).put("budgetPeriod", "monthly"),
+        )
 
     /** Updates a key's policy (name, rate limits, quota, expiry, metadata, plan). */
     suspend fun updateApiKeyPolicy(id: String, body: JSONObject): ApiClient.Result =
@@ -406,6 +435,24 @@ class DashboardApi(
          */
         internal const val CACHE_ENTRIES_PATH = "/api/cache/entries"
         internal const val CACHE_INVALIDATE_PATH = "/api/cache/semantic/invalidate"
+
+        /**
+         * The per-row action paths of the API-key card, one builder each.
+         *
+         * Named rather than spelled inline at each call site because the row's
+         * two destructive verbs and its budget read are the three calls an
+         * operator makes under pressure, and a typo in an interpolated path
+         * 404s with a message that says nothing about which verb broke. The
+         * shapes are the ones the gateway registers
+         * (`internal/handlers/router.go`): the action segments hang off the
+         * key's own path, and revoke is a DELETE on that path itself.
+         */
+        internal fun pathKey(id: String) = "/api/keys/$id"
+        internal fun rotatePath(id: String) = "/api/keys/$id/rotate"
+        internal fun revokePath(id: String) = "/api/keys/$id"
+        internal fun budgetPath(id: String) = "/api/keys/$id/budget"
+        internal fun togglePath(id: String, active: Boolean) = "/api/keys/$id/toggle"
+        internal fun resetQuotaPath(id: String) = "/api/keys/$id/reset-quota"
 
         /**
          * The headroom proxy process routes, as the gateway registers them
@@ -1045,6 +1092,83 @@ data class ApiKeyEntry(
 
         fun listFrom(arr: JSONArray): List<ApiKeyEntry> = (0 until arr.length())
             .map { from(arr.getJSONObject(it)) }
+    }
+}
+
+/** The four answers the budget read can give a key's row. */
+enum class BudgetState { OK, EXHAUSTED, HASHED, NO_LIMITS }
+
+/**
+ * One key's period budget, as `GET /api/keys/{id}/budget` answers it
+ * (`internal/handlers/dashboard/apikeys_budget.go`, `budgetReadPayload`).
+ *
+ * The row must tell four situations apart, and the response distinguishes
+ * them by more than `status`:
+ *
+ *  - **ok** — limits are armed and spend is under them. `status` is `ok`
+ *    (or `approaching`, which is still a served key).
+ *  - **exhausted** — spend is at a ceiling with `hardCutoff`, so the key is
+ *    being refused. This is the state the operator opened the card for.
+ *  - **hashed** — the secret was hashed away, so the spend cannot be
+ *    attributed in the ledger. The gateway answers 200 with a `note` and a
+ *    zero spend; reading that as `ok` would report a spent key as fresh.
+ *  - **no-limits** — `armed` is false: neither ceiling is set, the key is
+ *    never refused, and there is no budget to show.
+ *
+ * [limitMicros] is micro-dollars and [limitTokens] whole tokens; a row shows
+ * whichever axis the gateway armed. [remainingMicros]/[remainingTokens] are
+ * the headroom the gateway computed, always present so the row never has to
+ * special-case a missing field.
+ */
+data class ApiKeyBudget(
+    val id: String,
+    val limitMicros: Long,
+    val limitTokens: Long,
+    val period: String,
+    val alertPct: Int,
+    val hardCutoff: Boolean,
+    val armed: Boolean,
+    val spentMicros: Long,
+    val spentTokens: Long,
+    val remainingMicros: Long,
+    val remainingTokens: Long,
+    val resetAt: String,
+    val status: String,
+    val note: String,
+) {
+    /** True when either ceiling is set, i.e. there is a budget to report. */
+    val hasLimits: Boolean get() = limitMicros > 0 || limitTokens > 0
+
+    /** True when the gateway said the spend could not be measured. */
+    val isHashed: Boolean get() = note.isNotEmpty()
+
+    val state: BudgetState
+        get() = when {
+            isHashed -> BudgetState.HASHED
+            !hasLimits -> BudgetState.NO_LIMITS
+            status.equals("exhausted", ignoreCase = true) -> BudgetState.EXHAUSTED
+            else -> BudgetState.OK
+        }
+
+    companion object {
+        fun from(body: JSONObject): ApiKeyBudget = ApiKeyBudget(
+            id = body.optString("id", ""),
+            limitMicros = body.optLong("limitMicros", 0),
+            limitTokens = body.optLong("limitTokens", 0),
+            period = body.optString("period", ""),
+            alertPct = body.optInt("alertPct", 0),
+            hardCutoff = body.optBoolean("hardCutoff", false),
+            armed = body.optBoolean("armed", false),
+            spentMicros = body.optLong("spentMicros", 0),
+            spentTokens = body.optLong("spentTokens", 0),
+            remainingMicros = body.optLong("remainingMicros", 0),
+            remainingTokens = body.optLong("remainingTokens", 0),
+            resetAt = body.optString("resetAt", ""),
+            // The payload never writes an empty status (an unarmed key reports
+            // "ok"), so a blank one is a shape this parser has not seen.
+            status = body.optString("status", ""),
+            note = body.optString("note", ""),
+        )
     }
 }
 

@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?><!--
+  Sets one key's period budget: the token ceiling and nothing else.
+
+  One field because the token ceiling is the axis the operator reaches for on
+  a phone — a client that 402s is a client out of tokens, and the dashboard's
+  Keys page stays the surface for the rest of the governance columns. A blank
+  value is refused rather than written as zero: zero is the gateway's own
+  spelling for "disable this ceiling", which is a deliberate edit, not the
+  result of a field nobody filled.
+-->
+<LinearLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:paddingHorizontal="@dimen/space_margin">
+
+    <com.google.android.material.textfield.TextInputLayout
+        style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:hint="@string/api_key_budget_form"
+        app:helperText="@string/api_key_budget_form_hint">
+
+        <com.google.android.material.textfield.TextInputEditText
+            android:id="@+id/api_key_budget_input"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:inputType="number"
+            android:maxLines="1" />
+    </com.google.android.material.textfield.TextInputLayout>
+</LinearLayout>

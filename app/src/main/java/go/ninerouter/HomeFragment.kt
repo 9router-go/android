@@ -170,6 +170,17 @@ class HomeFragment : Fragment() {
     private var lastAddressSignature: String? = null
 
     /**
+     * The per-key budget read, by key id.
+     *
+     * Absent means the read is still in flight and the row draws its loading
+     * line; mapped to null means the read failed and the row says so. A
+     * missing key is not the same fact as a failed read — one is a moment,
+     * the other is a row whose spend nobody can state — so the map keeps
+     * them apart rather than folding both into "no budget".
+     */
+    private val rowBudgets = mutableMapOf<String, ApiKeyBudget?>()
+
+    /**
      * When the address card last spent its two publisher reads, and the hosts
      * those reads were for.
      *
@@ -964,9 +975,21 @@ class HomeFragment : Fragment() {
      * Exposing the render makes the spend axis a direct input: pass a key list
      * and a usage body and the card paints the way it would after both
      * answers, with no looper to pump.
+     *
+     * [budgets] is the same map [loadApiKeys] fills: an id absent from it is a
+     * row whose budget read is in flight, and an id mapped to null is a row
+     * whose read failed. Both are states the production card really draws, so
+     * both are reachable from a test rather than only by timing.
      */
-    internal fun renderApiKeysForTest(keys: List<ApiKeyEntry>, usage: UsageByKey) =
+    internal fun renderApiKeysForTest(
+        keys: List<ApiKeyEntry>,
+        usage: UsageByKey,
+        budgets: Map<String, ApiKeyBudget?> = emptyMap(),
+    ) {
+        rowBudgets.clear()
+        rowBudgets.putAll(budgets)
         renderApiKeys(keys, usage)
+    }
 
     /**
      * Whether Android lets the gateway run in the background.
@@ -1034,7 +1057,22 @@ class HomeFragment : Fragment() {
             // UsageByKey.empty and draws the card exactly as it was.
             val usage = runCatching { api.usageByApiKey("24h") }.getOrNull() ?: UsageByKey.empty("24h")
             if (view == null) return@launch
+            // Absent means the budget read is still in flight, so the row
+            // draws its loading line rather than a zero that reads as "no
+            // budget set". One read per key per load, on the same coroutine
+            // each list read already costs; each answer repaints, so the card
+            // fills in row by row rather than waiting on the slowest key.
+            rowBudgets.clear()
             renderApiKeys(keys, usage)
+            keys.forEach { key ->
+                // A null here is a row the gateway would not answer for
+                // (404 unknown key, CLI token stale); the row says
+                // "unreadable" instead of showing a spend of zero.
+                val budget = api.apiKeyBudget(key.id)
+                if (view == null) return@launch
+                rowBudgets[key.id] = budget
+                renderApiKeys(keys, usage)
+            }
         }
     }
     /**
@@ -1258,6 +1296,11 @@ class HomeFragment : Fragment() {
      * the request count, the token total and the cost. A key with no spend
      * carries nothing — a zero line and a "still loading" line read the same,
      * so neither is drawn.
+     *
+     * Under that head row sit the budget line and the three verbs. They hang
+     * below rather than beside the mask because a tap target sharing a line
+     * with a monospace secret is a mis-tap that copies a key the operator
+     * meant to revoke.
      */
     private fun renderApiKeys(keys: List<ApiKeyEntry>, usage: UsageByKey = UsageByKey.empty("")) {
         val list = requireView().findViewById<LinearLayout>(R.id.api_keys_list)
@@ -1275,9 +1318,14 @@ class HomeFragment : Fragment() {
         val pad = (12 * resources.displayMetrics.density).toInt()
         keys.forEach { key ->
             val row = LinearLayout(requireContext()).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(0, pad / 2, 0, pad / 2)
+            }
+            // The head row: the label column on the left, the mask and copy
+            // affordance on the right. Unchanged shape, one level down.
+            val head = LinearLayout(requireContext()).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = android.view.Gravity.CENTER_VERTICAL
-                setPadding(0, pad / 2, 0, pad / 2)
             }
             // The label is a column: the name, then the spend when the key has
             // any. Keeping the name's line untouched is what lets the spend be
@@ -1306,7 +1354,7 @@ class HomeFragment : Fragment() {
                     },
                 )
             }
-            row.addView(label)
+            head.addView(label)
             // A key the gateway can no longer show is drawn as its mask,
             // which is what the dashboard shows too. An inactive key says so
             // in words, because the row's own colour is the only other signal.
@@ -1321,7 +1369,7 @@ class HomeFragment : Fragment() {
                     ),
                 )
             }
-            row.addView(value)
+            head.addView(value)
             if (key.key.isNotEmpty()) {
                 val copy = ImageView(requireContext()).apply {
                     setImageResource(R.drawable.ic_content_copy)
@@ -1342,9 +1390,119 @@ class HomeFragment : Fragment() {
                         ).show()
                     }
                 }
-                row.addView(copy)
+                head.addView(copy)
             }
+            row.addView(head)
+            row.addView(budgetLine(key))
+            row.addView(keyActions(key))
             list.addView(row)
+        }
+    }
+
+    /**
+     * The budget line of one row.
+     *
+     * Three answers belong to the card rather than to the budget: the read is
+     * still in flight, it failed, or it landed. The first two are drawn as
+     * their own sentences because a loading row and a failed row and a key
+     * with no budget are three different facts, and the operator's next step
+     * differs for each.
+     */
+    private fun budgetLine(key: ApiKeyEntry): TextView = TextView(requireContext()).apply {
+        id = R.id.api_key_budget
+        text = budgetText(key)
+        setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodySmall)
+        setTextColor(
+            com.google.android.material.color.MaterialColors.getColor(
+                this,
+                com.google.android.material.R.attr.colorOnSurfaceVariant,
+            ),
+        )
+        val pad = (4 * resources.displayMetrics.density).toInt()
+        setPadding(0, pad, 0, pad)
+    }
+
+    /** The budget sentence of one row, for the state its read is in. */
+    private fun budgetText(key: ApiKeyEntry): String {
+        if (!rowBudgets.containsKey(key.id)) return getString(R.string.api_key_budget_loading)
+        val budget = rowBudgets[key.id] ?: return getString(R.string.api_key_budget_unreadable)
+        val period = budget.period.ifEmpty { getString(R.string.api_key_budget_period_default) }
+        return when (budget.state) {
+            BudgetState.NO_LIMITS -> getString(R.string.api_key_budget_none)
+            BudgetState.HASHED -> getString(R.string.api_key_budget_hashed)
+            BudgetState.EXHAUSTED -> getString(R.string.api_key_budget_exhausted, period)
+            // The gateway arms one axis or the other; a row shows the one
+            // that is set rather than printing a zero line for the one that
+            // is not.
+            BudgetState.OK -> if (budget.limitMicros > 0) {
+                getString(
+                    R.string.api_key_budget_money,
+                    money(budget.spentMicros),
+                    money(budget.limitMicros),
+                    period,
+                )
+            } else {
+                getString(
+                    R.string.api_key_budget_tokens,
+                    tokens(budget.spentTokens),
+                    tokens(budget.limitTokens),
+                    period,
+                )
+            }
+        }
+    }
+
+    /** Dollars from micro-dollars, which is the unit the gateway counts in. */
+    private fun money(micros: Long): String =
+        String.format(Locale.US, "$%.2f", micros / 1_000_000.0)
+
+    /** Token counts grouped, so 200000 and 12 do not read alike. */
+    private fun tokens(count: Long): String = String.format(Locale.US, "%,d", count)
+
+    /**
+     * The three verbs of one row, sharing the width.
+     *
+     * Built through a wrapper theme rather than an XML `style=`, because the
+     * row itself is built in code: a MaterialButton takes its shape from the
+     * `materialButtonStyle` of the theme it is constructed with, and
+     * [ThemeOverlay.App.KeyAction] points that at the compact styles the
+     * card's own buttons use. Revoke wears the error-tinted destructive form
+     * so the one verb that breaks every caller is never confused with the two
+     * beside it.
+     */
+    private fun keyActions(key: ApiKeyEntry): LinearLayout = LinearLayout(requireContext()).apply {
+        orientation = LinearLayout.HORIZONTAL
+        val density = resources.displayMetrics.density
+        fun verb(labelRes: Int, idRes: Int, destructive: Boolean, onClick: () -> Unit) {
+            val themed = androidx.appcompat.view.ContextThemeWrapper(
+                requireContext(),
+                if (destructive) R.style.ThemeOverlay_App_KeyActionDestructive else R.style.ThemeOverlay_App_KeyAction,
+            )
+            val button = com.google.android.material.button.MaterialButton(
+                themed,
+                null,
+                com.google.android.material.R.attr.materialButtonStyle,
+            ).apply {
+                text = getString(labelRes)
+                id = idRes
+                isAllCaps = false
+                layoutParams = LinearLayout.LayoutParams(
+                    0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    1f,
+                ).apply { marginEnd = (8 * density).toInt() }
+                setOnClickListener { onClick() }
+            }
+            addView(button)
+        }
+        verb(R.string.api_key_budget_action, R.id.api_key_budget_action, false) {
+            askSetApiKeyBudget(key)
+        }
+        verb(R.string.api_key_rotate, R.id.api_key_rotate, false) {
+            askRotateApiKey(key)
+        }
+        verb(R.string.api_key_revoke, R.id.api_key_revoke, true) {
+            askRevokeApiKey(key)
         }
     }
     private fun loadPlans() {
@@ -1603,11 +1761,11 @@ class HomeFragment : Fragment() {
     }
 
     /**
-     * Shows the newly created key once, with a copy button.
+     * Shows a key's secret once, with a copy button.
      *
-     * This is the only screen that can show it: the gateway stores a hash and
-     * returns the plaintext exactly once, so a list re-read afterwards shows
-     * the mask instead.
+     * Create and rotate are the only two answers that carry the plaintext:
+     * the gateway stores a hash and returns the secret exactly once, so a list
+     * re-read afterwards shows the mask instead.
      */
     private fun showCreatedKey(key: ApiKeyEntry) {
         val value = key.key.ifEmpty { key.keyDisplay }
@@ -1625,6 +1783,153 @@ class HomeFragment : Fragment() {
             }
             .setNegativeButton(R.string.cancel, null)
             .show()
+    }
+
+    /**
+     * Asks before rotating.
+     *
+     * Rotation keeps the row — its id, policy, usage history and allowlist —
+     * and mints a replacement secret, so it is not the erasure revoke is. It
+     * still breaks every caller holding the old secret the moment it lands,
+     * and the new secret is shown exactly once, so the dialog says both facts
+     * before the operator commits to them.
+     */
+    private fun askRotateApiKey(key: ApiKeyEntry) {
+        val name = key.name.ifEmpty { key.id }
+        MaterialAlertDialogBuilder(requireContext())
+            .setTitle(R.string.api_key_rotate_title)
+            .setMessage(getString(R.string.api_key_rotate_message, name))
+            .setPositiveButton(R.string.api_key_rotate) { _, _ -> rotateApiKey(key) }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    /**
+     * Rotates the key and re-reads the list.
+     *
+     * The rotate response is the one answer besides create that still carries
+     * the plaintext, so it is drawn the way a created key is: the gateway
+     * stores a hash and returns the secret exactly once.
+     */
+    private fun rotateApiKey(key: ApiKeyEntry) {
+        val api = DashboardApi(requireContext())
+        viewLifecycleOwner.lifecycleScope.launch {
+            val result = api.rotateApiKey(key.id)
+            if (view == null) return@launch
+            when (result) {
+                is ApiClient.Result.Ok -> {
+                    val rotated = ApiKeyEntry.from(
+                        JSONObject(result.body.toString()).put("name", key.name),
+                    )
+                    Toast.makeText(requireContext(), R.string.api_key_rotated, Toast.LENGTH_SHORT).show()
+                    // The list is re-read from scratch after every write here:
+                    // a row the operator just acted on has to show the state
+                    // the gateway is actually in, not the state this screen
+                    // predicted it would be.
+                    loadApiKeys()
+                    if (rotated.key.isNotEmpty()) showCreatedKey(rotated)
+                }
+                else -> Toast.makeText(
+                    requireContext(),
+                    R.string.api_key_rotate_failed,
+                    Toast.LENGTH_LONG,
+                ).show()
+            }
+        }
+    }
+
+    /**
+     * Asks before revoking.
+     *
+     * Revoke deletes the key outright: the usage history behind it survives,
+     * but every caller holding the secret is refused from that moment. That is
+     * the one action on this card with no undo, so it is the one that asks
+     * first and names the key it is about to delete.
+     */
+    private fun askRevokeApiKey(key: ApiKeyEntry) {
+        val name = key.name.ifEmpty { key.id }
+        MaterialAlertDialogBuilder(requireContext())
+            .setTitle(R.string.api_key_revoke_title)
+            .setMessage(getString(R.string.api_key_revoke_message, name))
+            .setPositiveButton(R.string.api_key_revoke) { _, _ -> revokeApiKey(key) }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    private fun revokeApiKey(key: ApiKeyEntry) {
+        val api = DashboardApi(requireContext())
+        viewLifecycleOwner.lifecycleScope.launch {
+            val result = api.deleteApiKey(key.id)
+            if (view == null) return@launch
+            when (result) {
+                is ApiClient.Result.Ok -> {
+                    Toast.makeText(requireContext(), R.string.api_key_revoked, Toast.LENGTH_SHORT).show()
+                    loadApiKeys()
+                }
+                else -> Toast.makeText(
+                    requireContext(),
+                    R.string.api_key_revoke_failed,
+                    Toast.LENGTH_LONG,
+                ).show()
+            }
+        }
+    }
+
+    /**
+     * Asks for the monthly token ceiling.
+     *
+     * One field, the token axis: the spend line and the budget line already
+     * show both axes, and the rest of the governance columns stay on the
+     * dashboard's Keys page. A blank or fractional value is refused rather
+     * than written as zero — zero is the gateway's spelling for "remove this
+     * ceiling", which is a deliberate edit and not the result of a field
+     * nobody filled.
+     */
+    private fun askSetApiKeyBudget(key: ApiKeyEntry) {
+        val view = layoutInflater.inflate(R.layout.dialog_api_key_budget, null)
+        val input = view.findViewById<com.google.android.material.textfield.TextInputEditText>(
+            R.id.api_key_budget_input,
+        )
+        MaterialAlertDialogBuilder(requireContext())
+            .setTitle(R.string.api_key_budget_set_title)
+            .setView(view)
+            .setPositiveButton(R.string.api_key_budget_saved) { _, _ ->
+                val limit = input.text?.toString()?.trim()?.toLongOrNull()
+                if (limit == null || limit < 0) {
+                    Toast.makeText(
+                        requireContext(),
+                        R.string.api_key_budget_invalid,
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                } else {
+                    setApiKeyBudget(key, limit)
+                }
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    private fun setApiKeyBudget(key: ApiKeyEntry, limitTokens: Long) {
+        val api = DashboardApi(requireContext())
+        viewLifecycleOwner.lifecycleScope.launch {
+            val result = api.setApiKeyBudget(key.id, limitTokens)
+            if (view == null) return@launch
+            when (result) {
+                // The row's cached budget is dropped before the re-read so the
+                // line cannot keep quoting the ceiling the operator just
+                // replaced for the length of one read.
+                is ApiClient.Result.Ok -> {
+                    rowBudgets.remove(key.id)
+                    Toast.makeText(requireContext(), R.string.api_key_budget_saved, Toast.LENGTH_SHORT).show()
+                    loadApiKeys()
+                }
+                else -> Toast.makeText(
+                    requireContext(),
+                    R.string.api_key_budget_save_failed,
+                    Toast.LENGTH_LONG,
+                ).show()
+            }
+        }
     }
 
     /**

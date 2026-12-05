@@ -546,4 +546,22 @@
         <item name="android:textSize">13sp</item>
         <item name="android:fontFamily">@font/plus_jakarta_sans_semibold</item>
     </style>
+    <!--
+      The API-key row's verbs, which are built in code and so cannot carry an
+      XML `style=` the way the card's own buttons do. A MaterialButton takes
+      its shape from the `materialButtonStyle` of the theme it is constructed
+      with, so the wrapper themes below point that attribute at the compact
+      styles above and the code builds the button with the plain
+      `materialButtonStyle` attribute.
+
+      Revoke gets the error-tinted Stop form, the same shape the gateway's
+      Stop button wears: the one action that makes every caller carrying this
+      key fail must not read like a formatting choice beside it.
+    -->
+    <style name="ThemeOverlay.App.KeyAction" parent="">
+        <item name="materialButtonStyle">@style/Widget.App.Button.Compact.Secondary</item>
+    </style>
+    <style name="ThemeOverlay.App.KeyActionDestructive" parent="">
+        <item name="materialButtonStyle">@style/Widget.App.Button.Compact.Stop</item>
+    </style>
 </resources>
