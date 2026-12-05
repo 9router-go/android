@@ -195,6 +195,54 @@
 
 
             <!--
+              CLI Tools. Which agent CLIs the gateway's host can actually run,
+              one chip per tool: installed, or grey when the gateway could not
+              probe it. Read-only - the binaries live on the gateway's machine,
+              not on the phone, and nothing here acts on them.
+
+              It answers "why does my CLI hit the gateway's key and not mine",
+              so it sits beside the addresses rather than on a screen of its
+              own: the operator looking for where their traffic enters Home
+              first. The gateway probes each tool on its side (`LookPath`, then a
+              version probe), so the rows are the host's binaries
+              rather than anything this app installed.
+
+              Rows are added at runtime by HomeFragment.renderCliTools(); a
+              gateway that could not be read leaves the card empty rather than
+              showing a tool as missing it never checked.
+            -->
+            <LinearLayout
+                android:id="@+id/cli_tools_card"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:background="@drawable/bg_card"
+                android:orientation="vertical"
+                android:padding="16dp">
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/nav_cli_tools"
+                    android:textAppearance="?attr/textAppearanceTitleSmall" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:text="@string/cli_tools_hint"
+                    android:textAppearance="?attr/textAppearanceBodySmall"
+                    android:textColor="?attr/colorOnSurfaceVariant" />
+
+                <LinearLayout
+                    android:id="@+id/cli_tools_list"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:orientation="vertical" />
+            </LinearLayout>
+
+            <!--
               Active Configuration. The settings that decide what the operator
               is looking at, on the screen that shows the result.
 
@@ -423,7 +471,6 @@
               handler validates. Kept as LinearLayouts of rows rather than a
               RecyclerView: the lists are short and every row is plain text.
             -->
-
             <LinearLayout
                 android:id="@+id/guardrails_card"
                 android:layout_width="match_parent"
@@ -500,6 +547,137 @@
             </LinearLayout>
 
             <!--
+              Plans. The policy templates API keys are bound to, read from the
+              gateway the same way the key card above reads its list: a
+              LinearLayout of rows because a plan list is short, and the row is
+              a name and two limits - three views, no adapter indirection.
+
+              Read-only. DashboardApi already carries createPlan/deletePlan,
+              but mutating a policy template from a phone is the dashboard's
+              job (AGENTS.md 4.7: no second implementation of a dashboard
+              feature); a row here that edited would be that second copy.
+            -->
+            <LinearLayout
+                android:id="@+id/plans_card"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:background="@drawable/bg_card"
+                android:orientation="vertical"
+                android:padding="16dp">
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="@string/plans_heading"
+                        android:textAppearance="?attr/textAppearanceTitleSmall" />
+                    <TextView
+                        android:id="@+id/plans_count"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:textAppearance="?attr/textAppearanceLabelSmall" />
+                </LinearLayout>
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:text="@string/plans_hint"
+                    android:textAppearance="?attr/textAppearanceBodySmall"
+                    android:textColor="?attr/colorOnSurfaceVariant" />
+                <LinearLayout
+                    android:id="@+id/plans_list"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="vertical" />
+                <TextView
+                    android:id="@+id/plans_empty"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="@string/plans_empty"
+                    android:textAppearance="?attr/textAppearanceBodySmall"
+                    android:textColor="?attr/colorOnSurfaceVariant" />
+            </LinearLayout>
+
+            <!--
+              Combos, between the credentials and the diagnostics: a combo is
+              routing configuration the operator acts on, and it belongs next
+              to the config card rather than below the live numbers. Read-only
+              rows plus create and delete - the gateway's dashboard owns the
+              rules editor, and a second one here would be the second
+              implementation §4.7 forbids.
+
+              The same row-of-views row as the API keys: a combo list is short,
+              and a row is a name, a strategy/count line and a delete button.
+            -->
+            <LinearLayout
+                android:id="@+id/combos_card"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:background="@drawable/bg_card"
+                android:orientation="vertical"
+                android:padding="16dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="@string/combos_heading"
+                        android:textAppearance="?attr/textAppearanceTitleSmall" />
+                    <TextView
+                        android:id="@+id/combos_count"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:textAppearance="?attr/textAppearanceLabelSmall" />
+                </LinearLayout>
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:text="@string/combos_hint"
+                    android:textAppearance="?attr/textAppearanceBodySmall"
+                    android:textColor="?attr/colorOnSurfaceVariant" />
+
+                <LinearLayout
+                    android:id="@+id/combos_list"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="vertical" />
+
+                <TextView
+                    android:id="@+id/combos_empty"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="@string/combos_empty"
+                    android:textAppearance="?attr/textAppearanceBodySmall"
+                    android:textColor="?attr/colorOnSurfaceVariant" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/combos_create"
+                    style="@style/Widget.App.Button.Compact.Secondary"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:text="@string/combos_create"
+                    app:icon="@drawable/ic_add" />
+            </LinearLayout>
+
+            <!--
               Host Diagnostics, last: the numbers the dashboard has no route
               for, and the ones it answers over HTTP, in one card.
               RSS, CPU and PID are read from the child process this app
@@ -549,6 +727,145 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
                     android:orientation="vertical" />
+            </LinearLayout>
+
+            <!--
+              Headroom proxy: the gateway's own compression proxy, reported
+              from /api/headroom/status and controlled through the same
+              gateway. Three verbs, not one: the gateway mounts start, stop and
+              restart as three routes, and the two are not the same gesture at
+              different states here - restart is the "it is wedged" verb, and
+              it is the one an operator reaches for when a running proxy is
+              misbehaving rather than merely up.
+            -->
+            <LinearLayout
+                android:id="@+id/headroom_card"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:background="@drawable/bg_card"
+                android:orientation="vertical"
+                android:padding="16dp">
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/headroom_heading"
+                    android:textAppearance="?attr/textAppearanceTitleSmall" />
+
+                <LinearLayout
+                    android:id="@+id/headroom_list"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:orientation="vertical" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:orientation="horizontal">
+
+                    <Button
+                        android:id="@+id/button_headroom_start"
+                        style="@style/Widget.App.Button.Compact"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="@string/action_start" />
+
+                    <Button
+                        android:id="@+id/button_headroom_stop"
+                        style="@style/Widget.App.Button.Compact.Stop"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:layout_weight="1"
+                        android:text="@string/action_stop" />
+
+                    <Button
+                        android:id="@+id/button_headroom_restart"
+                        style="@style/Widget.App.Button.Compact.Secondary"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:layout_weight="1"
+                        android:text="@string/action_restart" />
+                </LinearLayout>
+
+                <!--
+                  The install log's tail, which is the only place a failed
+                  start explains itself: the gateway answers a start with
+                  NOT_INSTALLED and the pip output that produced the refusal
+                  stays in install.log. Monospace and selectable, because a
+                  pip line is long and an operator copies it.
+                -->
+                <TextView
+                    android:id="@+id/headroom_log"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="@string/headroom_log_empty"
+                    android:textAppearance="?attr/textAppearanceMonoSmall"
+                    android:textIsSelectable="true" />
+            </LinearLayout>
+
+            <!--
+              Model health, after the diagnostics: the gateway's own breaker
+              state read through the app's existing DashboardApi client
+              (/api/models/health and /api/model-breakers), plus the two reset
+              actions the same routes expose. Read-only apart from those two
+              resets - the dashboard's panel stays the place to edit the loop,
+              and this card only reports what it is doing and closes a breaker
+              that is holding a model back.
+            -->
+            <LinearLayout
+                android:id="@+id/model_health_card"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:background="@drawable/bg_card"
+                android:orientation="vertical"
+                android:padding="16dp">
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/model_health_heading"
+                    android:textAppearance="?attr/textAppearanceTitleSmall" />
+
+                <TextView
+                    android:id="@+id/model_health_summary"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:textAppearance="?attr/textAppearanceBodySmall"
+                    android:textColor="?attr/colorOnSurfaceVariant" />
+
+                <LinearLayout
+                    android:id="@+id/model_health_list"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="vertical" />
+
+                <TextView
+                    android:id="@+id/model_health_empty"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="@string/model_health_empty"
+                    android:textAppearance="?attr/textAppearanceBodySmall"
+                    android:textColor="?attr/colorOnSurfaceVariant" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/model_health_reset_all"
+                    style="@style/Widget.App.Button.Compact.Secondary"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:text="@string/model_health_reset_all"
+                    android:visibility="gone" />
             </LinearLayout>
 
         </LinearLayout>

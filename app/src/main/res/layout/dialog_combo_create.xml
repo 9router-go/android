@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?><!--
+  Creates one combo: a name, and nothing else.
+
+  The gateway requires a name and defaults everything else — strategy falls
+  back to "fallback" and an empty model list is stored, which the dashboard
+  then fills with its rules editor. So this form asks for the one thing the
+  operator decides, mirroring the API key dialog: a blank name is refused
+  rather than defaulted, because the dashboard disables Create until the name
+  is non-empty too.
+-->
+<LinearLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:paddingHorizontal="@dimen/space_margin">
+
+    <com.google.android.material.textfield.TextInputLayout
+        style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:hint="@string/combo_form_name"
+        app:helperText="@string/combo_form_name_hint">
+
+        <com.google.android.material.textfield.TextInputEditText
+            android:id="@+id/combo_name_input"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:inputType="textCapWords"
+            android:maxLines="1" />
+    </com.google.android.material.textfield.TextInputLayout>
+</LinearLayout>
