@@ -484,6 +484,25 @@
     <string name="model_health_reset_all">Close all breakers</string>
     <string name="model_health_reset_done">Breaker closed</string>
     <string name="model_health_reset_failed">The gateway refused the reset</string>
+    <!-- Semantic cache card. The rows come from GET /api/cache/entries, the
+         per-entry route the dashboard's own cache table reads - not from the
+         aggregate /api/cache, which cannot say which cached prompt is stale.
+         hit_count/tokens_saved are snake_case on that route alone. -->
+    <string name="cache_heading">Cache Entries</string>
+    <string name="cache_summary">%1$d entries · %2$d tokens saved</string>
+    <string name="cache_empty">No cached prompts. The semantic cache is empty or not wired.</string>
+    <string name="cache_error">Could not read the cache entries: %1$s</string>
+    <string name="cache_row_format">%1$s (%2$s) — %3$d hits · %4$d tokens saved</string>
+    <string name="cache_row_no_model">unknown model</string>
+    <string name="cache_delete">Delete</string>
+    <string name="cache_delete_title">Delete this cached prompt?</string>
+    <string name="cache_delete_message">%1$s will be evicted. The next matching prompt is served fresh.</string>
+    <string name="cache_deleted">Entry deleted</string>
+    <string name="cache_delete_failed">The gateway refused the delete</string>
+    <string name="cache_invalidate_hint">Invalidate entries of model…</string>
+    <string name="cache_invalidate">Invalidate model</string>
+    <string name="cache_invalidate_done">Entries invalidated</string>
+    <string name="cache_invalidate_failed">The gateway refused the invalidation</string>
     <!-- API Keys card. A key\'s plaintext is returned once, when it is created,
          so the list shows the masked secret and the copy button is offered only
          where a real value still exists. -->

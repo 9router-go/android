@@ -340,9 +340,72 @@ class DashboardApi(
     suspend fun cacheStats(period: String = "24h"): JSONObject? =
         (api.get("/api/cache?period=$period") as? ApiClient.Result.Ok)?.body
 
+// ── Semantic cache: entries, one delete, invalidate by model ─────────
+
+    /**
+     * One page of the semantic-cache entry list.
+     *
+     * The route is `/api/cache/entries` (`router.go`: the dashboard's per-entry
+     * table), not the aggregate `GET /api/cache` - the aggregate answers "how
+     * much is cached", this answers "which cached prompt is stale". The
+     * [ApiClient.Result] is handed back whole so the caller can tell a
+     * gateway that answered `{"entries":[],"pagination":{...}}` (the disabled
+     * cache `getSemanticCache` falls back to) from one that refused; parsing
+     * here would flatten both into an empty list.
+     *
+     * `h.getSemanticCache()` falls back to a disabled cache when the wiring is
+     * absent, so an empty answer is the honest render, not an error.
+     */
+    suspend fun cacheEntries(
+        page: Int = 1,
+        limit: Int = CACHE_ENTRIES_LIMIT,
+        model: String? = null,
+    ): ApiClient.Result {
+        val query = buildString {
+            append("page=").append(page)
+            append("&limit=").append(limit)
+            if (!model.isNullOrBlank()) append("&model=").append(urlEnc(model.trim()))
+        }
+        return api.get("$CACHE_ENTRIES_PATH?$query")
+    }
+
+    /**
+     * Deletes one cache entry, by id or by signature.
+     *
+     * The gateway reads `?id=` first and falls back to `?signature=`
+     * (`cache.go` HandleDeleteCacheEntry), so one parameter carries both: a
+     * row whose `id` the store never assigned is deleted by its signature.
+     * The returned [ApiClient.Result.Ok] body is `{"success":bool}` - false
+     * when nothing matched, which is an answer, not a failure.
+     */
+    suspend fun deleteCacheEntry(idOrSignature: String): ApiClient.Result =
+        api.delete("$CACHE_ENTRIES_PATH?id=${urlEnc(idOrSignature)}")
+
+    /**
+     * Invalidates the entries of one model, or of one cache-key prefix.
+     *
+     * `POST /api/cache/semantic/invalidate` - the gateway answers 400 when
+     * both filters are blank, so [invalidateBody] rejects that case here
+     * instead of spending the round trip. Both filters are ANDed when both
+     * are set; the app only ever sends the model one.
+     */
+    suspend fun invalidateCacheEntries(model: String = "", prefix: String = ""): ApiClient.Result =
+        invalidateBody(model, prefix)
+            ?.let { api.post(CACHE_INVALIDATE_PATH, it) }
+            ?: ApiClient.Result.Refused(400, "model or prefix is required")
+
     companion object {
         /** The web's hardcoded page size for the Request Details table. */
         const val DETAILS_LIMIT = 20
+
+        /**
+         * The semantic-cache entry routes, as the gateway registers them
+         * (`internal/handlers/router.go:347-349`):
+         * `GET /api/cache/entries`, `DELETE /api/cache/entries`,
+         * `POST /api/cache/semantic/invalidate`.
+         */
+        internal const val CACHE_ENTRIES_PATH = "/api/cache/entries"
+        internal const val CACHE_INVALIDATE_PATH = "/api/cache/semantic/invalidate"
 
         /**
          * The headroom proxy process routes, as the gateway registers them
@@ -2063,5 +2126,112 @@ data class CliToolStatus(
                     has9Router = obj?.optBoolean("has9Router", false) ?: false,
                 )
             }.sortedBy { it.id }.toList()
+    }
+}
+
+/** The page size the dashboard's own entries table pins. */
+private const val CACHE_ENTRIES_LIMIT = 20
+
+/**
+ * One semantic-cache entry, from `GET /api/cache/entries`.
+ *
+ * The field names are the gateway's own (`semanticcache.EntryMeta`):
+ * `hit_count` and `tokens_saved` are snake_case here while every other route
+ * this client reads is camelCase, so a parser written from the house habit
+ * reads zero for both - the two numbers that decide whether an entry is worth
+ * its slot. `created_at`/`expires_at` stay strings the gateway formatted.
+ *
+ * A row carries `id` or `signature` - which one the store assigned varies -
+ * so the delete target is [deleteKey], the one that is present. An entry
+ * carrying neither is not deletable through the dashboard route, which takes
+ * one of the two.
+ */
+data class CacheEntry(
+    val id: String,
+    val signature: String,
+    val model: String,
+    val hitCount: Long,
+    val tokensSaved: Long,
+    val createdAt: String,
+    val expiresAt: String,
+) {
+    /** The value the delete route takes: the id, else the signature. */
+    val deleteKey: String get() = id.ifEmpty { signature }
+
+    /** The label an operator reads the row by: the signature, else the id. */
+    val label: String get() = signature.ifEmpty { id }
+
+    companion object {
+        fun from(body: JSONObject): CacheEntry = CacheEntry(
+            id = body.optString("id", ""),
+            signature = body.optString("signature", ""),
+            model = body.optString("model", ""),
+            hitCount = body.optLong("hit_count", 0),
+            tokensSaved = body.optLong("tokens_saved", 0),
+            createdAt = body.optString("created_at", ""),
+            expiresAt = body.optString("expires_at", ""),
+        )
+
+        fun listFrom(arr: JSONArray?): List<CacheEntry> {
+            arr ?: return emptyList()
+            return (0 until arr.length()).map { from(arr.getJSONObject(it)) }
+        }
+    }
+}
+
+/**
+ * One page of the entry list, with the pagination header the dashboard shows.
+ *
+ * [totalPages] is floored at 1: the gateway already floors its own
+ * `ceil(total/limit)`, but a page read without the `pagination` object (an
+ * older gateway, a proxy rewriting the body) would otherwise render "page 1
+ * of 0" - the honest reading of zero entries is still page one of one.
+ */
+data class CacheEntriesPage(
+    val entries: List<CacheEntry>,
+    val page: Int,
+    val limit: Int,
+    val total: Int,
+    val totalPages: Int,
+) {
+    /** The tokens this page's entries have saved, for the card's header. */
+    val tokensSaved: Long get() = entries.sumOf { it.tokensSaved }
+
+    companion object {
+        fun from(body: JSONObject): CacheEntriesPage {
+            // optJSONObject answers null, not JSONObject.NULL, for the key's
+            // absence - an unwrapped platform type would NPE the whole card
+            // on a gateway or proxy that rewrites the body without it.
+            val pagination = body.optJSONObject("pagination") ?: JSONObject()
+            return CacheEntriesPage(
+                entries = CacheEntry.listFrom(body.optJSONArray("entries")),
+                page = pagination.optInt("page", 1),
+                limit = pagination.optInt("limit", CACHE_ENTRIES_LIMIT),
+                total = pagination.optInt("total", 0),
+                totalPages = pagination.optInt("totalPages", 0).coerceAtLeast(1),
+            )
+        }
+
+        fun empty() = CacheEntriesPage(emptyList(), 1, CACHE_ENTRIES_LIMIT, 0, 1)
+    }
+}
+
+/**
+ * The `POST /api/cache/semantic/invalidate` body, or null when both filters
+ * are blank.
+ *
+ * The gateway answers 400 for a body with neither `model` nor `prefix`
+ * (`cache.go` HandleInvalidateSemanticCache), so the app refuses the same
+ * body locally rather than sending a request that can only fail. Both keys
+ * are trimmed: the gateway trims them too, and an all-whitespace model would
+ * pass a naive `isNotEmpty` check here and the gateway's own 400.
+ */
+internal fun invalidateBody(model: String, prefix: String): JSONObject? {
+    val m = model.trim()
+    val p = prefix.trim()
+    if (m.isEmpty() && p.isEmpty()) return null
+    return JSONObject().apply {
+        if (m.isNotEmpty()) put("model", m)
+        if (p.isNotEmpty()) put("prefix", p)
     }
 }
