@@ -502,6 +502,21 @@
     <string name="api_key_form_name">Key name</string>
     <string name="api_key_form_name_hint">What this key is for, in your own words (e.g. Production)</string>
     <string name="api_key_form_name_required">Give the key a name first</string>
+    <!-- Guardrails card on Home. Read-only mirror of the gateway's Security page:
+         the policy rows and the detector engine's audit log. The policy list is
+         fetched once per scope, because the gateway's route refuses a scope-less
+         read. Detector/action values are the gateway's own vocabulary and are not
+         translated. -->
+    <string name="guardrails_heading">Guardrails</string>
+    <string name="guardrails_hint">The policies this gateway applies, and the decisions the detector engine has made. Read-only — edit them in the dashboard.</string>
+    <string name="guardrails_policies_count">%1$d policies</string>
+    <string name="guardrails_policies_empty">No policies configured on this gateway.</string>
+    <string name="guardrails_logs_heading">Audit log</string>
+    <string name="guardrails_logs_empty">No decisions logged yet.</string>
+    <string name="guardrails_policy_detail">%1$s — detectors: %2$s — action: %3$s</string>
+    <string name="guardrails_policy_no_detectors">none</string>
+    <string name="guardrails_log_row">%1$s · %2$s · %3$s</string>
+    <string name="guardrails_log_detail">%1$s · %2$s · %3$s</string>
     <!-- Combos card, read from /api/combos. A combo is a named model group
          the gateway routes through; the dashboard owns its rules editor, so
          this card lists, creates and deletes only. -->

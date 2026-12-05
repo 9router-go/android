@@ -407,6 +407,33 @@ class DashboardApi(
          */
         internal fun urlEnc(value: String): String =
             java.net.URLEncoder.encode(value, "UTF-8").replace("+", "%20")
+
+        /**
+         * The scopes the gateway's policy list route accepts.
+         *
+         * The handler validates `scope` against exactly this set
+         * (`guardrails.go`, `validGuardrailScope`) and answers 400 on
+         * anything else — and a scope-less read is refused too, because a
+         * policy bound to one provider or key lives under its own scope id
+         * and a scope-wide list would hide it. The client therefore always
+         * sends one, and these five are the whole valid set.
+         */
+        internal val GUARDRAIL_SCOPES =
+            listOf("global", "provider", "model", "chain", "apikey")
+
+        /**
+         * The policy list route with its required `scope` query parameter.
+         *
+         * Built in one place so the test that pins the URL and the read
+         * that uses it cannot drift: the gateway's 400 on a missing scope
+         * is silent against a caller that dropped the parameter.
+         */
+        internal fun guardrailPoliciesUrl(scope: String): String =
+            "/api/guardrails/policies?scope=${urlEnc(scope)}"
+
+        /** The audit-log route; `limit` is the gateway's own page bound. */
+        internal fun guardrailLogsUrl(limit: Int): String =
+            "/api/guardrails/logs?limit=$limit"
     }
 
     // ── Quota ───────────────────────────────────────────────────────────
@@ -645,7 +672,7 @@ class DashboardApi(
      * id, so a scope-less read is impossible by design.
      */
     suspend fun guardrailPolicies(scope: String): List<GuardrailPolicy> =
-        when (val r = api.getArray("/api/guardrails/policies?scope=$scope")) {
+        when (val r = api.getArray(guardrailPoliciesUrl(scope))) {
             is ArrayResult.Ok -> GuardrailPolicy.listFrom(r.items)
             else -> emptyList()
         }
@@ -658,7 +685,7 @@ class DashboardApi(
 
     /** The guardrail audit log: the last [limit] decisions the engine made. */
     suspend fun guardrailLogs(limit: Int = 50): List<GuardrailLog> =
-        when (val r = api.getArray("/api/guardrails/logs?limit=$limit")) {
+        when (val r = api.getArray(guardrailLogsUrl(limit))) {
             is ArrayResult.Ok -> GuardrailLog.listFrom(r.items)
             else -> emptyList()
         }
