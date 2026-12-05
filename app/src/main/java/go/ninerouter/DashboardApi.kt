@@ -468,6 +468,23 @@ class DashboardApi(
         internal fun resetQuotaPath(id: String) = "/api/keys/$id/reset-quota"
 
         /**
+         * One combo's own route, as the gateway registers it
+         * (`internal/handlers/router.go`: `PUT /api/combos/{id}` — the update
+         * — beside the `DELETE /api/combos/{id}` the delete uses).
+         *
+         * A function rather than a literal at the call site because the edit
+         * verb is a PUT on the row's own path, and a rename that reached for
+         * the collection route would POST a *new* combo instead of renaming
+         * the one that was tapped: 200, two combos, one of them still wrongly
+         * named.
+         */
+        internal fun updateComboUrl(id: String) = "/api/combos/$id"
+
+        /** The PUT body a rename sends: the name, and nothing else. */
+        internal fun renameComboBody(name: String): JSONObject =
+            JSONObject().put("name", name)
+
+        /**
          * The headroom proxy process routes, as the gateway registers them
          * (`internal/handlers/router.go`: `POST /api/headroom/{start,stop,
          * restart}`, `GET /api/headroom/status`).
@@ -790,6 +807,20 @@ class DashboardApi(
     }
 
     suspend fun createCombo(body: JSONObject): ApiClient.Result = api.post("/api/combos", body)
+
+    /**
+     * Renames one combo.
+     *
+     * The gateway's update route is a partial PUT (`HandleUpdateCombo`): a
+     * field the body omits is left exactly as stored, so a rename sends the
+     * name and nothing else — sending an empty `strategy` or `models` to be
+     * thorough would rewrite the combo the dashboard's rules editor
+     * configured. A blank name is refused by the screen before the call,
+     * because the gateway reads one as "leave the name alone" and would
+     * answer 200 for a rename that changed nothing.
+     */
+    suspend fun updateCombo(id: String, name: String): ApiClient.Result =
+        api.put(updateComboUrl(id), renameComboBody(name))
 
     suspend fun deleteCombo(id: String): ApiClient.Result = api.delete("/api/combos/$id")
 
