@@ -1017,13 +1017,13 @@
             <!--
               Combos, between the credentials and the diagnostics: a combo is
               routing configuration the operator acts on, and it belongs next
-              to the config card rather than below the live numbers. Read-only
-              rows plus create and delete - the gateway's dashboard owns the
-              rules editor, and a second one here would be the second
-              implementation §4.7 forbids.
+              to the config card rather than below the live numbers. Rows plus
+              create, rename and delete — the gateway's dashboard owns the rules
+              editor, and a second one here would be the second implementation
+              §4.7 forbids.
 
               The same row-of-views row as the API keys: a combo list is short,
-              and a row is a name, a strategy/count line and a delete button.
+              and a row is a name, a strategy/count line, a rename and a delete.
             -->
             <LinearLayout
                 android:id="@+id/combos_card"

@@ -653,17 +653,22 @@
     <string name="guardrails_log_detail">%1$s · %2$s · %3$s</string>
     <!-- Combos card, read from /api/combos. A combo is a named model group
          the gateway routes through; the dashboard owns its rules editor, so
-         this card lists, creates and deletes only. -->
+         this card lists, renames, creates and deletes only. -->
     <string name="combos_heading">Combos</string>
-    <string name="combos_hint">A combo is a named group of models the gateway routes through. Create and delete here; edit its rules in the dashboard.</string>
+    <string name="combos_hint">A combo is a named group of models the gateway routes through. Create, rename and delete here; edit its rules in the dashboard.</string>
     <string name="combos_empty">No combos yet. Create one to group models under a single name.</string>
     <string name="combos_create">Create combo</string>
     <string name="combos_count">%1$d combos</string>
     <string name="combos_row_format">%1$s · %2$d models</string>
+    <string name="combos_edit">Rename combo</string>
+    <string name="combos_rename">Rename</string>
+    <string name="combos_row_saving">Renaming…</string>
     <string name="combos_delete">Delete combo</string>
     <string name="combos_delete_confirm">Delete this combo? Requests routed through its name stop working.</string>
     <string name="combos_created">Combo created</string>
     <string name="combos_create_failed">The gateway did not create the combo</string>
+    <string name="combos_renamed">Combo renamed</string>
+    <string name="combos_rename_failed">The gateway did not rename the combo</string>
     <string name="combos_deleted">Combo deleted</string>
     <string name="combos_delete_failed">The gateway did not delete the combo</string>
     <string name="combo_form_name">Combo name</string>

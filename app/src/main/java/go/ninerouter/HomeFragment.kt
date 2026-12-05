@@ -194,6 +194,9 @@ class HomeFragment : Fragment() {
      */
     private val rowBudgets = mutableMapOf<String, ApiKeyBudget?>()
 
+    /** The combo rows as the gateway last answered them, for the saving repaint. */
+    private var comboRows: List<ComboEntry> = emptyList()
+
     /**
      * When the address card last spent its two publisher reads, and the hosts
      * those reads were for.
@@ -1975,6 +1978,7 @@ class HomeFragment : Fragment() {
         viewLifecycleOwner.lifecycleScope.launch {
             val combos = api.combos()
             if (view == null) return@launch
+            comboRows = combos
             renderCombos(combos)
         }
     }
@@ -1988,7 +1992,7 @@ class HomeFragment : Fragment() {
      * views. A strategy the gateway did not set renders as the telemetry dash
      * rather than as an empty string, which reads as a rendering fault.
      */
-    private fun renderCombos(combos: List<ComboEntry>) {
+    private fun renderCombos(combos: List<ComboEntry>, savingId: String? = null) {
         val list = requireView().findViewById<LinearLayout>(R.id.combos_list)
         val empty = requireView().findViewById<TextView>(R.id.combos_empty)
         val count = requireView().findViewById<TextView>(R.id.combos_count)
@@ -1997,6 +2001,11 @@ class HomeFragment : Fragment() {
         empty.visibility = if (combos.isEmpty()) View.VISIBLE else View.GONE
         val pad = (12 * resources.displayMetrics.density).toInt()
         combos.forEach { combo ->
+            // The row whose rename is in flight: one request away from the
+            // gateway and seconds from done, so it says so rather than sitting
+            // there looking unchanged, and its verbs are held so a second tap
+            // cannot race two renames against each other.
+            val saving = combo.id == savingId
             val row = LinearLayout(requireContext()).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = android.view.Gravity.CENTER_VERTICAL
@@ -2009,11 +2018,15 @@ class HomeFragment : Fragment() {
             }
             row.addView(label)
             val value = TextView(requireContext()).apply {
-                text = getString(
-                    R.string.combos_row_format,
-                    combo.strategy.ifBlank { TELEMETRY_DASH },
-                    combo.modelCount,
-                )
+                text = if (saving) {
+                    getString(R.string.combos_row_saving)
+                } else {
+                    getString(
+                        R.string.combos_row_format,
+                        combo.strategy.ifBlank { TELEMETRY_DASH },
+                        combo.modelCount,
+                    )
+                }
                 setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodySmall)
                 setTextColor(
                     com.google.android.material.color.MaterialColors.getColor(
@@ -2023,16 +2036,105 @@ class HomeFragment : Fragment() {
                 )
             }
             row.addView(value)
+            val edit = ImageView(requireContext()).apply {
+                setImageResource(R.drawable.ic_edit)
+                val p = (10 * resources.displayMetrics.density).toInt()
+                setPadding(p, p, p, p)
+                contentDescription = getString(R.string.combos_edit)
+                isEnabled = !saving
+                setOnClickListener { askEditCombo(combo) }
+            }
+            row.addView(edit)
             val delete = ImageView(requireContext()).apply {
                 setImageResource(R.drawable.ic_delete)
                 val p = (10 * resources.displayMetrics.density).toInt()
                 setPadding(p, p, p, p)
                 contentDescription = getString(R.string.combos_delete)
+                isEnabled = !saving
                 setOnClickListener { confirmDeleteCombo(combo) }
             }
             row.addView(delete)
             list.addView(row)
         }
+    }
+
+    /** [renderCombos] under its own name, for the test only. */
+    internal fun renderCombosForTest(combos: List<ComboEntry>, savingId: String? = null) =
+        renderCombos(combos, savingId)
+
+    /**
+     * Asks for a new name, then renames the combo.
+     *
+     * The one edit an operator makes most, and the one the combos card could
+     * not do: the gateway's `PUT /api/combos/{id}` was registered and uncalled,
+     * so a rename meant the dashboard. The name is the only field asked for —
+     * the dashboard owns the rules editor (§4.7), and its create form is reused
+     * here prefilled, because renaming is editing that one field.
+     *
+     * A blank name is refused before the request rather than sent: the gateway
+     * reads one as "leave the name alone" and answers 200, which would report
+     * a rename that changed nothing.
+     */
+    private fun askEditCombo(combo: ComboEntry) {
+        val view = layoutInflater.inflate(R.layout.dialog_combo_create, null)
+        val input = view.findViewById<com.google.android.material.textfield.TextInputEditText>(
+            R.id.combo_name_input,
+        )
+        input.setText(combo.name)
+        MaterialAlertDialogBuilder(requireContext())
+            .setTitle(R.string.combos_edit)
+            .setView(view)
+            .setPositiveButton(R.string.combos_rename) { _, _ ->
+                renameCombo(combo.id, input.text?.toString()?.trim().orEmpty())
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    /**
+     * Renames the combo and re-reads the list, the way the delete path does.
+     *
+     * The row is repainted as saving before the call goes out, so the screen
+     * says what it is doing instead of sitting unchanged for the length of the
+     * request.
+     */
+    private fun renameCombo(id: String, name: String) {
+        if (name.isEmpty()) {
+            Toast.makeText(requireContext(), R.string.combo_form_name_required, Toast.LENGTH_SHORT).show()
+            return
+        }
+        renderCombos(comboRows, savingId = id)
+        val api = DashboardApi(requireContext())
+        viewLifecycleOwner.lifecycleScope.launch {
+            val result = api.updateCombo(id, name)
+            if (view == null) return@launch
+            reportComboWrite(result, R.string.combos_renamed, R.string.combos_rename_failed) {
+                loadCombos()
+            }
+        }
+    }
+
+    /**
+     * Reports one combo write's answer, then re-reads the list.
+     *
+     * One place for all three verbs: the row the gateway answers with is the
+     * only authoritative one, so the re-read follows success and refusal alike
+     * — a refused write leaves the row on screen, and only asking the gateway
+     * again can show that it is still there.
+     */
+    internal fun reportComboWrite(
+        result: ApiClient.Result,
+        okMessage: Int,
+        failedMessage: Int,
+        reload: () -> Unit,
+    ) {
+        val ok = result is ApiClient.Result.Ok
+        Toast.makeText(
+            requireContext(),
+            if (ok) okMessage else failedMessage,
+            if (ok) Toast.LENGTH_SHORT else Toast.LENGTH_LONG,
+        ).show()
+        reload()
     }
 
     /**
@@ -2072,15 +2174,8 @@ class HomeFragment : Fragment() {
         viewLifecycleOwner.lifecycleScope.launch {
             val result = api.createCombo(JSONObject().put("name", name))
             if (view == null) return@launch
-            if (result is ApiClient.Result.Ok) {
-                Toast.makeText(requireContext(), R.string.combos_created, Toast.LENGTH_SHORT).show()
+            reportComboWrite(result, R.string.combos_created, R.string.combos_create_failed) {
                 loadCombos()
-            } else {
-                Toast.makeText(
-                    requireContext(),
-                    R.string.combos_create_failed,
-                    Toast.LENGTH_LONG,
-                ).show()
             }
         }
     }
@@ -2107,14 +2202,11 @@ class HomeFragment : Fragment() {
         viewLifecycleOwner.lifecycleScope.launch {
             val result = api.deleteCombo(id)
             if (view == null) return@launch
-            Toast.makeText(
-                requireContext(),
-                if (result is ApiClient.Result.Ok) R.string.combos_deleted else R.string.combos_delete_failed,
-                if (result is ApiClient.Result.Ok) Toast.LENGTH_SHORT else Toast.LENGTH_LONG,
-            ).show()
-            // A refused delete leaves the row in place, and the only way the
-            // screen can show that is to ask the gateway again.
-            loadCombos()
+            reportComboWrite(result, R.string.combos_deleted, R.string.combos_delete_failed) {
+                // A refused delete leaves the row in place, and the only way the
+                // screen can show that is to ask the gateway again.
+                loadCombos()
+            }
         }
     }
 
