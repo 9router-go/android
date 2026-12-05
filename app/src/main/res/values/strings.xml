@@ -506,6 +506,22 @@
     <string name="api_keys_created">Key created</string>
     <string name="api_keys_create_failed">The gateway did not return a key</string>
     <string name="api_key_form_name">Key name</string>
+    <!-- Usage summary card. The gateway's own totals for the last 24 hours,
+         read from /api/usage/stats and its per-provider breakdown, plus the
+         per-provider table's headers. Every value is the gateway's number:
+         nothing here is computed by the app except the digits' grouping. -->
+    <string name="usage_heading">Usage</string>
+    <string name="usage_period">Last 24 hours</string>
+    <string name="usage_kpi_requests">Requests</string>
+    <string name="usage_kpi_tokens">Tokens</string>
+    <string name="usage_kpi_errors">Errors</string>
+    <string name="usage_kpi_latency">Avg latency</string>
+    <string name="usage_kpi_success">%1$s%% success</string>
+    <string name="usage_kpi_cost">Cost $%1$s</string>
+    <string name="usage_kpi_errors_sub">%1$d%% of requests</string>
+    <string name="usage_providers_heading">By provider</string>
+    <string name="usage_provider_column">Provider</string>
+    <string name="usage_empty">No usage in the last 24 hours.</string>
     <string name="api_key_form_name_hint">What this key is for, in your own words (e.g. Production)</string>
     <string name="api_key_form_name_required">Give the key a name first</string>
     <!-- Guardrails card on Home. Read-only mirror of the gateway's Security page:

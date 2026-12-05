@@ -11,6 +11,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import go.ninerouter.app.R
+import org.junit.Assert.assertEquals
 /**
  * Structural claims about the home screen, proven by inflation.
  *
@@ -127,6 +128,34 @@ class HomeLayoutTest {
         view.findViewById<TextView>(R.id.proxy_pools_count)
         view.findViewById<View>(R.id.proxy_pools_list)
         view.findViewById<View>(R.id.proxy_pools_empty)
+    }
+
+    /**
+     * The usage card is the one screen surface that reads the gateway's own
+     * totals: the renderer fills four KPI slots and the provider list by id, so
+     * a layout that dropped one of them fails at runtime with a null
+     * findViewById the moment Home opens — the failure this class exists to
+     * catch before it reaches a device.
+     */
+    @Test
+    fun `home layout inflates the usage card the renderer fills`() {
+        val view = android.view.LayoutInflater.from(themedContext())
+            .inflate(R.layout.fragment_home, null)
+        view.findViewById<View>(R.id.usage_card)
+        view.findViewById<View>(R.id.usage_providers_list)
+        // Four KPI slots: requests, tokens, errors, latency. Each include
+        // carries kpi_label/kpi_value, which is what the renderer writes to.
+        val slots = mutableListOf<View>()
+        fun walk(v: android.view.View) {
+            if (v.id == R.id.kpi_label) {
+                slots.add((v.parent as android.view.View).findViewById(R.id.kpi_value))
+            }
+            if (v is android.view.ViewGroup) {
+                for (i in 0 until v.childCount) walk(v.getChildAt(i))
+            }
+        }
+        walk(view)
+        assertEquals(4, slots.size)
     }
 
     /**

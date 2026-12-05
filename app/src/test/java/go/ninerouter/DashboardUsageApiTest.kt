@@ -3,6 +3,7 @@ package go.ninerouter.app
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -108,6 +109,98 @@ class DashboardUsageApiTest {
         assertEquals(0L, usage.totals.requests)
         assertEquals(0.0, usage.totals.cost, 1e-9)
         assertTrue(usage.rows.isEmpty())
+    }
+
+    // ── usage/stats: the summary numbers and the provider breakdown ─
+
+    /**
+     * The shape the gateway's `/api/usage/stats` writes: the summary numbers
+     * the KPI cards read, the per-provider breakdown, and the recent feed the
+     * average latency is derived from — the response carries no top-level
+     * average, so the card means the recent rows' latencies (812 and 300).
+     */
+    private fun usageStatsAnswer(): JSONObject = JSONObject(
+        """
+        {
+          "totalRequests": 1284,
+          "totalErrors": 12,
+          "totalPromptTokens": 1500000,
+          "totalCompletionTokens": 1200000,
+          "totalCachedTokens": 1100000,
+          "successRate": 99.1,
+          "totalCost": 12.3456,
+          "errorProvider": "glm",
+          "byProvider": {
+            "claude": {"requests": 900, "promptTokens": 1300000,
+                       "completionTokens": 900000, "cachedTokens": 700000,
+                       "cost": 9.87},
+            "glm": {"requests": 384, "promptTokens": 200000,
+                    "completionTokens": 300000, "cachedTokens": 400000,
+                    "cost": 2.4756}
+          },
+          "recentRequests": [
+            {"timestamp": "2026-12-05T02:00:00Z", "model": "claude-opus-4",
+             "provider": "claude", "status": "success", "latencyMs": 812},
+            {"timestamp": "2026-12-05T02:05:00Z", "model": "glm-4",
+             "provider": "glm", "status": "error", "latencyMs": 300}
+          ]
+        }
+        """
+    )
+
+    @Test
+    fun `usage stats reads the summary totals`() {
+        val stats = UsageStats.from(usageStatsAnswer())
+
+        assertEquals(1284L, stats.totalRequests)
+        assertEquals(12L, stats.errorCount)
+        // prompt + completion + cached: the card's one token figure is the sum
+        // of all three, the same sum the gateway's totals are built from.
+        assertEquals(3_800_000L, stats.totalTokens)
+        // The response carries no top-level average; it is the mean of the
+        // recent feed's recorded latencies (812 and 300).
+        assertEquals(556L, stats.avgLatencyMs)
+    }
+
+    @Test
+    fun `usage stats with no recent feed reports no latency`() {
+        val stats = UsageStats.from(JSONObject("""{"totalRequests":5,"totalErrors":0}"""))
+
+        assertEquals(5L, stats.totalRequests)
+        // A latency of zero means "nothing to average", not "requests took no
+        // time" - the card draws a dash for it.
+        assertEquals(0L, stats.avgLatencyMs)
+    }
+
+    @Test
+    fun `usage details reads the success rate cost and the provider breakdown`() {
+        val details = UsageDetails.from(usageStatsAnswer())
+
+        assertEquals(99.1, details.successRate!!, 1e-9)
+        assertEquals(12.3456, details.totalCost, 1e-9)
+        assertEquals("glm", details.errorProvider)
+        // One bucket per provider the gateway reported, sorted by requests.
+        assertEquals(listOf("claude", "glm"), details.byProvider.map { it.name })
+        val claude = details.byProvider[0]
+        assertEquals(900L, claude.requests)
+        assertEquals(2_900_000L, claude.tokens)
+        assertEquals(9.87, claude.cost, 1e-9)
+        // views=full builds no per-model breakdown on this window; an empty
+        // map reads as an empty list rather than null.
+        assertTrue(details.byModel.isEmpty())
+    }
+
+    @Test
+    fun `usage details with an empty body parses as zeroes not nulls`() {
+        val details = UsageDetails.from(JSONObject("{}"))
+
+        assertEquals(0L, details.stats.totalRequests)
+        assertEquals(0.0, details.totalCost, 1e-9)
+        // A gateway with no traffic answers exactly this, so a null here is a
+        // card that crashes rather than one that says "no usage".
+        assertNull(details.successRate)
+        assertTrue(details.byProvider.isEmpty())
+        assertTrue(details.recentRequests.isEmpty())
     }
 
     // ── usage/{connectionId}: live quotas ───────────────────────────────

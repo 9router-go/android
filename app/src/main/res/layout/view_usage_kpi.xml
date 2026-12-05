@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?><!--
-  One Usage KPI card. Included four times on the Overview tab; the label and
-  value are filled from code so the same layout serves requests, tokens,
-  errors and latency, the way the dashboard's four Overview panels share a
-  card shape.
+  One Usage KPI card. Included four times in Home's usage card - requests,
+  tokens, errors, latency - with the label and value filled from code so the
+  same layout serves all four, the way the dashboard's Overview panels share
+  one card shape. The sub-line stays hidden until there is something to say
+  under the number.
 -->
 <LinearLayout
     xmlns:android="http://schemas.android.com/apk/res/android"
