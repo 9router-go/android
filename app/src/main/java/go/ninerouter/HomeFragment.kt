@@ -679,7 +679,7 @@ class HomeFragment : Fragment() {
      * regardless, so the answer goes to the card or nowhere.
      */
     private fun loadVaultStatus() {
-        val api = DashboardApi(ApiClient(requireContext()))
+        val api = DashboardApi(requireContext())
         viewLifecycleOwner.lifecycleScope.launch {
             val status = api.vaultStatus() ?: return@launch
             if (view == null) return@launch
@@ -1068,7 +1068,7 @@ class HomeFragment : Fragment() {
         }
     }
     private fun loadPlans() {
-        val api = DashboardApi(ApiClient(requireContext()))
+        val api = DashboardApi(requireContext())
         viewLifecycleOwner.lifecycleScope.launch {
             val plans = api.plans()
             if (view == null) return@launch
@@ -1144,7 +1144,7 @@ class HomeFragment : Fragment() {
      * scope-wide list that would hide it.
      */
     private fun loadGuardrails() {
-        val api = DashboardApi(ApiClient(requireContext()))
+        val api = DashboardApi(requireContext())
         viewLifecycleOwner.lifecycleScope.launch {
             val policies = DashboardApi.GUARDRAIL_SCOPES.flatMap { api.guardrailPolicies(it) }
             val logs = api.guardrailLogs()
@@ -1357,7 +1357,7 @@ class HomeFragment : Fragment() {
      * dashboard the operator checks it against.
      */
     private fun loadCombos() {
-        val api = DashboardApi(ApiClient(requireContext()))
+        val api = DashboardApi(requireContext())
         viewLifecycleOwner.lifecycleScope.launch {
             val combos = api.combos()
             if (view == null) return@launch
@@ -1454,7 +1454,7 @@ class HomeFragment : Fragment() {
             Toast.makeText(requireContext(), R.string.combo_form_name_required, Toast.LENGTH_SHORT).show()
             return
         }
-        val api = DashboardApi(ApiClient(requireContext()))
+        val api = DashboardApi(requireContext())
         viewLifecycleOwner.lifecycleScope.launch {
             val result = api.createCombo(JSONObject().put("name", name))
             if (view == null) return@launch
@@ -1489,7 +1489,7 @@ class HomeFragment : Fragment() {
 
     /** Deletes the combo and re-reads the list either way. */
     private fun deleteCombo(id: String) {
-        val api = DashboardApi(ApiClient(requireContext()))
+        val api = DashboardApi(requireContext())
         viewLifecycleOwner.lifecycleScope.launch {
             val result = api.deleteCombo(id)
             if (view == null) return@launch

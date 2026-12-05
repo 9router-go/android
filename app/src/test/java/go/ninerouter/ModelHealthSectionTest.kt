@@ -69,7 +69,7 @@ class ModelHealthSectionTest {
             themedContext(),
             CoroutineScope(Dispatchers.Unconfined),
             card,
-            DashboardApi(ApiClient(themedContext())),
+            DashboardApi(themedContext()),
         )
         section.render(health, rows)
 
