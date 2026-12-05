@@ -392,19 +392,6 @@ class HomeFragment : Fragment() {
         ).setOnClickListener { askCreateCombo() }
     }
 
-    private fun humanBytes(bytes: Long): String {
-        if (bytes < 1024) return "$bytes B"
-        val units = listOf("KB", "MB", "GB", "TB")
-        var value = bytes.toDouble() / 1024
-        var unit = 0
-        while (value >= 1024 && unit < units.lastIndex) {
-            value /= 1024
-            unit++
-        }
-        val rounded = if (value < 10) String.format(Locale.US, "%.1f", value) else String.format(Locale.US, "%.0f", value)
-        return "$rounded ${units[unit]}"
-    }
-
     /** One label/value pair, both plain text - no row here is actionable. */
     private fun addSystemRow(list: LinearLayout, label: String, value: String) {
         val row = TextView(requireContext()).apply {
@@ -2638,3 +2625,36 @@ internal fun spendLine(spend: UsageKeyRow): String =
     String.format(Locale.US, "%d req", spend.totals.requests) +
         " · " + compactTokens(spend.totals.tokens) + " tok" +
         " · " + usdText(spend.totals.cost)
+
+/**
+ * A byte count in the unit an operator reads: plain bytes under a KiB, one
+ * decimal below ten of a unit and none above.
+ *
+ * Top-level because two screens state sizes — Home's system rows and the
+ * Settings database row — and a private copy per screen is how two rows end
+ * up spelling the same file two ways.
+ */
+internal fun humanBytes(bytes: Long): String {
+    if (bytes < 1024) return "$bytes B"
+    val units = listOf("KB", "MB", "GB", "TB")
+    var value = bytes.toDouble() / 1024
+    var unit = 0
+    while (value >= 1024 && unit < units.lastIndex) {
+        value /= 1024
+        unit++
+    }
+    val rounded = if (value < 10) String.format(Locale.US, "%.1f", value) else String.format(Locale.US, "%.0f", value)
+    return "$rounded ${units[unit]}"
+}
+
+/**
+ * The share of a database file a vacuum could return, 0–100.
+ *
+ * Coerced into range because a gateway whose numbers disagree — more free
+ * pages than allocated — must not paint "118% reclaimable", and a zero-size
+ * file reads as 0 rather than dividing by zero.
+ */
+internal fun reclaimablePercent(sizeBytes: Long, reclaimableBytes: Long): Int {
+    if (sizeBytes <= 0) return 0
+    return Math.round(reclaimableBytes * 100.0 / sizeBytes).toInt().coerceIn(0, 100)
+}
