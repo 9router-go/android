@@ -94,11 +94,12 @@ class CacheSection(
         empty.visibility = View.GONE
     }
 
-    /** One entry row: the signature, its hits and saved tokens, its delete. */
+    /** One entry row: the signature and its model, its hits and saved tokens, its delete. */
     private fun rowView(entry: CacheEntry): View {
         val text = context.getString(
             R.string.cache_row_format,
             entry.label,
+            entry.model.ifEmpty { context.getString(R.string.cache_row_no_model) },
             entry.hitCount,
             entry.tokensSaved,
         )

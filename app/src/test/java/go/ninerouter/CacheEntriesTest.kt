@@ -195,12 +195,13 @@ class CacheEntriesTest {
         check(list.childCount == page.entries.size) {
             "one row per entry; got ${list.childCount} for ${page.entries.size}"
         }
-        // The row an operator scans for: the signature, its hits, and the
-        // tokens it has saved - the numbers that say whether it is earning
-        // its slot.
+        // The row an operator scans for: the signature and its model, its
+        // hits, and the tokens it has saved - the numbers that say whether
+        // it is earning its slot, and the model the invalidate action takes.
         val first = list.getChildAt(0) as LinearLayout
         val firstText = (first.getChildAt(0) as TextView).text.toString()
         check(firstText.contains("sig-1")) { "first row identity: $firstText" }
+        check(firstText.contains("claude-sonnet-4")) { "first row model: $firstText" }
         check(firstText.contains("7 hits")) { "first row hits: $firstText" }
         check(firstText.contains("4200 tokens saved")) { "first row tokens: $firstText" }
         // Every row carries its delete, including the signature-only one the

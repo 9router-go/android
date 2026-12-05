@@ -492,7 +492,7 @@
     <string name="cache_summary">%1$d entries · %2$d tokens saved</string>
     <string name="cache_empty">No cached prompts. The semantic cache is empty or not wired.</string>
     <string name="cache_error">Could not read the cache entries: %1$s</string>
-    <string name="cache_row_format">%1$s — %2$d hits · %3$d tokens saved</string>
+    <string name="cache_row_format">%1$s (%2$s) — %3$d hits · %4$d tokens saved</string>
     <string name="cache_row_no_model">unknown model</string>
     <string name="cache_delete">Delete</string>
     <string name="cache_delete_title">Delete this cached prompt?</string>
