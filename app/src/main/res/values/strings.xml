@@ -575,6 +575,52 @@
     <string name="usage_providers_heading">By provider</string>
     <string name="usage_provider_column">Provider</string>
     <string name="usage_empty">No usage in the last 24 hours.</string>
+<!--
+      The Request Details card: one page of the gateway\'s own Request
+      Details table, at the web\'s page size. The count says whether the
+      window holds more than a page - when it does, the dashboard\'s table is
+      where the rest lives. The loop warning and the saved-token count are
+      the two things an operator scans for, so they ride on the row itself
+      rather than behind the tap.
+    -->
+<string name="request_details_heading">Recent requests</string>
+<string name="request_details_loading">Reading the request log…</string>
+<string name="request_details_empty">No requests recorded in the last 24 hours.</string>
+<string name="request_details_error">The gateway did not answer.</string>
+<string name="request_details_retry">Try again</string>
+<string name="request_details_count_page">%1$d of %2$d</string>
+<string name="request_details_count_all">%1$d requests</string>
+<string name="request_details_ms">%1$,d ms</string>
+<string name="request_details_tokens">%1$,d in · %2$,d out</string>
+<string name="request_details_cost">$%1$s</string>
+<string name="request_details_loop">loop warning</string>
+<string name="request_details_saved">%1$,d tokens saved</string>
+<!--
+      The detail sheet: the full payload the list endpoint omits, one
+      label per value, absent values carried as no row at all rather than a
+      guess.
+    -->
+<string name="request_detail_title">Request</string>
+<string name="request_detail_close">Close</string>
+<string name="request_detail_loading">Reading the request…</string>
+<string name="request_detail_error">The gateway did not answer for this request.</string>
+<string name="request_detail_id">Request ID</string>
+<string name="request_detail_model">Model</string>
+<string name="request_detail_provider">Provider</string>
+<string name="request_detail_account">Account</string>
+<string name="request_detail_status">Status</string>
+<string name="request_detail_protocol">Protocol</string>
+<string name="request_detail_combo">Combo</string>
+<string name="request_detail_started">Started</string>
+<string name="request_detail_duration">Duration</string>
+<string name="request_detail_ttft">Time to first token</string>
+<string name="request_detail_input">Tokens in</string>
+<string name="request_detail_output">Tokens out</string>
+<string name="request_detail_saved">Tokens saved</string>
+<string name="request_detail_cost">Cost</string>
+<string name="request_detail_loop">Loop warning</string>
+<string name="request_detail_error_label">Error</string>
+<string name="request_detail_preview">Payload</string>
     <!-- Compression analytics card. Every value is the gateway's own, read
          from /api/analytics/compression over the same 24h window the Usage
          card reads: the tokens its compression saved, the average share, the
@@ -587,6 +633,7 @@
     <string name="compression_empty">No compression runs in this window (%1$s).</string>
     <string name="compression_error">Could not read compression analytics.</string>
     <string name="compression_cost">%1$s estimated saved</string>
+
     <string name="api_key_form_name_hint">What this key is for, in your own words (e.g. Production)</string>
     <string name="api_key_form_name_required">Give the key a name first</string>
     <!-- Guardrails card on Home. Read-only mirror of the gateway's Security page:

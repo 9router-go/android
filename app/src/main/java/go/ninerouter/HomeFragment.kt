@@ -46,6 +46,8 @@ class HomeFragment : Fragment() {
         const val SAVE_TIMEOUT_MS = 30_000L
         /** Per-attempt connect budget for the readiness dial. */
         const val SAVE_PROBE_TIMEOUT_MS = 400
+        /** Tag for the request detail sheet, so a rotation reuses it. */
+        private const val TAG_REQUEST_DETAIL = "request_detail"
     }
     private lateinit var statusDot: View
     private lateinit var statusText: TextView
@@ -91,6 +93,17 @@ class HomeFragment : Fragment() {
     private lateinit var modelHealth: ModelHealthSection
     private lateinit var cache: CacheSection
     private lateinit var compression: CompressionSection
+
+    /**
+     * The Request Details card: the newest page of the gateway's own table,
+     * re-read on resume, and the sheet for the row the operator taps.
+     *
+     * One page at the web's page size rather than a paginated table of the
+     * app's own: the dashboard's Request Details table stays the full surface
+     * (§4.7), and the count on this card says when the window holds more than
+     * the twenty rows shown here.
+     */
+    private lateinit var requestDetails: RequestDetailsSection
 
     /**
      * Reads the publisher's state straight from the gateway, for the address
@@ -315,6 +328,14 @@ class HomeFragment : Fragment() {
             viewLifecycleOwner.lifecycleScope,
             view.findViewById(R.id.compression_card),
         )
+        requestDetails = RequestDetailsSection(
+            requireContext(),
+            viewLifecycleOwner.lifecycleScope,
+            view.findViewById(R.id.request_details_card),
+            onOpen = { row ->
+                RequestDetailSheet.new(row.id).show(parentFragmentManager, TAG_REQUEST_DETAIL)
+            },
+        )
         return view
     }
 
@@ -342,6 +363,7 @@ class HomeFragment : Fragment() {
         modelHealth.start()
         cache.start()
         compression.start()
+        requestDetails.start()
         loadCliTools()
         requireView().findViewById<com.google.android.material.button.MaterialButton>(
             R.id.api_keys_create,
@@ -2123,8 +2145,12 @@ class HomeFragment : Fragment() {
         // background, and the tokens-saved total is the number the operator
         // checks after leaving the app.
         compression.start()
+        // Same reason, sharper: a request recorded while this screen was in the
+        // background is the newest one the window has, and a row the list still
+        // shows is one the retention sweep may already have pruned.
+        requestDetails.start()
         // Same reason: a CLI installed on the gateway's host while this screen
-        // was in the background has to show up as installed on resume.
+        // is in the background has to show up as installed on resume.
         loadCliTools()
         // Same reason, sharper consequence: the configuration card states the
         // access policy, and an operator who were reading a stale "Require
