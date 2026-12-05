@@ -1,5 +1,6 @@
 package go.ninerouter.app
 
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -1498,12 +1499,7 @@ class SettingsFragment : Fragment() {
             // call: `stop` only asks the child to drain, and a probe that runs
             // while the listener is still up would report "migrated" over a
             // database that is still open.
-            var drained = false
-            for (attempt in 1..DRAIN_ATTEMPTS) {
-                if (!GatewayProbe.answers(context)) { drained = true; break }
-                delay(DRAIN_POLL_MS)
-            }
-            if (!drained) {
+            if (!awaitGatewayDrain(context)) {
                 // Do not copy anything. An un-drained gateway means the source
                 // is still open, and a copy now is the corruption this whole
                 // path exists to prevent.
@@ -1666,6 +1662,57 @@ class SettingsFragment : Fragment() {
     }
 
     /**
+     * Waits for the gateway's port to stop answering.
+     *
+     * The stop path drains on a bounded budget, so a fixed number of probes
+     * gives the drain time to finish without waiting forever. False means the
+     * gateway is still holding the database open: the caller must not touch it.
+     */
+    private suspend fun awaitGatewayDrain(context: Context): Boolean {
+        for (attempt in 1..DRAIN_ATTEMPTS) {
+            if (!GatewayProbe.answers(context)) return true
+            delay(DRAIN_POLL_MS)
+        }
+        return false
+    }
+
+    /**
+     * Runs [io] against the database with the gateway stopped, if it was
+     * running, and started again afterwards.
+     *
+     * Export and restore were the two database operations that ran against a
+     * live gateway, the exact precondition [DataDirBackup] documents: a running
+     * gateway holds the database open and writes the WAL while the copy runs, so
+     * the archive opens and is corrupt, and a restore swapped under it is
+     * overwritten by the process still writing. Both read as success on screen
+     * and lose data quietly, which is why the operation is gated instead of
+     * attempted. The ordering is the one [runMigration] already uses for the
+     * same reason, and [databaseIoSteps] holds it as a tested decision.
+     *
+     * The stop is only a request, so the drain is waited for: an export taken
+     * while the listener is still up is the corruption this gate exists to
+     * prevent. A gateway that does not drain refuses the operation - nothing is
+     * copied, [refusedText] says why, and the gateway is started again, so a
+     * refusal leaves the operator exactly where they were.
+     */
+    private fun runDatabaseIo(refusedText: String, io: suspend () -> Unit) {
+        val context = requireContext()
+        viewLifecycleOwner.lifecycleScope.launch {
+            val steps = databaseIoSteps(GatewayService.isRunning())
+            if (DatabaseIoStep.STOP in steps) {
+                GatewayService.stop(context)
+                if (!awaitGatewayDrain(context)) {
+                    if (view != null) dataDirStatus.text = refusedText
+                    GatewayService.start(context)
+                    return@launch
+                }
+            }
+            io()
+            if (DatabaseIoStep.START in steps) GatewayService.start(context)
+        }
+    }
+
+    /**
      * Writes the active folder's database to [uri] on a worker thread.
      *
      * The stream is owned by the content resolver, not passed in open: closing
@@ -1677,7 +1724,9 @@ class SettingsFragment : Fragment() {
         val context = requireContext()
         val dbDir = dataDirStore.effectiveDir(context)
         dataDirStatus.text = getString(R.string.data_dir_exporting)
-        viewLifecycleOwner.lifecycleScope.launch {
+        runDatabaseIo(
+            refusedText = getString(R.string.data_dir_export_failed, "gateway still running"),
+        ) {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
                     context.contentResolver.openOutputStream(uri)?.use { out ->
@@ -1688,7 +1737,7 @@ class SettingsFragment : Fragment() {
             if (view == null) {
                 // The archive is written either way; only the row bookkeeping
                 // is left behind, and the row it described is gone anyway.
-                return@launch
+                return@runDatabaseIo
             }
             when (result) {
                 is DataDirBackup.Result.Exported -> {
@@ -1732,7 +1781,9 @@ class SettingsFragment : Fragment() {
         val context = requireContext()
         val dbDir = dataDirStore.effectiveDir(context)
         dataDirStatus.text = getString(R.string.data_dir_restoring)
-        viewLifecycleOwner.lifecycleScope.launch {
+        runDatabaseIo(
+            refusedText = getString(R.string.data_dir_restore_failed, "gateway still running"),
+        ) {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
                     context.contentResolver.openInputStream(uri)?.use { input ->
@@ -1740,7 +1791,7 @@ class SettingsFragment : Fragment() {
                     } ?: DataDirBackup.Result.Failed("no input stream")
                 }.getOrElse { DataDirBackup.Result.Failed(it.message ?: it.javaClass.simpleName) }
             }
-            if (view == null) return@launch
+            if (view == null) return@runDatabaseIo
             when (result) {
                 DataDirBackup.Result.Restored -> {
                     dataDirStatus.text = getString(R.string.data_dir_restored)
@@ -1838,3 +1889,35 @@ internal fun stagedBinaryAftermath(attached: Boolean, staged: Boolean): StagedBi
  * would fail silently and leave the switch lying.
  */
 internal fun logLevelFor(debug: Boolean): String = if (debug) "debug" else "info"
+
+/**
+ * What surrounds a database export or restore, in order.
+ *
+ * The ordering is the precondition [DataDirBackup] documents and its callers
+ * ignored: a gateway that is running holds the database open and writes to the
+ * WAL while the copy runs, so an archive taken over a live gateway opens and is
+ * corrupt, and a restore swapped under a live one is overwritten by the process
+ * still writing. Both failures are silent - the operation reads as a success
+ * and the damage only surfaces later.
+ *
+ * A pure step list rather than an inline `if` because the order is the whole
+ * fix and nothing about it needs a device (AGENTS.md §7): the caller performs
+ * the stop, the drain wait and the start.
+ */
+internal enum class DatabaseIoStep {
+    /** Stop the gateway before touching the database. */
+    STOP,
+
+    /** The export or restore itself. */
+    IO,
+
+    /** Start the gateway again afterwards, because this operation stopped it. */
+    START,
+}
+
+internal fun databaseIoSteps(wasRunning: Boolean): List<DatabaseIoStep> =
+    if (wasRunning) {
+        listOf(DatabaseIoStep.STOP, DatabaseIoStep.IO, DatabaseIoStep.START)
+    } else {
+        listOf(DatabaseIoStep.IO)
+    }
