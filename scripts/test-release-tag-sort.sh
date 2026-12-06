@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Fixture test for the release workflow's newest-tag selector.
+# Fixture test for the release workflow's newest-tag selector, and a syntax
+# gate for every shell block the workflow runs.
 #
 # The resolve step ranks gateway tags with a jq selector, and a key that
 # compares the patch alone picks v1.9.30 over v1.10.0 (0 < 30) and v1.99.99
@@ -7,6 +8,14 @@
 # newest. This runs the selector release.yml actually ships (the program
 # between the >>> and <<< markers), so the workflow cannot be edited into a
 # regression without this step going red.
+#
+# The second half is the gate the selector test cannot be: bash -n over every
+# `run: |` block, with GitHub's ${{ }} substitutions applied the way the
+# runner applies them. An apostrophe in a jq `#` comment inside the
+# single-quoted program closed that quote for the shell and the scheduled run
+# died on `syntax error near unexpected token` before it resolved anything -
+# a release job that had never once run, because nothing but a cron triggers
+# it and no PR test reads the workflow's shell.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -71,3 +80,58 @@ if [ "$fail" != 0 ]; then
   exit 1
 fi
 echo "release tag selector ranks every component"
+
+# --- shell syntax gate -------------------------------------------------------
+#
+# Every `run: |` block in the workflow, after the runner's own substitutions:
+# an expression becomes its value for a scheduled run, which is what the
+# broken block was parsed under. bash -n is the whole check: it needs no
+# network, no jq input, and no JVM.
+#
+# The substitution has to be done in Python rather than sed because a block's
+# expressions are not all the same shape - `${{ inputs.channel || '' }}` carries
+# its own quotes, and a generic strip would leave the `if [ -n "" ]` shape
+# that a real run sees.
+syntax_bad=0
+python3 - "$ROOT/.github/workflows/release.yml" <<'PY' || syntax_bad=1
+import re, sys, subprocess, tempfile, os
+path = sys.argv[1]
+lines = open(path).read().split("\n")
+cur = None
+blocks = []
+for i, l in enumerate(lines):
+    if re.match(r"^(\s*)run: \|", l):
+        cur = [i, re.match(r"^(\s*)", l).group(1)]
+        continue
+    if cur is not None:
+        if l.strip() == "" or l.startswith(cur[1] + " "):
+            cur.append((i, l))
+        else:
+            if len(cur) > 2:
+                blocks.append((cur[0] + 1, "\n".join(t[1] for t in cur[2:])))
+            cur = None
+if cur is not None and len(cur) > 2:
+    blocks.append((cur[0] + 1, "\n".join(t[1] for t in cur[2:])))
+
+failed = 0
+for line, body in blocks:
+    text = re.sub(r"\$\{\{\s*inputs\.channel \|\| ''\s*\}\}", "", body)
+    text = re.sub(r"\$\{\{[^}]*\}\}", "schedule", text)
+    with tempfile.NamedTemporaryFile("w", suffix=".sh", delete=False) as fh:
+        fh.write(text + "\n")
+        name = fh.name
+    r = subprocess.run(["bash", "-n", name], capture_output=True, text=True)
+    os.unlink(name)
+    if r.returncode != 0:
+        print("release.yml run block at line %d does not parse:\n%s" % (line, r.stderr.strip()))
+        failed = 1
+    # No apostrophe heuristic on top of this: an apostrophe in a shell comment,
+    # or a balanced `printf '%s'`, is legal and would flag green blocks. bash -n
+    # is the precise check - it is the same parser the runner uses.
+sys.exit(failed)
+PY
+if [ "$syntax_bad" != 0 ]; then
+  echo "release workflow has a shell block that does not parse" >&2
+  exit 1
+fi
+echo "release workflow shell blocks all parse"
