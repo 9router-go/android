@@ -1,6 +1,7 @@
 package go.ninerouter.app
 
 import android.annotation.SuppressLint
+import android.content.Context
 import android.graphics.Bitmap
 import android.os.Bundle
 import android.view.LayoutInflater
@@ -198,9 +199,16 @@ class DashboardFragment : Fragment() {
         progress.visibility = View.VISIBLE
         errorView.visibility = View.GONE
         val target = lastUrl ?: dashboardUrl
+        // The waiter outlives the view it was started for: rotating or
+        // navigating away mid-wait detaches the fragment, and requireContext()
+        // from this thread then threw IllegalStateException on a daemon thread
+        // with no handler, taking the process down (AGENTS.md 4.4). The launch
+        // facts are read off the application context once, here on the main
+        // thread, so neither the poll nor the sign-in needs a fragment context.
+        val app = requireContext().applicationContext
         Thread {
-            val ready = waitForListener()
-            if (ready) signInIfNeeded()
+            val ready = waitForListener(app)
+            if (ready) signInIfNeeded(app)
             view?.post {
                 if (ready) {
                     progress.visibility = View.GONE
@@ -231,10 +239,10 @@ class DashboardFragment : Fragment() {
      * inline, and the two drifted: a fix to one left the dashboard — the screen
      * operators look at — running the stale one.
      */
-    private fun waitForListener(timeoutMs: Long = 20_000): Boolean {
+    private fun waitForListener(app: Context, timeoutMs: Long = 20_000): Boolean {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {
-            if (GatewayProbe.answersBlocking(requireContext())) return true
+            if (GatewayProbe.answersBlocking(app)) return true
             try {
                 Thread.sleep(250)
             } catch (_: InterruptedException) {
@@ -245,10 +253,10 @@ class DashboardFragment : Fragment() {
         return false
     }
 
-    private fun signInIfNeeded() {
-        val store = DashboardPasswordStore(requireContext())
+    private fun signInIfNeeded(app: Context) {
+        val store = DashboardPasswordStore(app)
         if (!store.hasCredential()) return
-        val client = DashboardAuthClient(requireContext())
+        val client = DashboardAuthClient(app)
         when (kotlinx.coroutines.runBlocking { client.login(store.password) }) {
             is DashboardAuthClient.LoginResult.Done -> Unit
             is DashboardAuthClient.LoginResult.Rejected -> {
