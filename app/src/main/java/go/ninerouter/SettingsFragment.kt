@@ -1649,7 +1649,18 @@ class SettingsFragment : Fragment() {
             return
         }
         dataDirStatus.text = getString(R.string.data_dir_merging, entry.displayLabel())
-        viewLifecycleOwner.lifecycleScope.launch {
+        // The same stop-drain-copy-start gate the switch and the database
+        // export run behind, and for the same reason - only here the
+        // destination is the *active* installation, so copying into it over a
+        // running gateway rewrites db/data.sqlite, the -wal sidecar and the
+        // CLI credentials in place: a corrupt active install and a rotated
+        // token every native call then 401s against. A rotation mid-copy used
+        // to cancel the scope inside the copy and leave the half-written
+        // active install behind; the gate is where that path is ordered, and
+        // [databaseIoSteps] holds the order as a tested decision.
+        runDatabaseIo(
+            refusedText = getString(R.string.data_dir_merge_failed, "gateway still running"),
+        ) {
             when (val result = withContext(Dispatchers.IO) { DataDirMigrator.migrate(from, to) }) {
                 DataDirMigrator.Result.Moved -> {
                     removeEntryOnly(entry)
@@ -1672,6 +1683,13 @@ class SettingsFragment : Fragment() {
             buildDataDirRows()
         }
     }
+
+    /**
+     * The merge gesture's body, reachable without the dialog that collects the
+     * operator's answer: the ordering under test is this fragment's, and the
+     * dialog is a layout, not a decision.
+     */
+    internal fun mergeIntoActiveForTest(entry: DataDirEntry) = mergeIntoActive(entry)
 
     /**
      * Writes an archive before dropping the entry.
@@ -1723,8 +1741,9 @@ class SettingsFragment : Fragment() {
      * Runs [io] against the database with the gateway stopped, if it was
      * running, and started again afterwards.
      *
-     * Export and restore were the two database operations that ran against a
-     * live gateway, the exact precondition [DataDirBackup] documents: a running
+     * Export, restore and the merge into the active location all run through
+     * here. Each of them copies into or out of a database a running gateway
+     * holds open - the exact precondition [DataDirBackup] documents: a running
      * gateway holds the database open and writes the WAL while the copy runs, so
      * the archive opens and is corrupt, and a restore swapped under it is
      * overwritten by the process still writing. Both read as success on screen
@@ -2152,7 +2171,7 @@ internal enum class DatabaseIoStep {
     /** Stop the gateway before touching the database. */
     STOP,
 
-    /** The export or restore itself. */
+    /** The database operation itself - an export, restore or merge. */
     IO,
 
     /** Start the gateway again afterwards, because this operation stopped it. */
