@@ -131,7 +131,11 @@ jobs:
       # over v1.10.0 - the daily run then publishes an older tag as the
       # channel's newest. The step runs the selector release.yml actually
       # ships against a fixture, so an edit to the selector fails here
-      # instead of shipping a release nobody expected.
+      # instead of shipping a release nobody expected. The same script also
+      # parses every `run: |` block of the release workflow, because a cron is
+      # the only thing that triggers it and no PR test read its shell before:
+      # an apostrophe in a jq comment closed a quote and the daily release job
+      # had never once run.
       - name: Test the release tag selector
         run: bash scripts/test-release-tag-sort.sh
 

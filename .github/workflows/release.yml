@@ -112,6 +112,21 @@ jobs:
           if [ "${{ github.event_name }}" = "repository_dispatch" ]; then
             TAGS="$TAG"
           else
+            # Newest per channel by every numeric component - [major, minor,
+            # patch, exp-number]. The patch alone ranks v1.9.30 above v1.10.0
+            # (0 < 30) and v1.99.99 above v2.0.0, so a daily run would publish
+            # an older tag as the newest of a channel and name a
+            # SHA256SUMS.txt/APK pair the operator did not expect. The leading
+            # v is stripped because tonumber rejects it, and a stable tag
+            # sorts 0 on the exp component.
+            #
+            # This prose is a shell comment, not a jq comment: jq's `#`
+            # comments live inside the single-quoted program below, and an
+            # apostrophe in them closes that quote for the shell. The scheduled
+            # run then died on `syntax error near unexpected token` before it
+            # ever resolved a tag - a release job that had never once run.
+            # scripts/test-release-tag-sort.sh runs the program between the
+            # markers against a fixture in CI.
             TAGS=$(curl -fsSL "https://api.github.com/repos/luqman-v1/9router-go/releases?per_page=100" \
               | jq -r --arg c "$CHANNELS" '
                   # >>> tag-selector
@@ -123,15 +138,6 @@ jobs:
                   ]
                   | group_by(.ch)[]
                   | map(.tag)
-                  # Newest by every numeric component - [major, minor, patch,
-                  # exp-number]. The patch alone ranks v1.9.30 above v1.10.0
-                  # (0 < 30) and v1.99.99 above v2.0.0, so a daily run would
-                  # publish an older tag as the channel's newest and name a
-                  # SHA256SUMS.txt/APK pair the operator did not expect. The
-                  # leading `v` is stripped because tonumber rejects it, and a
-                  # stable tag sorts 0 on the exp component.
-                  # `scripts/test-release-tag-sort.sh` runs the program
-                  # between the markers against a fixture in CI.
                   | max_by([ (split(".")[0] | ltrimstr("v") | tonumber),
                              (split(".")[1] | tonumber),
                              (split(".")[2] | split("-")[0] | tonumber),
