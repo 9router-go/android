@@ -38,18 +38,19 @@ class TunnelBackupTest {
     /**
      * A quick tunnel's export travels and comes back intact.
      *
-     * The short ID and the mapping worker URL are the two values that, fed
-     * back into `enable`, make the gateway start the same stable tunnel -
-     * the one whose address is already published. Losing either one is the
-     * import that "succeeds" and then serves a different URL.
+     * The short ID is the value that, fed back into `enable`, makes the
+     * gateway start the same stable tunnel - the one whose address is
+     * already published. Losing it is the import that "succeeds" and then
+     * serves a different URL. The mapping service is deliberately not
+     * carried: the app has no field for it in any mode, and an import that
+     * wrote one back would restore a host the operator never chose here.
      */
     @Test
-    fun `quick tunnel round trip keeps shortId and workerUrl`() {
+    fun `quick tunnel round trip keeps shortId`() {
         val built = TunnelBackup.build(
             mode = "quick",
             fields = mapOf(
                 "shortId" to "stable-shop-42",
-                "workerUrl" to "https://map.example.workers.dev",
                 "token" to "",
                 "cfApiToken" to "",
                 "cfZone" to "",
@@ -64,7 +65,6 @@ class TunnelBackupTest {
         assertTrue(read!!.knownVersion)
         assertEquals("quick", read.mode)
         assertEquals("stable-shop-42", read.shortId)
-        assertEquals("https://map.example.workers.dev", read.workerUrl)
         assertEquals("", read.token)
         assertEquals("", read.cfApiToken)
         assertEquals("", read.cfZone)

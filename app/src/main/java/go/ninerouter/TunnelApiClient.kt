@@ -98,20 +98,6 @@ class TunnelApiClient(context: Context) {
         )
     }
 
-    /**
-     * Persists the mapping-service URL.
-     *
-     * The enable request has no `tunnelWorkerUrl` field: the gateway reads the
-     * value from its stored settings row (`tunnelWorkerUrl` in
-     * HandleTunnelEnable), so sending it in the body is silently dropped and
-     * the tunnel keeps mapping the previous service while the form advertises
-     * the new one. The dashboard writes the same key through
-     * `PUT /api/settings`; this is that write, over the same store the
-     * Settings screen uses.
-     */
-    suspend fun setWorkerUrl(workerUrl: String): ApiClient.Result =
-        api.put("/api/settings", JSONObject().put("tunnelWorkerUrl", workerUrl))
-
     /** Stops the tunnel. */
     suspend fun disable(): Result = call("api/tunnel/disable", JSONObject())
 
