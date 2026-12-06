@@ -55,6 +55,9 @@ class SettingsFragment : Fragment() {
     private companion object {
         const val LOG_TAG = "Settings"
 
+        /** The tag the remove-location dialog is shown under. */
+        const val TAG_REMOVE_LOCATION = "remove_location"
+
         /**
          * How long to wait for the gateway's port to stop answering, and how
          * often to ask. The stop path drains on a bounded budget, so twenty
@@ -429,6 +432,24 @@ class SettingsFragment : Fragment() {
         dbPruneDetailsButton.setOnClickListener { confirmPruneDetails() }
         dataDirStatus = view.findViewById(R.id.data_dir_status)
         dataDirStore = DataDirStore(requireContext())
+        // The remove-location dialog answers as a fragment result, so the
+        // listener is registered here on every view creation: a rotation
+        // restores the dialog without its fields, and a callback set on the
+        // destroyed view would be null on the restored one. The entry is found
+        // by the id the result carries, because this fragment is re-created by
+        // the same rotation and no longer holds the entry it opened with.
+        parentFragmentManager.setFragmentResultListener(
+            RemoveLocationDialog.REQUEST_KEY, viewLifecycleOwner,
+        ) { _, args ->
+            val entry = dataDirStore.entries()
+                .firstOrNull { it.id == args.getString(RemoveLocationDialog.KEY_ENTRY_ID) }
+                ?: return@setFragmentResultListener
+            when (args.getString(RemoveLocationDialog.KEY_ACTION)) {
+                RemoveLocationDialog.ACTION_REMOVE -> removeEntryOnly(entry)
+                RemoveLocationDialog.ACTION_MERGE -> mergeIntoActive(entry)
+                RemoveLocationDialog.ACTION_EXPORT -> exportThenRemove(entry)
+            }
+        }
         buildDataDirRows()
         addDataDirButton.setOnClickListener {
             // A dismissed picker adds nothing: the entry is written only once a
@@ -1606,17 +1627,16 @@ class SettingsFragment : Fragment() {
         // where it lands.
         val nextActive = others.firstOrNull { it.active }
             ?: others.firstOrNull()
+        // The dialog publishes its answer as a fragment result; no callback
+        // field is set here, because a field would be lost to the rotation
+        // that restores the dialog. See confirmRemove's listener in onCreateView.
         RemoveLocationDialog.newInstance(
             entry = entry,
             // Merging is only meaningful when there is somewhere to merge into,
             // and the entry is not the only one on the screen.
             canMerge = others.isNotEmpty() && entry.active == false,
             nextActiveLabel = nextActive?.displayLabel() ?: "",
-        ).apply {
-            onRemove = { removeEntryOnly(entry) }
-            onMerge = { mergeIntoActive(entry) }
-            onExport = { exportThenRemove(entry) }
-        }.show(parentFragmentManager, "remove_location")
+        ).show(parentFragmentManager, TAG_REMOVE_LOCATION)
     }
 
     /** Drops the entry and its grant, leaving the folder and its data alone. */
