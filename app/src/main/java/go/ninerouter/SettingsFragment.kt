@@ -145,6 +145,7 @@ class SettingsFragment : Fragment() {
     private lateinit var dbStatsLine: TextView
     private lateinit var dbVacuumButton: Button
     private lateinit var dbPruneButton: Button
+    private lateinit var dbPruneDetailsButton: Button
     private lateinit var dbMaintenanceStatus: TextView
 
     /**
@@ -421,9 +422,11 @@ class SettingsFragment : Fragment() {
         dbStatsLine = view.findViewById(R.id.db_stats_line)
         dbVacuumButton = view.findViewById(R.id.button_db_vacuum)
         dbPruneButton = view.findViewById(R.id.button_db_prune)
+        dbPruneDetailsButton = view.findViewById(R.id.button_db_prune_details)
         dbMaintenanceStatus = view.findViewById(R.id.db_maintenance_status)
         dbVacuumButton.setOnClickListener { confirmVacuum() }
         dbPruneButton.setOnClickListener { confirmPrune() }
+        dbPruneDetailsButton.setOnClickListener { confirmPruneDetails() }
         dataDirStatus = view.findViewById(R.id.data_dir_status)
         dataDirStore = DataDirStore(requireContext())
         buildDataDirRows()
@@ -1989,15 +1992,65 @@ class SettingsFragment : Fragment() {
     }
 
     /**
-     * Holds both buttons inert while a gateway write runs.
+     * Confirms before the request-details prune, then runs it.
+     */
+    private fun confirmPruneDetails() {
+        MaterialAlertDialogBuilder(requireContext())
+            .setTitle(R.string.db_prune_details_confirm_title)
+            .setMessage(R.string.db_prune_details_confirm_body)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.db_prune_details) { _, _ -> pruneRequestDetails() }
+            .show()
+    }
+
+    /**
+     * Prunes the request-details table, then re-reads the row.
+     *
+     * The answer carries the split — byAge and bySize — because the two are
+     * different operator conversations: age means the retention window is
+     * working, size means the cap is. A count without the split cannot say
+     * which, and either way the row above refreshes to agree.
+     */
+    private fun pruneRequestDetails() {
+        setDbActionsInFlight(getString(R.string.db_prune_details_running))
+        viewLifecycleOwner.lifecycleScope.launch {
+            val result = DashboardApi(requireContext()).pruneRequestDetails()
+            if (view == null) return@launch
+            when (result) {
+                is ApiClient.Result.Ok -> {
+                    val prune = PruneDetailsResult.from(result.body)
+                    dbMaintenanceStatus.text = if (prune.success) {
+                        getString(
+                            R.string.db_prune_details_done,
+                            prune.pruned,
+                            prune.byAge,
+                            prune.bySize,
+                        )
+                    } else {
+                        getString(R.string.db_action_failed, "the gateway reported no success")
+                    }
+                }
+                else ->
+                    dbMaintenanceStatus.text = getString(R.string.db_action_failed, dbFailureReason(result))
+            }
+            setDbActionsInFlight(null)
+            refreshDbStats()
+        }
+    }
+
+    /**
+     * Holds every maintenance button inert while a gateway write runs.
      *
      * Vacuum holds the database while it rewrites the file, so a second tap
      * mid-run is a second write queued behind the first — and the status
-     * line is the only honest "working" state the row has.
+     * line is the only honest "working" state the row has. Three buttons now
+     * (vacuum, the usage prune, the request-details prune), so the guard names
+     * the set it holds rather than repeating a line per button.
      */
     private fun setDbActionsInFlight(running: String?) {
         dbVacuumButton.isEnabled = running == null
         dbPruneButton.isEnabled = running == null
+        dbPruneDetailsButton.isEnabled = running == null
         dbMaintenanceStatus.text = running.orEmpty()
     }
 
