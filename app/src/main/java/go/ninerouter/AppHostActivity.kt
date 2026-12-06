@@ -76,6 +76,22 @@ class AppHostActivity : AppCompatActivity() {
         appBarSubtitle = findViewById(R.id.app_bar_subtitle)
         appBarAccount = findViewById(R.id.app_bar_account)
 
+        // The exit dialog answers as a fragment result, so the listener is
+        // registered here on every creation: a rotation restores the dialog
+        // without its fields, and an instance callback set on the destroyed
+        // activity would be null on the restored one.
+        supportFragmentManager.setFragmentResultListener(
+            ExitDialog.REQUEST_KEY, this,
+        ) { _, args ->
+            when (args.getString(ExitDialog.KEY_ACTION)) {
+                ExitDialog.ACTION_LEAVE -> {
+                    GatewayService.stop(this)
+                    finishAffinity()
+                }
+                ExitDialog.ACTION_BACKGROUND -> finishAffinity()
+            }
+        }
+
         appBarMenu.setOnClickListener { drawer.openDrawer(GravityCompat.START) }
         appBarAccount.setOnClickListener { anchor -> showAccountMenu(anchor) }
 
@@ -247,7 +263,11 @@ class AppHostActivity : AppCompatActivity() {
         appBar.visibility = View.GONE
         setDashboardFooterChecked(true)
         val existing = supportFragmentManager.findFragmentByTag(TAG_DASHBOARD) as? DashboardFragment
-        val fragment = existing ?: DashboardFragment().also {
+        // onExitListener is a plain field the framework never restores: a
+        // rotation recreates this activity with the dashboard fragment already
+        // attached, and the restored one would reach the App button with no
+        // listener at all. Assign it on every path, restored or fresh.
+        val fragment = (existing ?: DashboardFragment()).also {
             it.onExitListener = { showAppScreen(currentScreen, reselect = true) }
         }
         supportFragmentManager.beginTransaction()
@@ -533,13 +553,11 @@ class AppHostActivity : AppCompatActivity() {
      */
     private fun showExitDialog() {
         if (supportFragmentManager.findFragmentByTag(TAG_EXIT_DIALOG) != null) return
-        ExitDialog().apply {
-            onLeave = {
-                GatewayService.stop(this@AppHostActivity)
-                finishAffinity()
-            }
-            onBackground = { finishAffinity() }
-        }.show(supportFragmentManager, TAG_EXIT_DIALOG)
+        // The callbacks are not set here: a field set on this instance is lost
+        // to the rotation that restores the dialog, which is exactly how
+        // "Stop and leave" became a no-op after a rotate. The dialog publishes
+        // a fragment result and the listener registered in onCreate answers it.
+        ExitDialog().show(supportFragmentManager, TAG_EXIT_DIALOG)
     }
 
     private companion object {

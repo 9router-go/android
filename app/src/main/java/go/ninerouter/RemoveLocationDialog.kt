@@ -7,6 +7,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.TextView
+import androidx.core.os.bundleOf
 import androidx.fragment.app.DialogFragment
 import org.json.JSONObject
 
@@ -24,6 +25,13 @@ import org.json.JSONObject
  * theirs, on storage this app does not own, and a row disappearing is
  * undoable in a way an `rm -rf` of a folder they chose is not.
  *
+ * The choice travels as a fragment result on [REQUEST_KEY], never as an
+ * instance callback field: the framework restores the dialog across a rotation
+ * but saves none of its fields, so a callback set on the fresh instance was
+ * null on the restored one and the tap did nothing. The entry id rides along
+ * in the result because the host's Settings fragment is re-created by the same
+ * rotation and no longer holds the `entry` it opened the dialog with.
+ *
  * A DialogFragment with the non-floating modal theme (see the Exit, Changelog
  * and Donate dialogs): the card is centered by the layout, not by a floating
  * window that measures its content. The three answers were previously
@@ -35,6 +43,17 @@ import org.json.JSONObject
 class RemoveLocationDialog : DialogFragment() {
 
     companion object {
+        /** The result key the host listens on. */
+        const val REQUEST_KEY = "remove_location_result"
+        const val KEY_ACTION = "action"
+        const val KEY_ENTRY_ID = "entryId"
+        /** "Remove from the list, keep the folder" - the row goes, the data stays. */
+        const val ACTION_REMOVE = "remove"
+        /** "Merge into the active location, then remove". */
+        const val ACTION_MERGE = "merge"
+        /** "Export a backup, then remove". */
+        const val ACTION_EXPORT = "export"
+
         private const val ARG_ENTRY = "entry"
         private const val ARG_CAN_MERGE = "canMerge"
         private const val ARG_NEXT_ACTIVE = "nextActive"
@@ -99,15 +118,6 @@ class RemoveLocationDialog : DialogFragment() {
         requireArguments().getString(ARG_NEXT_ACTIVE, "").orEmpty()
     }
 
-    /** "Remove from the list, keep the folder" - the row goes, the data stays. */
-    var onRemove: (() -> Unit)? = null
-
-    /** "Merge into the active location, then remove" - the row goes after the copy. */
-    var onMerge: (() -> Unit)? = null
-
-    /** "Export a backup, then remove" - the picker runs, the row goes after the archive. */
-    var onExport: (() -> Unit)? = null
-
     override fun onCreateDialog(savedInstanceState: Bundle?): Dialog {
         val dialog = super.onCreateDialog(savedInstanceState)
         // Non-floating (AppTheme.Modal): the window is a plain full-size
@@ -162,18 +172,23 @@ class RemoveLocationDialog : DialogFragment() {
             if (canMerge) View.VISIBLE else View.GONE
 
         view.findViewById<TextView>(R.id.remove_option_keep).setOnClickListener {
-            onRemove?.invoke()
-            dismiss()
+            publish(ACTION_REMOVE)
         }
         view.findViewById<TextView>(R.id.remove_option_merge).setOnClickListener {
-            onMerge?.invoke()
-            dismiss()
+            publish(ACTION_MERGE)
         }
         view.findViewById<TextView>(R.id.remove_option_export).setOnClickListener {
-            onExport?.invoke()
-            dismiss()
+            publish(ACTION_EXPORT)
         }
         view.findViewById<Button>(R.id.remove_cancel).setOnClickListener { dismiss() }
         view.findViewById<View>(R.id.remove_scrim).setOnClickListener { dismiss() }
+    }
+
+    private fun publish(action: String) {
+        parentFragmentManager.setFragmentResult(
+            REQUEST_KEY,
+            bundleOf(KEY_ACTION to action, KEY_ENTRY_ID to entry.id),
+        )
+        dismiss()
     }
 }
