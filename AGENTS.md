@@ -121,20 +121,32 @@ version.
 
 ### 4.1 Executable binaries
 
-Android will not `exec()` a file from the app's data directory. Since API 29 the
-app home is write-xor-execute, and a process started from there dies with
-`EACCES` (`error=13`). The **only** directory an app may execute from is
-`applicationInfo.nativeLibraryDir`, populated by the installer from
-`jniLibs/<abi>/`.
+Since API 29 an app targeting 29+ cannot `exec()` from its data directory: the app
+home is write-xor-execute, so a process started from `filesDir` dies with
+`EACCES` (`error=13`). Measured on this app at `targetSdk 34` against the
+identical binary at `targetSdk 28`, which runs — `avc: granted { execute }` in
+logcat. **This app targets 28**, so the staged path works, and it is the only
+sequence that lets a downloaded gateway run without a new APK.
 
-- **MUST** ship every executable as `jniLibs/arm64-v8a/lib<name>.so`.
-- **MUST NOT** stage a binary under `filesDir`, the data dir, or external
-  storage and expect it to run. `GatewayBinaryUpdater` did exactly that and was
-  removed; do not reintroduce it.
+- **MUST** ship the bundled executable as `jniLibs/arm64-v8a/lib<name>.so`: the
+  installer populates `nativeLibraryDir` from it, and it is the copy the
+  fallback returns to when a staged one cannot run.
+- **MUST** keep `GatewayBinary.resolve()` falling back to `bundled` on an EACCES
+  exec, deleting the staged file and its version sidecar. That fallback is the
+  only thing that keeps one bad stage from bricking the app, and
+  `InvariantsTest` pins it — its first case documents that the older assertion
+  ("resolve() must never return a staged copy") was true for `targetSdk 29`+ and
+  false for this app.
+- **MUST NOT** stage a binary under `filesDir`, the data dir, or external storage
+  and expect it to run on a build targeting 29+: there it fails with `EACCES`,
+  and the failure is silent, because `execFallback` catches it and degrades to
+  "no in-place updates" rather than crashing.
 - **MUST NOT** raise `targetSdk` to 29+ without re-verifying the start path on a
-  device. It was 28 because in-place gateway updates needed to exec from the
-  data dir; that updater is gone, so the value is now vestigial rather than
-  load-bearing — but raising it is a device-verified decision, not a cleanup.
+  device. 28 is load-bearing, not vestigial: it keeps the process in the
+  `untrusted_app_27` SELinux domain, which is what permits the `filesDir/bin`
+  exec `GatewayBinaryStage` performs. Raising it degrades in-place updates to
+  nothing with no crash to notice, so the decision is device-verified — not a
+  cleanup.
 
 ### 4.2 The gateway version
 
@@ -236,7 +248,7 @@ app home is write-xor-execute, and a process started from there dies with
 | `HomeFragment.kt` (1094 L) | status, API keys, config card | five async loads; all must guard `view == null` | `grep -c "lifecycleScope.launch"` returns 0 |
 | `LogsFragment.kt` | log tabs | reads through `GatewayLaunch.dataDir`, not a fixed path | device test with a custom data dir |
 | `GatewayService.kt` | foreground service, owns the child | restart/stop races | device: restart keeps a live PID |
-| `GatewayBinary.kt` | resolves the executable | must return the installer copy only | never reintroduce a staged path |
+| `GatewayBinary.kt` | resolves the executable: the staged copy when present, the bundled copy otherwise | keep `resolve()` falling back to `bundled` on an EACCES exec, deleting the stage | `InvariantsTest`; see §4.1 |
 | `app/build.gradle` | SDK levels, jniLibs packaging | `targetSdk` and `useLegacyPackaging` are load-bearing | see §4.1 |
 | `scripts/fetch-gateway.sh` | version resolution | must resolve, not pin | run it, read `gateway-version.txt` |
 | `GatewayService.kt`'s `execFallback` | the retry-with-bundled decision | the one `RETHROW` case is the bundled binary failing; retrying that reruns the same bytes and reads as a hang. The effects around it (delete, sidecar clear, command rewrite) are device-only | `ExecFallbackTest`; see §4.1 |
@@ -303,7 +315,7 @@ app home is write-xor-execute, and a process started from there dies with
 
 | Item | Why it is still there |
 | --- | --- |
-| `targetSdk 28` | see §4.1 — vestigial but not free to change. |
+| `targetSdk 28` | load-bearing, see §4.1: it is what permits the `filesDir/bin` exec `GatewayBinaryStage` performs. Raising it degrades in-place updates to nothing with no crash to notice. |
 | `verify-device.sh` stops with `am force-stop` | SIGKILL, which cuts a SQLite write mid-transaction. The graceful stop cannot be reached from a shell: `GatewayService` is `exported="false"`, so no `am` intent arrives, and the drain needs the in-app button or the notification action. The script says so where it does it and offers `--keep` | export a stop action, or have the script drive the UI |
 | Release obligations live only in the workflow | signing, checksum, publish and asset prune are shell in `.github/workflows/release.yml`, nothing in Gradle. `./gradlew assembleRelease` alone produces none of them, so a local release build can silently omit a step the workflow performs. |
 | Channel switch on a device needs `-d` | `versionCode` is one sequence across channels, so `exp → stable` is a genuine downgrade the installer refuses by default. Android's behaviour, not a bug — but it means the two channels are not freely switchable. |
