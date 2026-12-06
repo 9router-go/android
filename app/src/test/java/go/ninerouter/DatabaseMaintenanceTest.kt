@@ -27,6 +27,56 @@ import org.robolectric.annotation.Config
 class DatabaseMaintenanceTest {
 
     /**
+     * `POST /api/settings/database/prune` answers the request-details prune with
+     * its split: the rows that left, and why each went — the age window and the
+     * size window.
+     *
+     * The split is the whole point of the route, and the reason the app surfaces
+     * it beside the usage prune: age means the retention window is doing the work,
+     * size means the cap is, and those are two different operator conversations.
+     * A field renamed here parses as 0, which reads as "the size cap removed
+     * nothing" over a gateway that removed 104 rows that way.
+     */
+    @Test
+    fun `prune details reports the total and the split that produced it`() {
+        val result = PruneDetailsResult.from(JSONObject(
+            """{"success":true,"pruned":1204,"byAge":1100,"bySize":104}"""
+        ))
+
+        assertTrue(result.success)
+        assertEquals(1204, result.pruned)
+        assertEquals(1100, result.byAge)
+        assertEquals(104, result.bySize)
+    }
+
+    /**
+     * The route is pinned beside the usage prune's, because calling the wrong
+     * one still answers 200 with a plausible number — for a table nobody asked
+     * about.
+     */
+    @Test
+    fun `prune details travels its own route, not the usage prune's`() {
+        val path = DashboardApi::class.java.getDeclaredField("PATH_DATABASE_PRUNE")
+            .apply { isAccessible = true }
+            .get(null)
+
+        assertEquals("/api/settings/database/prune", path)
+    }
+
+    /**
+     * A body without the split still parses, because the gateway omits what it
+     * did not do, and a missing key is not a zero.
+     */
+    @Test
+    fun `prune details tolerates a body without the split`() {
+        val result = PruneDetailsResult.from(JSONObject("""{"success":true,"pruned":7}"""))
+
+        assertEquals(7, result.pruned)
+        assertEquals(0, result.byAge)
+        assertEquals(0, result.bySize)
+    }
+
+    /**
      * `GET /api/settings/database/stats` answers the stats struct verbatim,
      * byte counts included — the two sizes an operator decides with and the
      * two tables the usage pages read.

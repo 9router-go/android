@@ -118,6 +118,19 @@ class DashboardApi(
     suspend fun pruneUsageHistory(): ApiClient.Result =
         api.postLong(PATH_DATABASE_PRUNE_USAGE, JSONObject())
 
+    /**
+     * Prunes the request-details table past the gateway's retention.
+     *
+     * The other prune, [pruneUsageHistory], answers about the billing ledger
+     * (`{pruned, carriedTokens, cutoff}`); this one answers about request
+     * details (`{pruned, byAge, bySize}`) — how many rows went and why, split
+     * by the age window and the size window. Both exist upstream
+     * (`router.go:532-533`) and both are the operator's to run, so the app
+     * surfaces both rather than guessing which one a caller meant.
+     */
+    suspend fun pruneRequestDetails(): ApiClient.Result =
+        api.postLong(PATH_DATABASE_PRUNE, JSONObject())
+
     // ── API Keys ────────────────────────────────────────────────────────
 
     suspend fun apiKeys(): List<ApiKeyEntry> = when (val r = api.getArray("/api/keys")) {
@@ -404,17 +417,21 @@ class DashboardApi(
         internal fun versionUrl(): String = "/api/version"
 
         /**
-         * The gateway's three database-maintenance routes
+         * The gateway's database-maintenance routes
          * (internal/handlers/router.go).
          *
          * Pinned as constants for the same reason as the two above: a
          * misspelling here is a 404 on a gateway that is up, which reads
-         * as "no database" rather than a typo. `prune-usage`, not `prune`:
-         * both exist upstream, and they prune different tables — the usage
-         * ledger is the one this app's screens read.
+         * as "no database" rather than a typo. There are two prune routes and
+         * they prune different tables: `prune` is request details
+         * (`{pruned, byAge, bySize}`), `prune-usage` is the usage ledger
+         * (`{pruned, carriedTokens, cutoff}`). Calling the wrong one still
+         * answers 200 with a plausible number — for a table nobody asked
+         * about.
          */
         internal const val PATH_DATABASE_STATS = "/api/settings/database/stats"
         internal const val PATH_DATABASE_VACUUM = "/api/settings/database/vacuum"
+        internal const val PATH_DATABASE_PRUNE = "/api/settings/database/prune"
         internal const val PATH_DATABASE_PRUNE_USAGE = "/api/settings/database/prune-usage"
 
         /**
@@ -2137,6 +2154,29 @@ data class VacuumResult(
             success = body.optBoolean("success", false),
             databaseSizeBytes = body.optLong("databaseSizeBytes", 0),
             reclaimableBytes = body.optLong("reclaimableBytes", 0),
+        )
+    }
+}
+
+/**
+ * What `POST /api/settings/database/prune` answers: the request-details rows
+ * removed, split by the reason each went — the age window and the size window.
+ * The split is the point: `pruned` alone cannot say whether the retention
+ * policy is doing the work or the size cap is, and those are two different
+ * operator conversations.
+ */
+data class PruneDetailsResult(
+    val success: Boolean,
+    val pruned: Int,
+    val byAge: Int,
+    val bySize: Int,
+) {
+    companion object {
+        fun from(body: JSONObject) = PruneDetailsResult(
+            success = body.optBoolean("success", false),
+            pruned = body.optInt("pruned", 0),
+            byAge = body.optInt("byAge", 0),
+            bySize = body.optInt("bySize", 0),
         )
     }
 }

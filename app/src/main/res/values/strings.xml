@@ -1031,6 +1031,11 @@
     <string name="db_prune_running">Pruning…</string>
     <string name="db_vacuum_done">Vacuumed. %1$s on disk, %2$s reclaimable.</string>
     <string name="db_prune_done">Pruned %1$,d usage rows.</string>
+    <string name="db_prune_details">Prune requests</string>
+    <string name="db_prune_details_confirm_title">Prune request details?</string>
+    <string name="db_prune_details_confirm_body">Deletes the request-detail rows the gateway\'s retention window has expired. Pruned rows cannot be recovered.</string>
+    <string name="db_prune_details_running">Pruning…</string>
+    <string name="db_prune_details_done">Pruned %1$,d request rows: %2$,d by age, %3$,d by size.</string>
     <string name="db_action_failed">Failed: %1$s</string>
     <string name="data_dir_restore_title">Replace the current database?</string>
     <string name="data_dir_restore_message">The backup will replace the providers, keys and usage history in the active folder. The current database is kept alongside until the restore is confirmed, so a failed import changes nothing.</string>
