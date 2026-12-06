@@ -619,19 +619,13 @@ class ReachabilitySection(
         busy = true
         renderState(R.string.tunnel_state_starting)
         scope.launch {
-            // The mapping service is a stored setting, not a field of the
-            // enable request: HandleTunnelEnable reads `tunnelWorkerUrl` from
-            // the gateway's settings row, so a value sent in the body is
-            // dropped and the tunnel keeps mapping the previous service while
-            // this form advertises the new one. The dashboard writes the same
-            // key through PUT /api/settings, so that is where this goes — the
-            // write happens before the enable so the tunnel starts with it.
-            val workerUrl = workerUrlField.text?.toString()?.trim().orEmpty()
-            if (workerUrl.isNotBlank() &&
-                api.setWorkerUrl(workerUrl) !is ApiClient.Result.Ok
-            ) {
-                AppLog.w("Reachability", "tunnel: worker URL not saved")
-            }
+            // No mapping-service write here. The enable request has never
+            // carried `tunnelWorkerUrl`: the gateway reads it from its stored
+            // settings row, so a value in the body is dropped, and the only
+            // writer of that setting is the dashboard. This screen has no
+            // field for it in any mode (see [modeFields]) - writing back a
+            // value read from the last status poll clobbered a dashboard edit
+            // made between the read and the enable.
             val result = api.enable(
                 token = token,
                 shortId = shortId,
@@ -801,14 +795,13 @@ class ReachabilitySection(
                 }
             val fields = mapOf(
                 "shortId" to shortIdField.text?.toString().orEmpty(),
-                // Deliberately empty: the mapping service is fixed at
-                // abc-tunnel.us for a quick tunnel, so carrying a value here
-                // would export a field the app no longer shows and restore a
-                // host the operator never chose in this app. Empty means the
-                // gateway is not sent `tunnelWorkerUrl` at all, so an import
-                // leaves an existing override untouched instead of rewriting
-                // it from a screen that has no business owning it.
-                "workerUrl" to "",
+                // Deliberately absent: the mapping service is fixed at
+                // abc-tunnel.us for a quick tunnel, so exporting a value
+                // here would ship a field the app no longer shows and
+                // restore a host the operator never chose in this app.
+                // Nothing keys on it, so an import leaves an existing
+                // override untouched instead of rewriting it from a screen
+                // that has no business owning it.
                 "token" to tokenField.text?.toString().orEmpty(),
                 "cfApiToken" to cfApiField.text?.toString().orEmpty(),
                 "cfZone" to cfZoneField.text?.toString().orEmpty(),
@@ -970,7 +963,6 @@ class ReachabilitySection(
     private fun fillFromBackup(identity: TunnelBackup.Identity) {
         val shown = modeFields(modeGroup.checkedRadioButtonId)
         if (R.id.field_shortid_layout in shown) fillIfEmpty(shortIdField, identity.shortId)
-        if (R.id.field_worker_url_layout in shown) fillIfEmpty(workerUrlField, identity.workerUrl)
         if (R.id.field_token_layout in shown) fillIfEmpty(tokenField, identity.token)
         if (R.id.field_cfapi_layout in shown) fillIfEmpty(cfApiField, identity.cfApiToken)
         if (R.id.field_cfzone_layout in shown) fillIfEmpty(cfZoneField, identity.cfZone)
@@ -1013,8 +1005,10 @@ class ReachabilitySection(
         //
         // `workerUrl` comes back as the effective mapping service — the
         // gateway applies `tunnelWorkerUrl` on enable and reports what it
-        // resolved to — so the field shows the address actually in use rather
-        // than a setting the operator cannot see.
+        // resolved to — so the field is kept in step with what the gateway
+        // is using. No mode shows the field; holding its text is what makes
+        // the stable-URL preview below describe the address actually in use
+        // rather than the default host.
         //
         // The zone and the account id are deliberately absent: the gateway's
         // tunnel object carries neither, so a status read is not a source for
@@ -1192,6 +1186,21 @@ class ReachabilitySection(
             return previousUrl
         }
         /**
+         * Whether the worker-url field is shown in the chosen mode, which is
+         * what gates the hint that explains it.
+         *
+         * A hint for a field no mode shows is a paragraph the operator
+         * cannot act on, so the hint follows the field's own visibility
+         * rather than the mode's name. Quick is the mode the hint was
+         * written for, and quick does not show the field (see [modeFields]),
+         * so this is false for every mode today; a future mode that shows
+         * the field turns the hint back on with it, without a second rule
+         * to forget.
+         */
+        fun workerUrlFieldShown(checkedId: Int): Boolean =
+            R.id.field_worker_url_layout in modeFields(checkedId)
+
+        /**
          * Which fields the chosen Cloudflare mode shows.
          *
          * A named tunnel needs a connector token; auto-provisioning needs a
@@ -1225,7 +1234,10 @@ class ReachabilitySection(
             // resolves nowhere, and the operator has no way to tell a typo from
             // a registry problem. `workerUrlField` stays in the layout and is
             // still read - it carries the override a gateway may already have
-            // from the web dashboard - it is simply not shown.
+            // from the web dashboard - it is simply not shown, and nothing
+            // here writes it back: the dashboard owns that setting, and this
+            // screen writing a value it never displayed is how an operator's
+            // dashboard edit got clobbered.
             else -> setOf(
                 R.id.field_shortid_layout,
             )
@@ -1257,7 +1269,8 @@ class ReachabilitySection(
         stableUrlPreview.text =
             if (show) host.getString(R.string.tunnel_stable_url_preview, url) else ""
         stableUrlPreview.visibility = if (show) View.VISIBLE else View.GONE
-        workerHintText.visibility = if (quick) View.VISIBLE else View.GONE
+        workerHintText.visibility =
+            if (workerUrlFieldShown(modeGroup.checkedRadioButtonId)) View.VISIBLE else View.GONE
     }
     /**
      * The rotation notice, or hidden when the address has not changed.
