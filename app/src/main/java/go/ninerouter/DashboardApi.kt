@@ -1360,137 +1360,6 @@ data class UsageDetails(
     }
 }
 
-/**
- * One named quota row the gateway reports for a connection: a label ("session
- * (5h)", "weekly", a model name) plus a used / total pair and, when the
- * provider reports it, an explicit percent remaining.
- *
- * The percent the Quota Tracker colours and sorts by is the *remaining* share,
- * matching the web dashboard's `getRemainingPercentage`. `usedPercent` is what
- * a progress bar drawn as "how much is gone" wants, which is the bar this
- * screen draws.
- */
-data class QuotaRow(
-    val name: String,
-    val used: Double,
-    val total: Double,
-    val remainingPercent: Int?,
-    val unlimited: Boolean,
-    /** Milliseconds until this window resets, when the gateway says so. */
-    val resetInMs: Long? = null,
-    /** A credit balance, not a quota window: it renders blue, never as a bar. */
-    val isCredit: Boolean = false,
-) {
-    /**
-     * The colour band the web picks by *remaining* percentage: green above 70,
-     * amber from 30, red below. A row with no percentage is **grey**, not red —
-     * an unknown is not an exhausted quota, and painting it red sends the
-     * operator chasing a problem that does not exist.
-     */
-    val band: QuotaBand
-        get() = when {
-            remainingPercent == null -> QuotaBand.UNKNOWN
-            remainingPercent > 70 -> QuotaBand.GOOD
-            remainingPercent >= 30 -> QuotaBand.WARNING
-            else -> QuotaBand.LOW
-        }
-
-    /** 0–100 percent of the quota consumed; 0 when the row does not say. */
-    val usedPercent: Int
-        get() = when {
-            unlimited -> 0
-            remainingPercent != null -> (100 - remainingPercent).coerceIn(0, 100)
-            total > 0 -> ((used * 100) / total).toInt().coerceIn(0, 100)
-            else -> 0
-        }
-
-    companion object {
-        fun listFrom(quotas: JSONObject?): List<QuotaRow> {
-            quotas ?: return emptyList()
-            return quotas.keys().asSequence().map { name ->
-                val obj = quotas.optJSONObject(name) ?: JSONObject()
-                QuotaRow(
-                    name = name,
-                    used = obj.optDouble("used", 0.0),
-                    total = obj.optDouble("total", 0.0),
-                    remainingPercent = remainingPercent(obj),
-                    unlimited = obj.optBoolean("unlimited", false),
-                    // The gateway sends either an absolute ISO reset time or a
-                    // remaining duration; both mean "when this window turns
-                    // over", and the card shows whichever it has.
-                    resetInMs = resetMillis(obj),
-                    // A credit balance is not a window: the web renders it as a
-                    // blue line, never as a consumed bar. The gateway's flag is
-                    // `isCreditBalance` (`usage_providers.go`); `isCredit` and a
-                    // `type: "credit"` row are older spellings, kept so a
-                    // gateway this app still runs against parses the same.
-                    isCredit = obj.optBoolean("isCreditBalance", false) ||
-                        obj.optBoolean("isCredit", false) ||
-                        obj.optString("type").equals("credit", true),
-                )
-            }.sortedBy { it.name }.toList()
-        }
-
-        /**
-         * The remaining share of one row, 0–100, or null when the row does not
-         * say.
-         *
-         * This is the web dashboard's `getRemainingPercentage`
-         * (`web/src/components/quota/types.ts`) ported, precedence and all,
-         * because the gateway writes several shapes and the order decides which
-         * one wins:
-         *
-         * 1. `percentage` is the **used** share whenever `percentageIsUsed` is
-         *    set, and a remaining share otherwise. Rows from the codex,
-         *    commandCode and minimax windows carry this pair; reading them as a
-         *    remaining number directly is what showed "40 messages left" on a
-         *    window 80% full.
-         * 2. `remaining` — a count on window rows, the web reads it as the
-         *    share next.
-         * 3. `remainingPercentage`, the claude-style explicit share.
-         * 4. `used`/`total`, derived.
-         *
-         * A row with none of them stays null: an unknown is grey, not red.
-         */
-        private fun remainingPercent(obj: JSONObject): Int? {
-            if (obj.has("percentage")) {
-                val pct = obj.optDouble("percentage", -1.0)
-                if (pct >= 0) {
-                    val value = if (obj.optBoolean("percentageIsUsed", false)) 100.0 - pct else pct
-                    return Math.round(value).coerceIn(0, 100).toInt()
-                }
-            }
-            if (obj.has("remaining")) {
-                val rem = obj.optDouble("remaining", -1.0)
-                if (rem >= 0) return Math.round(rem).coerceIn(0, 100).toInt()
-            }
-            if (obj.has("remainingPercentage")) {
-                val rem = obj.optDouble("remainingPercentage", -1.0)
-                if (rem >= 0) return Math.round(rem).coerceIn(0, 100).toInt()
-            }
-            if (obj.optDouble("total", 0.0) > 0) {
-                val share = (obj.optDouble("total", 0.0) - obj.optDouble("used", 0.0)) /
-                    obj.optDouble("total", 1.0) * 100
-                return Math.round(share).coerceIn(0, 100).toInt()
-            }
-            return null
-        }
-
-        /** The reset time of one row, in milliseconds from now. */
-        private fun resetMillis(obj: JSONObject): Long? {
-            val iso = obj.optString("resetAt", obj.optString("resetTime", ""))
-            if (iso.isNotBlank()) {
-                runCatching { return java.time.Instant.parse(iso).toEpochMilli() }
-            }
-            val seconds = obj.optDouble("resetInSeconds", -1.0)
-            return if (seconds >= 0) (seconds * 1000).toLong() else null
-        }
-    }
-}
-
-/** The colour band a quota row renders in, by remaining percentage. */
-enum class QuotaBand { GOOD, WARNING, LOW, UNKNOWN }
-
 /** One combo (model group with a strategy). */
 data class ComboEntry(
     val id: String,
@@ -1754,35 +1623,11 @@ data class ProxyPool(
     }
 }
 
-// ── Usage: providers, client keys, live quotas ──────────────────────────
+// ── Usage: client keys and their totals ───────────────────────────────
 //
-// The gateway's Usage page reads three shapes (routes.go:314-319). All three
-// are reproduced here as typed objects so a native screen can render them
-// without knowing the JSON.
-
-/**
- * One provider that has usage to report, as the gateway lists it.
- *
- * Id and name are the same value on the wire (the gateway lists a provider by
- * its own id); both are kept because the web's own row does, and a screen that
- * sorted or grouped by one of them should still name the other.
- */
-data class ProviderRef(
-    val id: String,
-    val name: String,
-) {
-    companion object {
-        fun from(body: JSONObject): ProviderRef = ProviderRef(
-            id = body.optString("id", ""),
-            name = body.optString("name", body.optString("id", "")),
-        )
-
-        fun listFrom(arr: JSONArray?): List<ProviderRef> {
-            arr ?: return emptyList()
-            return (0 until arr.length()).map { from(arr.getJSONObject(it)) }
-        }
-    }
-}
+// The gateway's Usage page reads several shapes (routes.go:314-319). The
+// ones a native screen renders are reproduced here as typed objects so it
+// does not need to know the JSON.
 
 /** Money and tokens, the two units a usage row is measured in. */
 data class UsageTotals(
@@ -1960,35 +1805,6 @@ data class CompressionModelRow(
     val tokensSaved: Long,
     val avgSavingsPct: Double,
 )
-
-/**
- * A provider's live quota read for one connection.
- *
- * [quotas] are the named rows the Quota Tracker already renders via
- * [QuotaRow.listFrom]; [message] is the gateway's own explanation when it could
- * not read the provider (an expired credential, an upstream refusal), which a
- * screen shows instead of an empty table — the web hides the quota table
- * whenever a message is set, and that is the same rule here.
- */
-data class ConnectionLiveUsage(
-    val plan: String,
-    val message: String,
-    val quotas: List<QuotaRow>,
-) {
-    val hasQuotas: Boolean get() = quotas.isNotEmpty()
-
-    companion object {
-        fun from(body: JSONObject): ConnectionLiveUsage = ConnectionLiveUsage(
-            plan = body.optString("plan", ""),
-            message = body.optString("message", ""),
-            quotas = QuotaRow.listFrom(
-                body.optJSONObject("quotas") ?: body.optJSONObject("usage"),
-            ),
-        )
-
-        fun empty() = ConnectionLiveUsage("", "", emptyList())
-    }
-}
 
 // ── Model health ─────────────────────────────────────────────────────────
 
