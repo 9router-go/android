@@ -10,12 +10,12 @@
 # regression without this step going red.
 #
 # The second half is the gate the selector test cannot be: bash -n over every
-# `run: |` block, with GitHub's ${{ }} substitutions applied the way the
-# runner applies them. An apostrophe in a jq `#` comment inside the
-# single-quoted program closed that quote for the shell and the scheduled run
-# died on `syntax error near unexpected token` before it resolved anything -
-# a release job that had never once run, because nothing but a cron triggers
-# it and no PR test reads the workflow's shell.
+# `run:` step in the workflow, block or single-line, with GitHub's ${{ }}
+# substitutions applied the way the runner applies them. An apostrophe in a
+# jq `#` comment inside the single-quoted program closed that quote for the
+# shell and the scheduled run died on `syntax error near unexpected token`
+# before it resolved anything - a release job that had never once run, because
+# nothing but a cron triggers it and no PR test reads the workflow's shell.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -83,10 +83,10 @@ echo "release tag selector ranks every component"
 
 # --- shell syntax gate -------------------------------------------------------
 #
-# Every `run: |` block in the workflow, after the runner's own substitutions:
-# an expression becomes its value for a scheduled run, which is what the
-# broken block was parsed under. bash -n is the whole check: it needs no
-# network, no jq input, and no JVM.
+# Every `run:` step in the workflow, block or single-line, after the runner's
+# own substitutions: an expression becomes its value for a scheduled run,
+# which is what the broken block was parsed under. bash -n is the whole check:
+# it needs no network, no jq input, and no JVM.
 #
 # The substitution has to be done in Python rather than sed because a block's
 # expressions are not all the same shape - `${{ inputs.channel || '' }}` carries
@@ -100,16 +100,31 @@ lines = open(path).read().split("\n")
 cur = None
 blocks = []
 for i, l in enumerate(lines):
-    if re.match(r"^(\s*)run: \|", l):
-        cur = [i, re.match(r"^(\s*)", l).group(1)]
+    # A block's body is consumed before anything else looks at the line, so a
+    # `run:` written inside a block's shell stays shell and is never read as
+    # the next step's key.
+    if cur is not None and (l.strip() == "" or l.startswith(cur[1] + " ")):
+        cur.append((i, l))
         continue
     if cur is not None:
-        if l.strip() == "" or l.startswith(cur[1] + " "):
-            cur.append((i, l))
-        else:
-            if len(cur) > 2:
-                blocks.append((cur[0] + 1, "\n".join(t[1] for t in cur[2:])))
-            cur = None
+        if len(cur) > 2:
+            blocks.append((cur[0] + 1, "\n".join(t[1] for t in cur[2:])))
+        cur = None
+    m = re.match(r"^(\s*)run:(.*)$", l)
+    if m is None:
+        continue
+    value = m.group(2).strip()
+    if value.startswith("|"):
+        cur = [i, m.group(1)]
+    # A single-line `run:` is a step's whole shell, so it gets the same
+    # bash -n the block path gives - a one-line step is just as able to carry
+    # the apostrophe that closes a jq program. A folded scalar (`run: >`) is
+    # skipped: the indicator alone is not shell, and parsing it would redden
+    # a workflow that is legal.
+    elif value and not value.startswith(">"):
+        if len(value) > 1 and value[0] == value[-1] and value[0] in "'\"":
+            value = value[1:-1]
+        blocks.append((i + 1, value))
 if cur is not None and len(cur) > 2:
     blocks.append((cur[0] + 1, "\n".join(t[1] for t in cur[2:])))
 
@@ -123,7 +138,7 @@ for line, body in blocks:
     r = subprocess.run(["bash", "-n", name], capture_output=True, text=True)
     os.unlink(name)
     if r.returncode != 0:
-        print("release.yml run block at line %d does not parse:\n%s" % (line, r.stderr.strip()))
+        print("release.yml run step at line %d does not parse:\n%s" % (line, r.stderr.strip()))
         failed = 1
     # No apostrophe heuristic on top of this: an apostrophe in a shell comment,
     # or a balanced `printf '%s'`, is legal and would flag green blocks. bash -n
