@@ -45,7 +45,7 @@ consumes its releases. That has one consequence worth stating plainly:
 | UI | AppCompat + Material, Fragments | no Compose |
 | Async | Kotlin coroutines + `lifecycleScope` | |
 | HTTP | OkHttp 4.12 | |
-| Tests | JUnit 4.13.2 + Robolectric 4.13 | 79 suites, 532 tests, JVM only |
+| Tests | JUnit 4.13.2 + Robolectric 4.13 | 79 suites, 529 tests, JVM only |
 | Default port | `20130` | operator-configurable |
 
 ## 3. Commands
@@ -60,7 +60,14 @@ GATEWAY_VERSION=v1.9.18-exp.3 bash scripts/fetch-gateway.sh   # pin one build
 bash scripts/build-cloudflared.sh
 CLOUDFLARED_SRC=/path/to/cloudflared bash scripts/build-cloudflared.sh
 
-./gradlew :app:testDebugUnitTest      # the gate: 79 suites
+./gradlew :app:testDebugUnitTest      # the gate: 79 suites, 529 tests
+
+# The counts drift with every PR that adds or removes a test. Read the real ones
+# from the last run's own report rather than from the line above:
+python3 -c "import glob,xml.etree.ElementTree as ET;import sys
+fs=glob.glob('app/build/test-results/testDebugUnitTest/*.xml')
+t=sum(int(ET.parse(p).getroot().get('tests')) for p in fs)
+print('suites=%d tests=%d'%(len(fs),t))"
 ./gradlew :app:assembleDebug          # APK at app/build/outputs/apk/debug/
 ./gradlew :app:compileDebugKotlin     # fastest syntax/type check
 bash scripts/check-strings.sh         # no orphan string, and no layout referencing a removed one
