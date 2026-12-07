@@ -12,8 +12,12 @@ import org.robolectric.annotation.Config
 
 /**
  * Pins the parsing of the dashboard reads this app reproduces natively:
- * usage by client key, a provider's live quotas, model health and model
- * breakers.
+ * usage by client key, model health and model breakers.
+ *
+ * The live-quota parsers (`ProviderRef`, `QuotaRow`, `ConnectionLiveUsage`)
+ * went with their routes: the methods that called them were deleted first and
+ * nothing else reached them. `DeadApiSurfaceTest` now fails on a declared
+ * parser whose only callers were tests, so an orphan cannot come back quietly.
  *
  * These are pure JSON→object conversions, and every one of them fails silently:
  * a field named differently in the gateway's response than here parses as 0 or
@@ -29,20 +33,6 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class DashboardUsageApiTest {
-
-    // ── usage/{providers,api-keys} ──────────────────────────────────────
-
-    @Test
-    fun `provider refs read id and name`() {
-        val body = JSONObject(
-            """{"providers":[{"id":"claude","name":"claude"},{"id":"glm","name":"glm"}]}""",
-        )
-
-        val refs = ProviderRef.listFrom(body.optJSONArray("providers"))
-
-        assertEquals(listOf("claude", "glm"), refs.map { it.id })
-        assertEquals(listOf("claude", "glm"), refs.map { it.name })
-    }
 
     @Test
     fun `usage by key reads rows and the nested totals`() {
@@ -201,113 +191,6 @@ class DashboardUsageApiTest {
         assertNull(details.successRate)
         assertTrue(details.byProvider.isEmpty())
         assertTrue(details.recentRequests.isEmpty())
-    }
-
-    // ── usage/{connectionId}: live quotas ───────────────────────────────
-
-    @Test
-    fun `live usage reads the named quota rows and its plan`() {
-        val body = JSONObject(
-            """
-            {
-              "plan": "claude-pro",
-              "quotas": {
-                "session (5h)": {"used": 120, "total": 500, "remainingPercentage": 76},
-                "weekly": {"unlimited": true}
-              }
-            }
-            """.trimIndent(),
-        )
-
-        val live = ConnectionLiveUsage.from(body)
-
-        assertEquals("claude-pro", live.plan)
-        assertTrue(live.hasQuotas)
-        assertEquals(2, live.quotas.size)
-        val session = live.quotas.first { it.name == "session (5h)" }
-        assertEquals(76, session.remainingPercent)
-        assertEquals(24, session.usedPercent)
-    }
-
-    /**
-     * The commandCode / codex / minimax windows do not carry
-     * `remainingPercentage`: they carry `percentage` (the used share, signed
-     * by `percentageIsUsed`) and `remaining` as a count
-     * (`internal/handlers/dashboard/usage_providers.go`, `commandCodeWindow`).
-     * A row that reads the count as the share showed "40% left" on a window
-     * 20% used; the web's `getRemainingPercentage` order is what fixes it.
-     */
-    @Test
-    fun `window rows read the used percentage inverted into a remaining share`() {
-        val body = JSONObject(
-            """
-            {
-              "quotas": {
-                "messages": {
-                  "used": 10, "total": 50,
-                  "remaining": 40,
-                  "percentage": 20, "colorPercentage": 80,
-                  "percentageIsUsed": true
-                },
-                "credits": {
-                  "used": 60, "total": 100,
-                  "remaining": 40,
-                  "percentage": 60,
-                  "percentageIsUsed": false
-                }
-              }
-            }
-            """.trimIndent(),
-        )
-
-        val rows = QuotaRow.listFrom(body.optJSONObject("quotas"))
-
-        assertEquals(80, rows.first { it.name == "messages" }.remainingPercent)
-        assertEquals(20, rows.first { it.name == "messages" }.usedPercent)
-        // A percentage that is already the remaining share passes through.
-        assertEquals(60, rows.first { it.name == "credits" }.remainingPercent)
-    }
-
-    /**
-     * `isCreditBalance` is the gateway's flag (`usage_providers.go`), and the
-     * only one it writes. The old spelling (`isCredit`) parsed false on every
-     * real row, so a wallet balance drew as an ordinary quota bar.
-     */
-    @Test
-    fun `credit balance rows are marked from the gateway flag`() {
-        val body = JSONObject(
-            """
-            {
-              "quotas": {
-                "Balance (USD)": {
-                  "used": 3.5, "total": 10,
-                  "remainingPercentage": 100,
-                  "isCreditBalance": true,
-                  "currency": "USD"
-                },
-                "session (5h)": {"used": 120, "total": 500, "remainingPercentage": 76}
-              }
-            }
-            """.trimIndent(),
-        )
-
-        val rows = QuotaRow.listFrom(body.optJSONObject("quotas"))
-
-        assertTrue(rows.first { it.name == "Balance (USD)" }.isCredit)
-        assertFalse(rows.first { it.name == "session (5h)" }.isCredit)
-    }
-
-    @Test
-    fun `live usage with only a message explains instead of listing quotas`() {
-        // The web hides the quota table whenever a message is set; this class
-        // keeps the message so a screen can show the same explanation.
-        val body = JSONObject("""{"message":"quota API rejected the current token"}""")
-
-        val live = ConnectionLiveUsage.from(body)
-
-        assertEquals("quota API rejected the current token", live.message)
-        assertFalse(live.hasQuotas)
-        assertTrue(live.quotas.isEmpty())
     }
 
     // ── models/health ───────────────────────────────────────────────────
