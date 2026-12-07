@@ -1,12 +1,20 @@
 package go.ninerouter.app
 
+import android.os.Looper
+import android.view.View
+import android.widget.TextView
+import androidx.fragment.app.FragmentActivity
+import java.net.ServerSocket
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /**
@@ -204,5 +212,90 @@ class DatabaseMaintenanceTest {
         assertEquals(25, reclaimablePercent(200, 50))
         assertEquals(100, reclaimablePercent(100, 100))
         assertEquals(100, reclaimablePercent(100, 400))
+    }
+
+    /**
+     * The bug, end to end: a maintenance action paints its outcome on the
+     * status line and then calls `setDbActionsInFlight(null)` to re-enable
+     * the buttons — which used to write `running.orEmpty()` over the line
+     * the same turn had just painted, erasing the outcome before the
+     * operator ever saw it, not even for one frame.
+     *
+     * The action runs against a port with nothing on it: the operator taps
+     * maintenance while the gateway is down, which is the everyday case for
+     * this screen. The port is pinned rather than the configured default,
+     * because a machine with a live gateway on it would answer the call and
+     * the test would pass for the wrong reason (§7).
+     */
+    @Test
+    fun `a finished maintenance action leaves its outcome on the status line`() {
+        onAClosedPort()
+        withSettings { fragment ->
+            fragment.pruneRequestDetailsForTest()
+
+            val painted = statusOf(fragment).text.toString()
+            check(painted.isNotEmpty()) { "the run never painted a working state: painted=[$painted]" }
+
+            // Completion is the line leaving the working state: the re-enable
+            // and the outcome land in the same main-thread resume.
+            idleUntil { statusOf(fragment).text.toString() != painted }
+
+            val after = statusOf(fragment).text.toString()
+            assertTrue(
+                "dbMaintenanceStatus was cleared; the operator sees no outcome. " +
+                    "painted=[$painted] after=[$after]",
+                after.isNotEmpty(),
+            )
+            // The buttons came back: re-enabling them was the reason the
+            // status line was being written at all.
+            assertTrue(
+                "the prune-details button stayed inert after the run",
+                fragment.requireView().findViewById<View>(R.id.button_db_prune_details).isEnabled,
+            )
+        }
+    }
+
+    /**
+     * Points the dashboard client at a port with nothing on it.
+     *
+     * The configured default is the operator's real gateway, and a test that
+     * dialed it would talk to a live database. An ephemeral port is closed by
+     * construction: the kernel hands one out only when it is free, and a
+     * closed socket is not reused immediately.
+     */
+    private fun onAClosedPort() {
+        val port = ServerSocket(0).use { it.localPort }
+        GatewayConfig(RuntimeEnvironment.getApplication()).port = port.toString()
+    }
+
+    private fun statusOf(fragment: SettingsFragment): TextView =
+        fragment.requireView().findViewById(R.id.db_maintenance_status)
+
+    /** Attaches [SettingsFragment] the way the app does; see MergeIntoActiveOrderTest.withSettings. */
+    private fun withSettings(body: (SettingsFragment) -> Unit) {
+        val controller = Robolectric.buildActivity(FragmentActivity::class.java).setup()
+        val fragment = SettingsFragment()
+        controller.get().supportFragmentManager.beginTransaction()
+            .add(android.R.id.content, fragment, "settings")
+            .commitNowAllowingStateLoss()
+        body(fragment)
+        controller.pause().stop().destroy()
+    }
+
+    /**
+     * Runs the main looper until [done] holds, or gives up after five seconds.
+     *
+     * The call finishes on a worker thread and resumes on the main looper, so
+     * a single `idle()` can return before the resume is even posted. The bound
+     * is a ceiling, not a wait: the polled condition is the observable outcome
+     * itself, so a pass needs no time to elapse and a fail reads as a failed
+     * assertion rather than a hang.
+     */
+    private fun idleUntil(done: () -> Boolean) {
+        val deadline = System.currentTimeMillis() + 5_000
+        while (!done() && System.currentTimeMillis() < deadline) {
+            shadowOf(Looper.getMainLooper()).idle()
+            if (!done()) Thread.sleep(5)
+        }
     }
 }

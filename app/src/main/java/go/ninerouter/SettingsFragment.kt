@@ -2078,6 +2078,13 @@ class SettingsFragment : Fragment() {
     }
 
     /**
+     * The request-details prune's body, reachable without the dialog that
+     * collects the operator's answer: the status line under test is this
+     * fragment's, and the dialog is a layout, not a decision.
+     */
+    internal fun pruneRequestDetailsForTest() = pruneRequestDetails()
+
+    /**
      * Holds every maintenance button inert while a gateway write runs.
      *
      * Vacuum holds the database while it rewrites the file, so a second tap
@@ -2090,7 +2097,11 @@ class SettingsFragment : Fragment() {
         dbVacuumButton.isEnabled = running == null
         dbPruneButton.isEnabled = running == null
         dbPruneDetailsButton.isEnabled = running == null
-        dbMaintenanceStatus.text = running.orEmpty()
+        // Only a run that is starting may write the line: the completion
+        // path (running == null) re-enables the buttons and must leave the
+        // outcome the same turn just painted in place. Writing "" here
+        // erased that outcome before the operator ever saw it.
+        if (running != null) dbMaintenanceStatus.text = running
     }
 
     /**
