@@ -81,6 +81,14 @@ probe_health() {
   "${ADB[@]}" shell "wget -q -O- http://127.0.0.1:$PORT/health" 2>/dev/null
 }
 
+# The status line, not the body: `-S --spider` prints the response headers.
+# grep -q, never grep -c: -c prints 0 when nothing matches and "0" is a
+# non-empty string, so `[ -n "$(grep -c ...)" ]` answered ok on a gateway
+# that refused the connection. The exit status is the only honest signal.
+probe_health_200() {
+  "${ADB[@]}" shell "wget -q -S --spider http://127.0.0.1:$PORT/health 2>&1 | grep -q 'HTTP/1.1 200'"
+}
+
 say "== device =="
 "${ADB[@]}" get-state
 "${ADB[@]}" shell getprop ro.product.device
@@ -123,14 +131,19 @@ until [ "$(probe_health 2>/dev/null || true)" = '{"status":"ok"}' ]; do
   if [ "$waited" -ge 25 ]; then
     say "gateway did not answer /health on port $PORT within ${waited}s" >&2
     say "gateway log:" >&2
-    "${ADB[@]}" shell run-as "$PKG" cat files/gateway.log 2>/dev/null | tail -30 >&2 || true
+    # files/data, not files: the gateway resolves its log from DATA_DIR, which
+    # is GatewayLaunch.logFile -> File(DataDirStore.fallbackDir(filesDir),
+    # "gateway.log") (AGENTS §6). Reading files/gateway.log printed "No such
+    # file or directory" and the 2>/dev/null ... || true swallowed it, so this
+    # branch existed to show one diagnostic and showed nothing.
+    "${ADB[@]}" shell run-as "$PKG" cat files/data/gateway.log 2>/dev/null | tail -30 >&2 || true
     exit 1
   fi
 done
 say "listening after ${waited}s"
 
 say "== checks =="
-check "health: 200"            [ -n "$("${ADB[@]}" shell "wget -q -S --spider http://127.0.0.1:$PORT/health 2>&1 | grep -c 'HTTP/1.1 200'")" ]
+check "health: 200"            probe_health_200
 check "health: json status ok" [ "$(probe_health)" = '{"status":"ok"}' ]
 check "gateway process"        [ -n "$("${ADB[@]}" shell "ps -A -o PID,PPID,NAME | grep -i 9router | grep -v grep")" ]
 check "foreground service"     [ -n "$("${ADB[@]}" shell dumpsys activity services "$PKG")" ]
