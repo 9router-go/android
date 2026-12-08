@@ -981,7 +981,19 @@ data class ApiKeyEntry(
             name = body.optString("name", ""),
             key = body.optString("key", ""),
             keyDisplay = body.optString("keyDisplay", body.optString("key", "")),
-            isActive = body.optBoolean("isActive", true),
+            // The gateway answers `isActive` as the int its column stores,
+            // not as a JSON boolean: `apikeys.go` writes `"isActive":
+            // k.IsActive` over an int column, so the wire carries 0/1.
+            // Android's org.json does not coerce a number for optBoolean,
+            // so a disabled key parsed back as the `true` default — the
+            // API Keys card listed a revoked key as active, with its
+            // display mask on the row instead of the "inactive" label.
+            // The boolean shape is still accepted.
+            isActive = when (val raw = body.opt("isActive")) {
+                is Boolean -> raw
+                is Number -> raw.toInt() != 0
+                else -> true
+            },
             usedTokens = body.optLong("usedTokens", 0),
             tokenQuota = body.optLong("tokenQuota", 0),
             usedCount = body.optLong("usedCount", 0),

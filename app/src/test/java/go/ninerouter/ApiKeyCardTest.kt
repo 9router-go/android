@@ -216,6 +216,26 @@ class ApiKeyCardTest {
         assertFalse(ApiKeyEntry.from(JSONObject("""{"id":"k3","isActive":false}""")).isActive)
     }
 
+    /**
+     * The gateway writes `isActive` as the int its column stores, not as a
+     * JSON boolean: `apikeys.go` writes `"isActive": k.IsActive` over an int
+     * column, so the list route carries 0/1. Android's org.json does not
+     * coerce a number for `optBoolean`, so a disabled key parsed back as the
+     * `true` default — the API Keys card showed a key the operator had
+     * revoked as active, its display mask on the row instead of the
+     * "inactive" label. Verified against the running gateway: a key disabled
+     * through `PUT /api/keys/{id}/toggle` reads back `"isActive":0`.
+     */
+    @Test
+    fun `a disabled key reports isActive as the gateway writes it`() {
+        assertFalse(
+            ApiKeyEntry.from(JSONObject("""{"id":"k4","isActive":0}""")).isActive,
+        )
+        assertTrue(
+            ApiKeyEntry.from(JSONObject("""{"id":"k5","isActive":1}""")).isActive,
+        )
+    }
+
     // ── per-row action paths ───────────────────────────────────────────
 
     /**
