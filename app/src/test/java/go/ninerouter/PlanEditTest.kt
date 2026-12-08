@@ -1,5 +1,8 @@
 package go.ninerouter.app
 
+import android.view.View
+import android.widget.TextView
+import androidx.appcompat.view.ContextThemeWrapper
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -7,7 +10,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import go.ninerouter.app.R
 
 /**
  * The plan edit path, proven over the shapes the gateway actually writes.
@@ -26,6 +31,32 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class PlanEditTest {
+
+    private fun themedContext() = ContextThemeWrapper(
+        RuntimeEnvironment.getApplication(),
+        R.style.AppTheme,
+    )
+
+    /**
+     * The key-count line starts empty and gone; only the read fills it.
+     *
+     * The sheet sets the count in code when `/api/plans/{id}/keys` answers,
+     * and leaves the line out entirely when it does not. The layout carried
+     * `plan_edit_keys` as `android:text`, and that string is the format
+     * placeholder `%1$d keys inherit this plan`: the sheet rendered the raw
+     * placeholder over a gateway whose companion read did not answer. So the
+     * inflated view must start with no text and GONE, which is also the state
+     * the unanswered path leaves it in.
+     */
+    @Test
+    fun `the plan key count line starts empty and hidden`() {
+        val view = android.view.LayoutInflater.from(themedContext())
+            .inflate(R.layout.dialog_plan_edit, null)
+        val keys = view.findViewById<TextView>(R.id.plan_edit_keys)
+
+        assertTrue(keys.text.isNullOrEmpty())
+        assertEquals(View.GONE, keys.visibility)
+    }
 
     /**
      * `GET /api/plans/{id}` answers `planToResponse` flat — no envelope — with
