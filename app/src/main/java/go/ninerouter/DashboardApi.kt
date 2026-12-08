@@ -238,7 +238,7 @@ class DashboardApi(
      * per-provider and per-model breakdowns, and the recent request feed.
      */
     suspend fun usageDetails(period: String = "24h"): UsageDetails =
-        when (val r = api.get("/api/usage/stats?period=$period&views=full")) {
+        when (val r = api.get(usageStatsUrl(period))) {
             is ApiClient.Result.Ok -> UsageDetails.from(r.body)
             else -> UsageDetails.empty()
         }
@@ -535,6 +535,23 @@ class DashboardApi(
          */
         internal fun compressionUrl(period: String): String =
             "/api/analytics/compression?period=${urlEnc(period)}"
+
+        /**
+         * The usage-summary route with its `period` and `views` query.
+         *
+         * `views` must name a breakdown the gateway defines — `none`, `model`,
+         * `account`, `apiKey`, `endpoint` (`usage_stats.go`
+         * `parseUsageStatsViews`). An unknown name is ignored rather than
+         * rejected, so any other spelling costs the breakdowns silently: the
+         * handler builds only `byProvider` and skips the rest, and a payload
+         * whose `byModel` never arrives is a field [UsageDetails] carries that
+         * can never be filled. `model` is the view this screen draws beside
+         * providers; `byProvider` is always built, so it costs nothing extra
+         * to name. Built here so the test that pins the URL and the read that
+         * uses it cannot drift.
+         */
+        internal fun usageStatsUrl(period: String): String =
+            "/api/usage/stats?period=${urlEnc(period)}&views=model"
 
         /**
          * The one-plan route (`GET` to read it, `PUT` to write it), and the
