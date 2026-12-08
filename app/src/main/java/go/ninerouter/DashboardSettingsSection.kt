@@ -192,9 +192,12 @@ class DashboardSettingsSection(
                 result.isSuccess -> {
                     settings = result.getOrThrow()
                     status(activity.getString(R.string.ds_save_done))
-                    // The gateway is now the baseline, so nothing is dirty and
-                    // the bar has to go away - otherwise it stays up offering
-                    // to save a delta that was just written.
+                    // The gateway's answer is the new baseline. Without the
+                    // re-snapshot every editor kept comparing against the
+                    // values it was built with, so the bar stayed up after each
+                    // successful save — offering to write a delta that had just
+                    // been written — until a reload threw the edits away.
+                    editors.forEach { (key, editor) -> initials[key] = editor.initial() }
                     refreshSaveBar()
                 }
                 else -> status(
