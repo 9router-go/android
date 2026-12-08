@@ -48,7 +48,7 @@
     <string name="address_kind_same_network">Same network</string>
     <string name="address_kind_internet">Internet</string>
     <string name="address_kind_tailnet">Tailnet</string>
-    <string name="gateway_starting">Gateway %1$s starting…</string>
+    <string name="gateway_starting">Gateway starting…</string>
     <string name="gateway_running">Gateway running</string>
     <string name="gateway_restarting">Applying the new address…</string>
     <string name="bind_address_set">Address set.</string>
