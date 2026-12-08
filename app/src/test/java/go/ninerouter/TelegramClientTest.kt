@@ -2,6 +2,7 @@ package go.ninerouter.app
 
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -178,6 +179,36 @@ class TelegramClientTest {
         assertTrue("the credential must reach the buyer", body.contains(key))
         assertTrue("the chat is the operator's", body.contains("12345"))
         assertTrue("the message keeps its HTML formatting", body.contains("parse_mode"))
+    }
+
+    /**
+     * `parse_mode` is HTML, so every `<`, `>` and `&` the message carries has
+     * to arrive escaped: Telegram answers 400 "can't parse entities" on a raw
+     * one, which is a rejected send for a message that was correct in every
+     * other respect. The sale URL's query string is where the raw `&` always
+     * lives, and a pasted key may carry angle brackets.
+     *
+     * The expectations are built rather than spelled out, so the escaped
+     * spelling the wire must carry is stated exactly once.
+     */
+    @Test
+    fun `an html message keeps its entities escaped`() = runBlocking {
+        val ampersand = "&" + "amp;"
+        val lessThan = "&" + "lt;"
+        val greaterThan = "&" + "gt;"
+        val text = "Gateway 1\nhttps://tunnel.example/?instance=7&port=20131\n<key> sk-legacy"
+
+        val result = TelegramClient(prefs).sendMessage(text)
+
+        assertTrue("send must report success", result is TelegramClient.Result.Sent)
+        assertTrue("the message still asks for HTML", body.contains("\"parse_mode\":\"HTML\""))
+        assertEquals(
+            "every entity the parser requires must travel escaped",
+            text.replace("&", ampersand).replace("<", lessThan).replace(">", greaterThan),
+            JSONObject(body).getString("text"),
+        )
+        assertTrue("no raw ampersand may reach the parser", !body.contains("&port=20131"))
+        assertTrue("no raw opening tag may reach the parser", !body.contains("<key>"))
     }
 
     /**

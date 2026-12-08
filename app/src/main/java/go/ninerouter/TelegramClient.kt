@@ -75,7 +75,12 @@ class TelegramClient(private val prefs: TelegramPrefs) {
     suspend fun sendMessage(text: String): Result = withRequest {
         val body = JSONObject().apply {
             put("chat_id", prefs.chatId)
-            put("text", text)
+            // `parse_mode` is HTML, so the message body must carry HTML
+            // entities: Telegram answers 400 "can't parse entities" on a raw
+            // `<`, `>` or `&`, and a sale URL's query string always carries the
+            // `&`. A refused send costs the buyer the credential for a body
+            // that was right in every other respect.
+            put("text", telegramHtmlEscape(text))
             put("parse_mode", "HTML")
         }
         val payload: okhttp3.RequestBody =
@@ -133,6 +138,19 @@ class TelegramClient(private val prefs: TelegramPrefs) {
 
 /** The same JSON media type the gateway client sends. */
 private val MEDIA_JSON = "application/json; charset=utf-8".toMediaType()
+
+/**
+ * Escapes a message body for Telegram's `parse_mode: "HTML"`.
+ *
+ * The Bot API whitelists its tags and rejects any `<`, `>` or `&` that is not
+ * one of them, so a body that arrives raw answers 400 "can't parse entities"
+ * — the message never reaches the buyer. `&` is escaped first: escaping it
+ * last would escape the ampersands this function itself introduces. Nothing
+ * else is touched, because a sale message is the operator's own prose and
+ * Telegram's whitelist covers what it formats.
+ */
+internal fun telegramHtmlEscape(text: String): String =
+    text.replace("&", "&" + "amp;").replace("<", "&" + "lt;").replace(">", "&" + "gt;")
 
 /** The bot's token and the chat it delivers to. */
 class TelegramPrefs(context: Context) {
