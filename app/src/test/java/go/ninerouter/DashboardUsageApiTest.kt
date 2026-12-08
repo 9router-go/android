@@ -128,6 +128,14 @@ class DashboardUsageApiTest {
                     "completionTokens": 300000, "cachedTokens": 400000,
                     "cost": 2.4756}
           },
+          "byModel": {
+            "claude-opus-4": {"requests": 900, "promptTokens": 1300000,
+                              "completionTokens": 900000, "cachedTokens": 700000,
+                              "cost": 9.87},
+            "glm-4": {"requests": 384, "promptTokens": 200000,
+                      "completionTokens": 300000, "cachedTokens": 400000,
+                      "cost": 2.4756}
+          },
           "recentRequests": [
             {"timestamp": "2026-12-05T02:00:00Z", "model": "claude-opus-4",
              "provider": "claude", "status": "success", "latencyMs": 812},
@@ -175,9 +183,40 @@ class DashboardUsageApiTest {
         assertEquals(900L, claude.requests)
         assertEquals(2_900_000L, claude.tokens)
         assertEquals(9.87, claude.cost, 1e-9)
-        // views=full builds no per-model breakdown on this window; an empty
-        // map reads as an empty list rather than null.
-        assertTrue(details.byModel.isEmpty())
+        // The per-model breakdown travels beside the provider one: the read
+        // asks for the view that builds it (`views=model`), and an unknown
+        // view name is ignored upstream, so a spelling the gateway does not
+        // define answers with `byModel` empty no matter what the payload
+        // holds. The URL that asks for it is pinned below.
+        assertEquals(listOf("claude-opus-4", "glm-4"), details.byModel.map { it.name })
+        assertEquals(900L, details.byModel[0].requests)
+        assertEquals(2_900_000L, details.byModel[0].tokens)
+    }
+
+    @Test
+    fun `usage stats asks the gateway for a view it defines`() {
+        // `parseUsageStatsViews` (internal/handlers/usage_stats.go) knows
+        // none/model/account/apiKey/endpoint and silently ignores every other
+        // name, so an invented spelling — the `full` this URL used to carry —
+        // builds only byProvider and drops every per-model row the screen is
+        // offered. Pin that the views value is one the gateway answers.
+        val views = Regex("[?&]views=([^&]*)")
+            .find(DashboardApi.usageStatsUrl("24h"))
+            ?.groupValues?.get(1)
+        assertTrue(
+            "views must name a breakdown the gateway defines, was $views",
+            views in setOf("none", "model", "account", "apiKey", "endpoint"),
+        )
+        // The period still rides along, URL-encoded the way every other
+        // perioded read builds it.
+        assertEquals(
+            "/api/usage/stats?period=24h&views=model",
+            DashboardApi.usageStatsUrl("24h"),
+        )
+        assertEquals(
+            "/api/usage/stats?period=7d&views=model",
+            DashboardApi.usageStatsUrl("7d"),
+        )
     }
 
     @Test
