@@ -66,6 +66,10 @@ class DashboardSettingsStore(private val api: ApiClient) : DisclosureSettingStor
                 AppLog.w(TAG, "load settings unreachable: ${result.reason}")
                 null
             }
+            is ApiClient.Result.Unreadable -> {
+                AppLog.w(TAG, "load settings unreadable: ${result.reason}")
+                null
+            }
         }
     }
     /**
@@ -115,6 +119,10 @@ class DashboardSettingsStore(private val api: ApiClient) : DisclosureSettingStor
                 }
                 is ApiClient.Result.Unreachable -> {
                     AppLog.w(TAG, "save settings unreachable: ${result.reason}")
+                    Result.failure(IllegalStateException(result.reason))
+                }
+                is ApiClient.Result.Unreadable -> {
+                    AppLog.w(TAG, "save settings unreadable: ${result.reason}")
                     Result.failure(IllegalStateException(result.reason))
                 }
             }

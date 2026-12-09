@@ -194,4 +194,5 @@ internal fun reasonOf(result: ApiClient.Result): String = when (result) {
     is ApiClient.Result.Refused -> result.message.ifEmpty { "HTTP ${result.code}" }
     is ApiClient.Result.Unauthorized -> "unauthorized"
     is ApiClient.Result.Unreachable -> result.reason
+    is ApiClient.Result.Unreadable -> result.reason
 }
