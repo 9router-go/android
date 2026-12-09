@@ -26,7 +26,7 @@ import org.json.JSONObject
  * text when it has any, because the gateway's reason for a refusal ("login is
  * required before exposing the gateway") is the reason the operator needs.
  */
-class TunnelApiClient(context: Context) {
+open class TunnelApiClient(context: Context) {
     private val api = ApiClient(context)
 
     /** What a tunnel call came back with. */
@@ -75,7 +75,7 @@ class TunnelApiClient(context: Context) {
      * token would otherwise name, so honouring the connector token would ask
      * for a tunnel that is about to be made anyway.
      */
-    suspend fun enable(
+    open suspend fun enable(
         token: String = "",
         shortId: String = "",
         customDomain: String = "",
@@ -179,7 +179,7 @@ class TunnelApiClient(context: Context) {
      * the wire. The node's URL arrives with it, so a running node paints
      * without a second round trip.
      */
-    suspend fun tailscaleCheck(): TailscaleState = withContext(Dispatchers.IO) {
+    open suspend fun tailscaleCheck(): TailscaleState = withContext(Dispatchers.IO) {
         when (val r = api.get("api/tunnel/tailscale-check")) {
             is ApiClient.Result.Ok -> TailscaleState(
                 installed = r.body.optBoolean("installed"),
@@ -198,7 +198,7 @@ class TunnelApiClient(context: Context) {
      * connector that died comes back as not running - which is the whole
      * reason this is an API call and not a settings read.
      */
-    suspend fun status(): TunnelStatus = withContext(Dispatchers.IO) {
+    open suspend fun status(): TunnelStatus = withContext(Dispatchers.IO) {
         when (val r = api.get("api/tunnel/status")) {
             is ApiClient.Result.Ok -> TunnelStatus.from(r.body)
             is ApiClient.Result.Unauthorized -> TunnelStatus(
