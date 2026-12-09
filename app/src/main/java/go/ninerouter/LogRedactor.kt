@@ -49,6 +49,9 @@ object LogRedactor {
         "client_secret",
         "client-secret",
         "clientsecret",
+        "private_key",
+        "privatekey",
+        "private-key",
         "private_token",
         "private-token",
         "privatetoken",
@@ -71,6 +74,22 @@ object LogRedactor {
         "token",
     )
 
+    /**
+     * A PEM private-key block, masked whole.
+     *
+     * The gateway logs request bodies, and a Vertex service-account key or
+     * an operator-generated key lands there verbatim. The label match alone
+     * is not enough: its value class stops at the whitespace inside the PEM
+     * header, so the base64 body - the credential - survives. The body class
+     * terminates at the `-----END` delimiter and admits `-`, so a match
+     * cannot bridge a repeated BEGIN header. The label class is `*`, not the
+     * gateway's `+`, because OpenSSL's default PKCS#8 form is the bare
+     * `PRIVATE KEY`.
+     */
+    private val PEM_KEY = Regex(
+        "-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[A-Za-z0-9+/=\\s:,-]+-----END [A-Z0-9 ]*PRIVATE KEY-----",
+    )
+
     private val PARAM_PATTERN = Regex(
         "(?i)\\b(" + SECRET_PARAMS.joinToString("|") { Regex.escape(it) } +
             ")([\"']?\\s*[:=]\\s*[\"']?)([^&\\s\"']+)",
@@ -84,7 +103,10 @@ object LogRedactor {
 
     /** The same line with every credential replaced by `REDACTED`. */
     fun redact(line: String): String {
-        var out = PARAM_PATTERN.replace(line) { m ->
+        // PEM first: the label match below would eat the BEGIN delimiter and
+        // leave the base64 body behind.
+        var out = PEM_KEY.replace(line, "REDACTED")
+        out = PARAM_PATTERN.replace(out) { m ->
             "${m.groupValues[1]}${m.groupValues[2]}REDACTED"
         }
         out = AUTH_HEADER.replace(out) { m -> "${m.groupValues[1]}REDACTED" }
