@@ -55,6 +55,14 @@ object LogRedactor {
         "refresh_token",
         "refresh-token",
         "refreshtoken",
+        // `secret_key` is the gateway's own spelling of the same label
+        // (`labelledSecretRe`, internal/guardrails/detectors.go), and the
+        // gateway logs the request URL that carries it. Neither `secret`
+        // (the mandatory [:=] follows it only in `secret=`, never in
+        // `secret_key=`) nor `key` (no \b inside the longer word) reaches
+        // the value, so the credential survived a shared log.
+        "secret_key",
+        "secretkey",
         "password",
         "passwd",
         "secret",

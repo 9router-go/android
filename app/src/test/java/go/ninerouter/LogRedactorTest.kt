@@ -77,6 +77,25 @@ class LogRedactorTest {
         assertEquals("?Client-Secret=REDACTED", LogRedactor.redact("?Client-Secret=GOCSPX-1234567890abcdef"))
     }
 
+    @Test
+    fun `a secret key spelling with separators is redacted`() {
+        // `secret_key` is a name the gateway's own secret detector masks
+        // (`labelledSecretRe`, internal/guardrails/detectors.go), and the
+        // gateway logs the request URL that carries it. Neither `secret`
+        // (no [:=] after it) nor `key` (no \b inside the longer word)
+        // reaches the value, so the credential survived a shared log.
+        assertEquals("?secret_key=REDACTED", LogRedactor.redact("?secret_key=GOCSPX***abc"))
+        assertEquals("?secretkey=REDACTED", LogRedactor.redact("?secretkey=GOCSPX***abc"))
+    }
+
+    @Test
+    fun `a secret key in a json body is redacted`() {
+        val line = """{"grant_type":"authorization_code","secret_key":"GOCSPX...cdef"}"""
+        val redacted = LogRedactor.redact(line)
+
+        assertEquals("""{"grant_type":"authorization_code","secret_key":"REDACTED"}""", redacted)
+    }
+
     // --- Header shapes: a logged header dump --------------------------------
 
     @Test
