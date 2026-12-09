@@ -160,6 +160,39 @@ class LogRedactorTest {
         assertEquals("upstream answered with key REDACTED in the body", redacted)
     }
 
+    // --- Private key: the gateway's own PEM detector ------------------------
+
+    @Test
+    fun `a private key field in a json body is redacted`() {
+        // `private_key` is a label the gateway's own secret detector masks
+        // (`labelledSecretRe`, internal/guardrails/detectors.go), and the
+        // gateway logs request bodies too. Neither `key` (no \b inside the
+        // longer word) nor `private_token` reaches the value, so the
+        // credential survived a shared log.
+        val line = """{"private_key": "AAAABBBBCCCCDDDD11112222"}"""
+        val redacted = LogRedactor.redact(line)
+
+        assertEquals("""{"private_key": "REDACTED"}""", redacted)
+        assertTrue("the field name must survive so the log reads", redacted.contains("private_key"))
+    }
+
+    @Test
+    fun `a pem private key block is masked whole`() {
+        // A Vertex service-account key file, or an operator-generated key,
+        // echoed back in a logged body. The label alone is not enough: the
+        // value class stops at the whitespace inside the PEM header, so the
+        // base64 body - the credential itself - needs the whole block
+        // masked. The bare `PRIVATE KEY` PKCS#8 form is included: it is what
+        // OpenSSL writes by default.
+        val line = "{\"private_key\": \"-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEA7Z1k\n-----END RSA PRIVATE KEY-----\", \"type\": \"service_account\"}"
+        val redacted = LogRedactor.redact(line)
+
+        assertFalse("the base64 body is the credential", redacted.contains("MIIEowIBAAKCAQEA7Z1k"))
+        assertFalse("the delimiter marks where the key starts", redacted.contains("-----BEGIN"))
+        assertTrue("the field name stays so the log reads", redacted.contains("private_key"))
+        assertTrue("the rest of the body survives", redacted.contains("service_account"))
+    }
+
     // --- Negatives: ordinary log content must survive unchanged -------------
 
     @Test
