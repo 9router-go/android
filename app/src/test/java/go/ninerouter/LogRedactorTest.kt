@@ -160,6 +160,59 @@ class LogRedactorTest {
         assertEquals("upstream answered with key REDACTED in the body", redacted)
     }
 
+    // --- Bare provider key shapes the gateway also detects -----------------
+
+    @Test
+    fun `a huggingface token is redacted`() {
+        // `hf_` + 34+ alnum is `hfTokenRe` in the gateway's detectors.go
+        // (internal/guardrails/detectors.go:170). The scheme behind it
+        // ("Authorization: token ...") is not `bearer`, so the header
+        // pattern does not reach the value and the bare shape is the only
+        // catcher.
+        val redacted = LogRedactor.redact("request carried hf_0123456789abcdefghij0123456789abcd in a header dump")
+
+        assertEquals("request carried REDACTED in a header dump", redacted)
+    }
+
+    @Test
+    fun `github classic and fine-grained tokens are redacted`() {
+        // `githubTokenRe`, detectors.go:172 - ghp/gho/ghu/ghs/ghr_ + 36,
+        // and github_pat_ + 22.
+        assertEquals(
+            "pushed with REDACTED and REDACTED",
+            LogRedactor.redact("pushed with ghp_0123456789abcdefghij0123456789abcdef and github_pat_0123456789ABCDEFGH1234"),
+        )
+    }
+
+    @Test
+    fun `a slack token is redacted`() {
+        // `slackTokenRe`, detectors.go:174 - xoxb/xoxa/xoxp/xoxr- + 10+.
+        assertEquals(
+            "posted with REDACTED to the channel",
+            LogRedactor.redact("posted with xoxb-1234567890abcdef to the channel"),
+        )
+    }
+
+    @Test
+    fun `an aws access key id is redacted`() {
+        // `awsAccessKeyRe`, detectors.go:176 - AKIA (long-term) / ASIA (STS)
+        // followed by exactly 16 uppercase or digits. AWS SigV4 request logs
+        // carry it bare in the credential scope.
+        assertEquals(
+            "signed with REDACTED in scope",
+            LogRedactor.redact("signed with AKIAIOSFODNN7EXAMPLE in scope"),
+        )
+    }
+
+    @Test
+    fun `a lookalike too short to be a credential shape survives unchanged`() {
+        // Each bare shape has the gateway's own length floor; a shorter run
+        // is ordinary log text and must survive, like every other negative.
+        assertEquals("AKIAIOSFODNN7EXAMPL", LogRedactor.redact("AKIAIOSFODNN7EXAMPL"))
+        assertEquals("xoxb-123", LogRedactor.redact("xoxb-123"))
+        assertEquals("hf_short", LogRedactor.redact("hf_short"))
+    }
+
     // --- Private key: the gateway's own PEM detector ------------------------
 
     @Test
