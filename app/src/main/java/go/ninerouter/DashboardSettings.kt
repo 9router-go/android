@@ -291,6 +291,10 @@ data class DashboardSettings(
         "appLogoUrl" -> appLogoUrl
         "navVisibility" -> navVisibility
         "displayCurrency" -> displayCurrency
+        // Named in writableKeys and parsed out of a GET, so it is a field
+        // this object may write; omitting the branch dropped it from every
+        // body changes() built while the list still claimed it was writable.
+        "advancedSettingsVisible" -> advancedSettingsVisible
         "autoUpdate" -> autoUpdate
         "tenantQuotaDefault" -> tenantQuotaDefault
         "tenantExpiryDays" -> tenantExpiryDays
@@ -348,6 +352,8 @@ data class DashboardSettings(
         "appLogoUrl" -> copy(appLogoUrl = value as? String)
         "navVisibility" -> copy(navVisibility = value as? JSONObject)
         "displayCurrency" -> copy(displayCurrency = value as? JSONObject)
+        "advancedSettingsVisible" ->
+            copy(advancedSettingsVisible = value as? Boolean)
         "autoUpdate" -> copy(autoUpdate = value as? Boolean)
         "tenantQuotaDefault" -> copy(tenantQuotaDefault = (value as? Number)?.toLong())
         "tenantExpiryDays" -> copy(tenantExpiryDays = (value as? Number)?.toLong())
