@@ -63,8 +63,16 @@ class ReachabilitySection(
      * appear however long the node stayed up.
      */
     private val onAddressesChanged: () -> Unit = {},
+    /**
+     * The tunnel client this section speaks through, resolved once at
+     * construction like every other view it holds. A parameter rather than a
+     * `TunnelApiClient(host)` in the body only because the label state
+     * machine - which request owns the state line at a given moment - cannot
+     * be driven without a gateway on the wire, and the test that pins it
+     * answers the reads itself.
+     */
+    private val api: TunnelApiClient = TunnelApiClient(host),
 ) {
-    private val api = TunnelApiClient(host)
     private val cfDot: View = root.findViewById(R.id.cf_dot)
     private val cfStateText: TextView = root.findViewById(R.id.cf_state)
     private val cfUrlText: TextView = root.findViewById(R.id.cf_url)
@@ -1062,12 +1070,22 @@ class ReachabilitySection(
         live: Boolean,
         address: String,
     ) {
-        state.text = host.getString(
-            if (live) R.string.tunnel_connector_running else R.string.tunnel_connector_off,
-        )
-        dot.setBackgroundResource(
-            if (live) R.drawable.status_dot_running else R.drawable.status_dot_stopped,
-        )
+        // A start or stop in flight owns the state line, and a status read
+        // must not take it: the "Starting…" label is a promise about the
+        // request that is running, and a second refresh landing mid-enable
+        // (the rotate, the return from recents) would otherwise repaint
+        // "Off" over it - the card flipping to a state nothing changed to,
+        // which is the one claim this section must never make falsely. The
+        // label is restored by the request's own completion path; the same
+        // rule already gates the Tailscale repaint in [refresh].
+        if (!busy) {
+            state.text = host.getString(
+                if (live) R.string.tunnel_connector_running else R.string.tunnel_connector_off,
+            )
+            dot.setBackgroundResource(
+                if (live) R.drawable.status_dot_running else R.drawable.status_dot_stopped,
+            )
+        }
         url.text = address
         url.visibility = if (address.isBlank()) View.GONE else View.VISIBLE
         button.setText(if (live) R.string.tunnel_disable else R.string.tunnel_enable)
