@@ -71,9 +71,10 @@ class DashboardAuthClient(private val context: Context) {
          * The gateway refused the login for a reason the operator can act on.
          *
          * A default password that must be changed before remote access, a login
-         * gate closed to this transport, or an SSO-only dashboard. Carries the
-         * message, because each of those has a different fix and the operator
-         * cannot tell them apart from the status code.
+         * gate closed to this transport, an SSO-only dashboard, or a login
+         * lockout (429) that expires on its own. Carries the message, because
+         * each of those has a different fix and the operator cannot tell them
+         * apart from the status code.
          */
         data class Forbidden(val message: String) : LoginResult()
 
@@ -182,7 +183,20 @@ class DashboardAuthClient(private val context: Context) {
                         // a default password that must be changed before remote
                         // access, and a login gate closed to this transport. The
                         // message is passed through because it names which.
-                        resp.code == 403 -> LoginResult.Forbidden(
+                        //
+                        // 429 is the lockout: the gateway bans this client's IP
+                        // after repeated failed logins (`HandleAuthLogin`,
+                        // `writeLoginLocked`, with `Retry-After`). It is the same
+                        // "not the password" family as the 403 gates — [rotate]
+                        // already reports both as Forbidden — and a caller drops
+                        // the stored dashboard password on Rejected, which is the
+                        // one action a temporary ban must never cause: the saved
+                        // credential was right and the ban is shared per IP, so
+                        // another device or the operator's own browser can trip
+                        // it. Reported as Forbidden, the caller leaves the
+                        // credential alone and the dashboard's own login form
+                        // shows the gateway's lockout sentence instead.
+                        resp.code == 403 || resp.code == 429 -> LoginResult.Forbidden(
                             message(text).ifBlank { "Rejected (HTTP ${resp.code})" },
                         )
                         else -> LoginResult.Rejected(
