@@ -274,7 +274,7 @@ class ApiClient private constructor(
                 // that matters most to keep, and it was being lost this way.
                 val text = resp.body?.string().orEmpty()
                 when {
-                    resp.isSuccessful -> Result.Ok(parseObject(text))
+                    resp.isSuccessful -> parseBody(text, resp.code)
                     resp.code == 401 -> Result.Unauthorized
                     // 403 is not an expired token: it is the gateway refusing
                     // the operation itself (login required for this route,
@@ -300,12 +300,28 @@ class ApiClient private constructor(
     private fun jsonBody(body: JSONObject): RequestBody =
         body.toString().toRequestBody(JSON_MEDIA_TYPE)
 
-    private fun parseObject(text: String): JSONObject =
-        if (text.isBlank()) {
-            JSONObject()
-        } else {
-            runCatching { JSONObject(text) }.getOrElse { JSONObject() }
+    /**
+     * Parses the 2xx body of an object route as the object the route promises.
+     *
+     * A blank body is an empty object — a 204 and a route whose success
+     * carries no payload both write nothing. A non-blank body that is not
+     * an object is a broken answer: it used to collapse through
+     * `runCatching { JSONObject(text) }.getOrElse { JSONObject() }` into
+     * [Result.Ok] with every field absent, so a truncated stream, an array
+     * on a route that moved to a detail shape, or an error page a middlebox
+     * substituted drew all-empty fields over a gateway whose answer no
+     * reader could use. It is reported as [Result.Unreadable] instead,
+     * which callers already treat as a failed read.
+     */
+    private fun parseBody(text: String, code: Int): Result {
+        if (text.isBlank()) return Result.Ok(JSONObject())
+        return try {
+            Result.Ok(JSONObject(text))
+        } catch (e: JSONException) {
+            AppLog.w(TAG, "object body was not a JSON object", e)
+            Result.Unreadable("HTTP $code with an unparseable body: ${text.take(120)}")
         }
+    }
 
     /**
      * Pulls the gateway's own words out of an error body.
@@ -344,6 +360,16 @@ class ApiClient private constructor(
          * screen ("login is required before exposing the gateway").
          */
         data class Refused(val code: Int, val message: String) : Result()
+
+        /**
+         * A 2xx whose body is not a JSON object.
+         *
+         * Not [Ok]: the object route promised an object, and answering with
+         * every field absent fabricated data over a gateway whose answer was
+         * broken. Not [Refused] either: the gateway accepted the call, so the
+         * status code is not its verdict.
+         */
+        data class Unreadable(val reason: String) : Result()
 
         /**
          * The CLI token is no longer accepted.

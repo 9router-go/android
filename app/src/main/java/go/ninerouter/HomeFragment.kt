@@ -562,6 +562,8 @@ class HomeFragment : Fragment() {
                     addSystemRow(list, getString(R.string.system_unreadable), stats.message)
                 is ApiClient.Result.Unreachable ->
                     addSystemRow(list, getString(R.string.system_unreadable), stats.reason)
+                is ApiClient.Result.Unreadable ->
+                    addSystemRow(list, getString(R.string.system_unreadable), stats.reason)
             }
         }
     }
@@ -717,6 +719,7 @@ class HomeFragment : Fragment() {
                 is ApiClient.Result.Unauthorized -> null
                 is ApiClient.Result.Refused -> null
                 is ApiClient.Result.Unreachable -> null
+                is ApiClient.Result.Unreadable -> null
             }
             // Cached so a later vault answer can repaint the card without a
             // second settings read — see [cachedSettings].

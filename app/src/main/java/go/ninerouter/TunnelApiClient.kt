@@ -209,6 +209,7 @@ open class TunnelApiClient(context: Context) {
                 error = r.message.ifBlank { "HTTP ${r.code}" },
             )
             is ApiClient.Result.Unreachable -> TunnelStatus(error = r.reason)
+            is ApiClient.Result.Unreadable -> TunnelStatus(error = r.reason)
         }
     }
 
@@ -250,6 +251,7 @@ open class TunnelApiClient(context: Context) {
                 "The gateway no longer accepts this device's token.",
             )
             is ApiClient.Result.Unreachable -> Result.Unreachable(r.reason)
+            is ApiClient.Result.Unreadable -> Result.Unreachable(r.reason)
         }
 }
 
