@@ -98,8 +98,21 @@ object LogRedactor {
     /** `Authorization: Bearer …` and friends, in a logged header dump. */
     private val AUTH_HEADER = Regex("(?i)\\b(bearer\\s+)[A-Za-z0-9._\\-+/=]{8,}")
 
-    /** A provider key that appears bare, e.g. `AIza…` or `sk-…`. */
-    private val BARE_KEY = Regex("\\b(sk-[A-Za-z0-9_\\-]{16,}|AIza[A-Za-z0-9_\\-]{20,})")
+    /**
+     * A provider key that appears bare, e.g. `AIza…` or `sk-…`.
+     *
+     * The shapes are the gateway's own `apiKeyDetectors` list
+     * (internal/guardrails/detectors.go:164-176): sk-, AIza, hf_, ghp/gho/
+     * ghu/ghs/ghr_ and github_pat_, xoxb/a/p/r-, and AKIA/ASIA + 16. Each
+     * carries the gateway's own length floor, so short lookalikes survive.
+     * Case-sensitive on purpose: the gateway's regexes are too, and the
+     * prefixes are uppercase in the wild.
+     */
+    private val BARE_KEY = Regex(
+        "\\b(sk-[A-Za-z0-9_\\-]{16,}|AIza[A-Za-z0-9_\\-]{20,}|hf_[A-Za-z0-9]{34,}|" +
+            "gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,}|" +
+            "xox[bapr]-[A-Za-z0-9\\-]{10,}|A[KS]IA[0-9A-Z]{16})",
+    )
 
     /** The same line with every credential replaced by `REDACTED`. */
     fun redact(line: String): String {
