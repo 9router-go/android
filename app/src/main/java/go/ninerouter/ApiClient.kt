@@ -11,6 +11,7 @@ import okhttp3.Request
 import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 
 /**
@@ -198,6 +199,11 @@ class ApiClient private constructor(
      * Separate from [get] because the gateway's list endpoints are arrays and
      * its detail endpoints are objects, and a single method returning `Any`
      * would push that distinction onto every caller as a cast.
+     *
+     * A 2xx whose body is not an array is [ArrayResult.Unreadable], not an
+     * empty list: the readers already draw an empty state for every non-Ok
+     * answer, and a fabricated `Ok(JSONArray())` made a broken read look like
+     * a gateway with nothing stored.
      */
     suspend fun getArray(path: String): ArrayResult = withContext(Dispatchers.IO) {
         val request = Request.Builder().url(url(path)).get().applyAuth().build()
@@ -205,9 +211,7 @@ class ApiClient private constructor(
             client.newCall(request).execute().use { resp ->
                 val text = resp.body?.string().orEmpty()
                 when {
-                    resp.isSuccessful -> ArrayResult.Ok(
-                        runCatching { JSONArray(text) }.getOrDefault(JSONArray()),
-                    )
+                    resp.isSuccessful -> parseArray(text, resp.code)
                     resp.code == 401 -> ArrayResult.Unauthorized
                     else -> ArrayResult.Refused(resp.code, errorText(text, resp.code))
                 }
@@ -215,6 +219,29 @@ class ApiClient private constructor(
         } catch (e: IOException) {
             AppLog.w(TAG, "array call unreachable", e)
             ArrayResult.Unreachable(e.message ?: e.javaClass.simpleName)
+        }
+    }
+
+    /**
+     * Parses the 2xx body of a list route as the array the route promises.
+     *
+     * A blank body is an empty list — the gateway writes nothing for a route
+     * with no rows. A non-blank body that is not an array is a broken answer:
+     * it used to collapse through
+     * `runCatching { JSONArray(text) }.getOrDefault(JSONArray())` into a
+     * successful read of zero items, so a truncated stream or a drifted
+     * contract drew "no keys" over a gateway whose answer no reader could
+     * use. It is reported as [ArrayResult.Unreadable] instead, which the
+     * readers already treat as "no rows" — but which no longer claims the
+     * gateway answered with a valid list.
+     */
+    private fun parseArray(text: String, code: Int): ArrayResult {
+        if (text.isBlank()) return ArrayResult.Ok(JSONArray())
+        return try {
+            ArrayResult.Ok(JSONArray(text))
+        } catch (e: JSONException) {
+            AppLog.w(TAG, "array body was not a JSON array", e)
+            ArrayResult.Unreadable("HTTP $code with an unparseable array body: ${text.take(120)}")
         }
     }
 
@@ -363,6 +390,8 @@ class ApiClient private constructor(
 /** The gateway's list responses are arrays; this is the array counterpart. */
 sealed class ArrayResult {
     data class Ok(val items: JSONArray) : ArrayResult()
+    /** A 2xx whose body could not be parsed as the array the route promises. */
+    data class Unreadable(val reason: String) : ArrayResult()
     data class Refused(val code: Int, val message: String) : ArrayResult()
     data object Unauthorized : ArrayResult()
     data class Unreachable(val reason: String) : ArrayResult()
