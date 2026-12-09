@@ -68,7 +68,7 @@ class TelegramClient(private val prefs: TelegramPrefs) {
                     .build(),
             )
             .build()
-        JSONObject(execute(request))
+        execute(request)
     }
 
     /** Sends a text-only message, for a credential that has no file attached. */
@@ -89,7 +89,7 @@ class TelegramClient(private val prefs: TelegramPrefs) {
             .url("$baseUrl/sendMessage")
             .post(payload)
             .build()
-        JSONObject(execute(request))
+        execute(request)
     }
 
     /**
@@ -104,16 +104,26 @@ class TelegramClient(private val prefs: TelegramPrefs) {
      * moment it matters.
      */
     suspend fun verify(): Result = withRequest {
-        JSONObject(
-            execute(Request.Builder().url("$baseUrl/getMe").get().build()),
-        )
+        execute(Request.Builder().url("$baseUrl/getMe").get().build())
     }
 
-    private suspend fun withRequest(block: suspend () -> JSONObject): Result {
+    private suspend fun withRequest(block: suspend () -> String): Result {
         if (!prefs.isConfigured) return Result.NotConfigured
         return try {
+            // The Bot API answers JSON; what sits in front of it does not. An
+            // HTML error page from a CDN or a captive portal, and the empty
+            // body of a connection cut mid-answer, both make `JSONObject`
+            // throw a `JSONException` — a RuntimeException the `IOException`
+            // catch below never sees, so a send that simply had not happened
+            // escaped the coroutine as a crash. An answer that is not the JSON
+            // the call promises is a refusal the operator can read, so it is
+            // reported with what the server actually answered.
             val body = block()
-            if (body.optBoolean("ok")) Result.Sent else Result.Rejected(body.optString("description", ""))
+            val json = runCatching { JSONObject(body) }.getOrNull()
+                ?: return Result.Rejected(
+                    body.take(200).ifBlank { "Telegram answered with an empty body" },
+                )
+            if (json.optBoolean("ok")) Result.Sent else Result.Rejected(json.optString("description", ""))
         } catch (e: IOException) {
             Result.Failed(e.message ?: e.javaClass.simpleName)
         }

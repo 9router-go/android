@@ -239,6 +239,49 @@ class TelegramClientTest {
     }
 
     /**
+     * The Bot API answers with JSON. What sits in front of it does not: a
+     * CDN, a captive portal or an overloaded edge node answers a send with an
+     * HTML error page or with nothing at all. Parsing either as the object the
+     * call promises is a `JSONException`, which is a `RuntimeException` — the
+     * `catch (e: IOException)` around the call does not see it, so it escaped
+     * the coroutine and took the screen down with it, over a send that simply
+     * had not happened. It is a [Result.Rejected] carrying what the server
+     * actually answered, which is the outcome the caller already renders.
+     */
+    @Test
+    fun `a non-JSON error page is a rejection, not a crash`() = runBlocking {
+        serve(code = 502, reply = """<html><body>502 Bad Gateway</body></html>""")
+
+        val result = TelegramClient(prefs).sendMessage("Gateway 1\nkey")
+
+        assertTrue(
+            "an HTML error page must be a rejection the caller can render",
+            result is TelegramClient.Result.Rejected,
+        )
+        result as TelegramClient.Result.Rejected
+        assertTrue(
+            "the reason must be what the server answered",
+            result.reason.contains("502 Bad Gateway"),
+        )
+    }
+
+    /** The same guard over an answer with no body at all. */
+    @Test
+    fun `an empty answer is a rejection, not a crash`() = runBlocking {
+        serve(code = 503, reply = "")
+
+        val result = TelegramClient(prefs).sendDocument(
+            backupFile(),
+            "Backup of instance 1 on :20131 (3 KB)",
+        )
+
+        assertTrue(
+            "an empty answer must be a rejection the caller can render",
+            result is TelegramClient.Result.Rejected,
+        )
+    }
+
+    /**
      * Nothing configured means nothing sent and nothing changed — the operator
      * has not entered a bot token yet, so no request belongs on the wire.
      */
