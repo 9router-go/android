@@ -777,7 +777,13 @@ class HomeFragment : Fragment() {
         addConfigRow(
             list,
             getString(R.string.active_config_vault_health),
-            if (status.plaintextCount == 0) {
+            // The sealed sentence is the one state that claims the gateway
+            // *sealed* every credential slot, and it needs the vault armed
+            // ([VaultStatus.allSealed]). Reading the count alone said "All
+            // sealed" over an unarmed vault with no slot yet — directly under
+            // the "Unlocked (plaintext)" row above it, so one card asserted
+            // the credentials were sealed and plaintext at once.
+            if (status.allSealed) {
                 getString(R.string.active_config_vault_all_sealed)
             } else {
                 getString(
