@@ -268,6 +268,28 @@ class LogRedactorTest {
         assertTrue("the rest of the body survives", redacted.contains("service_account"))
     }
 
+    @Test
+    fun `a labelled secret inside a json-escaped logged body is redacted`() {
+        // A log line is one physical line. The gateway json logger
+        // (LOG_FORMAT=json, internal/log/log.go output()) marshals the whole
+        // entry, so a body it logs as a KV - the `body` string in
+        // handlers/chat/antigravity_quota_refresh.go, the request-body
+        // `preview` in proxy/gemini.go - arrives with every inner quote
+        // written as backslash + quote. The separator group of
+        // PARAM_PATTERN admits a bare quote only, so the label match never
+        // reaches its own [:=] and the credential - the thing the label
+        // exists to protect - survives on the line the operator shares.
+        val line =
+            """{"time":"2026-12-10T07:11:05Z","level":"WRN","tag":"ag_quota","msg":"quota API non-200","status":429,"body":"{\"error\":\"invalid_grant\",\"client_secret\": \"GOCSPX...cdef\"}"}"""
+
+        val redacted = LogRedactor.redact(line)
+
+        assertFalse("the credential survived the escaped body", redacted.contains("GOCSPX...cdef"))
+        assertTrue("the field name stays so the log reads", redacted.contains("client_secret"))
+        assertTrue("the rest of the line survives", redacted.contains("invalid_grant"))
+        assertTrue("the log record survives", redacted.contains("ag_quota"))
+    }
+
     // --- Negatives: ordinary log content must survive unchanged -------------
 
     @Test

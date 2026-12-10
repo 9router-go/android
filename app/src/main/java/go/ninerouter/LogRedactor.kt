@@ -31,6 +31,13 @@ object LogRedactor {
      * is replaced without eating the rest of the line. The spellings follow
      * the gateway's own detector list, which carries each name with and
      * without `-`/`_` separators.
+     *
+     * The separator in PARAM_PATTERN also admits the escape character the
+     * gateway json logger writes in front of a quote (LOG_FORMAT=json,
+     * internal/log/log.go output() marshals the whole entry), so a body
+     * the gateway logs as a string - the body and preview values in
+     * handlers/chat/antigravity_quota_refresh.go and proxy/gemini.go -
+     * still reaches the label match on its wire text.
      */
     private val SECRET_PARAMS = listOf(
         "key",
@@ -99,9 +106,15 @@ object LogRedactor {
         "-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[A-Za-z0-9+/=\\s:,-\\\\]+-----END [A-Z0-9 ]*PRIVATE KEY-----",
     )
 
+    /**
+     * The optional escape character before each quote is what a JSON
+     * marshaller writes in front of a quote. Without it the separator
+     * group cannot match an escaped quote, so a labelled credential
+     * inside a logged JSON body survives the export or the share.
+     */
     private val PARAM_PATTERN = Regex(
         "(?i)\\b(" + SECRET_PARAMS.joinToString("|") { Regex.escape(it) } +
-            ")([\"']?\\s*[:=]\\s*[\"']?)([^&\\s\"']+)",
+            ")(\\\\?[\"']?\\s*[:=]\\s*\\\\?[\"']?)([^&\\s\"']+)",
     )
 
     /** `Authorization: Bearer …` and friends, in a logged header dump. */
