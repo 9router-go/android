@@ -1712,6 +1712,15 @@ class SettingsFragment : Fragment() {
     internal fun mergeIntoActiveForTest(entry: DataDirEntry) = mergeIntoActive(entry)
 
     /**
+     * The export and restore bodies, reachable without the picker round trip:
+     * both take a document URI whose stream the picker handed the fragment,
+     * and which directory they read and replace does not care where the
+     * stream came from. See mergeIntoActiveForTest.
+     */
+    internal fun exportDatabaseForTest(uri: Uri) = exportDatabase(uri)
+    internal fun restoreDatabaseForTest(uri: Uri) = restoreDatabase(uri)
+
+    /**
      * Writes an archive before dropping the entry.
      *
      * The export runs through the system picker, so the operator chooses where
@@ -1802,9 +1811,26 @@ class SettingsFragment : Fragment() {
      * who holds the handle, and a half-flushed archive is the one failure mode
      * this cannot recover from silently.
      */
+    /**
+     * The directory the gateway's SQLite files live in: the `db` subdirectory
+     * of the data folder, not the data folder itself.
+     *
+     * [DataDirStore.effectiveDir] answers with the data directory - the
+     * folder that also holds `jwt-secret`, `machine-id`, `auth/cli-secret`
+     * and `uploads` - while the gateway resolves its database at
+     * `DATA_DIR/db/data.sqlite` (upstream `internal/config/config.go`). The
+     * two halves of this screen used to hand the data directory straight to
+     * [DataDirBackup]: the export looked for a `data.sqlite` that is not
+     * there and always failed, and a valid restore swapped the whole data
+     * directory aside and deleted it, credentials and uploads included, then
+     * reported success over a database the gateway never reads - the restored
+     * file lands beside `db/`.
+     */
+    private fun activeDbDir(): File = File(dataDirStore.effectiveDir(requireContext()), "db")
+
     private fun exportDatabase(uri: Uri) {
         val context = requireContext()
-        val dbDir = dataDirStore.effectiveDir(context)
+        val dbDir = activeDbDir()
         dataDirStatus.text = getString(R.string.data_dir_exporting)
         runDatabaseIo(
             refusedText = getString(R.string.data_dir_export_failed, "gateway still running"),
@@ -1861,7 +1887,7 @@ class SettingsFragment : Fragment() {
 
     private fun restoreDatabase(uri: Uri) {
         val context = requireContext()
-        val dbDir = dataDirStore.effectiveDir(context)
+        val dbDir = activeDbDir()
         dataDirStatus.text = getString(R.string.data_dir_restoring)
         runDatabaseIo(
             refusedText = getString(R.string.data_dir_restore_failed, "gateway still running"),
