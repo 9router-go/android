@@ -30,6 +30,17 @@ object DataDirBackup {
     /** Files that belong to the database and must travel together. */
     private val DB_FILES = listOf("data.sqlite", "data.sqlite-wal", "data.sqlite-shm")
 
+    /**
+     * The 16 bytes every SQLite database opens with.
+     *
+     * [restore] checks the archive's `data.sqlite` against it. Entry names are
+     * not evidence: an archive is not a 9router backup because of the names it
+     * carries, so the name check alone is what let a renamed text file, a
+     * truncated export or a zero-length entry take the place of the live
+     * database.
+     */
+    private val SQLITE_MAGIC = "SQLite format 3\u0000".toByteArray(Charsets.ISO_8859_1)
+
     /** The outcome of an export or restore, for the caller to report. */
     sealed interface Result {
         /** The archive was written. */
@@ -121,7 +132,13 @@ object DataDirBackup {
                     entry = zip.nextEntry
                 }
             }
-            if (moved == 0 || !File(staging, "data.sqlite").isFile) {
+            // An archive is not a backup because of the names it carries. The
+            // magic read is what keeps the promise this class documents: an
+            // archive that is not a database — a renamed text file, a
+            // truncated export, a zero-length entry — has to leave the live
+            // one alone, and the name check alone swapped all three in.
+            val restoredDb = File(staging, "data.sqlite")
+            if (moved == 0 || !restoredDb.isFile || !restoredDb.beginsWith(SQLITE_MAGIC)) {
                 throw IOException("that file is not a 9router database backup")
             }
             // The live database is replaced wholesale, sidecars included: leaving
@@ -157,5 +174,25 @@ object DataDirBackup {
             staging.deleteRecursively()
             return Result.Failed(e.message ?: e.javaClass.simpleName)
         }
+    }
+
+    /**
+     * True when this file opens with [prefix] - one short read, no parse.
+     *
+     * The read loop rather than `readNBytes`: that is a Java 9 default method
+     * the app's minSdk does not guarantee, and a short read must still answer
+     * "not a database" rather than throw.
+     */
+    private fun File.beginsWith(prefix: ByteArray): Boolean {
+        val head = ByteArray(prefix.size)
+        var read = 0
+        inputStream().use { input ->
+            while (read < head.size) {
+                val n = input.read(head, read, head.size - read)
+                if (n < 0) break
+                read += n
+            }
+        }
+        return read == head.size && head.contentEquals(prefix)
     }
 }

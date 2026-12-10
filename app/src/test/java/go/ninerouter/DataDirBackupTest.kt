@@ -26,6 +26,9 @@ import org.junit.Test
  */
 class DataDirBackupTest {
 
+    /** The 16 bytes a real SQLite database opens with. */
+    private val SQLITE_MAGIC = "SQLite format 3\u0000"
+
     /**
      * A directory unique to this test method.
      *
@@ -42,11 +45,21 @@ class DataDirBackupTest {
     private fun dbDir(dir: File): File {
         val db = File(dir, "db")
         db.mkdirs()
-        File(db, "data.sqlite").writeText("database-bytes")
+        File(db, "data.sqlite").writeText(db("database-bytes"))
         File(db, "data.sqlite-wal").writeText("wal-bytes")
         File(db, "data.sqlite-shm").writeText("shm-bytes")
         return db
     }
+
+    /**
+     * A database file: the magic every SQLite database opens with, then the
+     * bytes this test tells apart.
+     *
+     * [DataDirBackup.restore] reads the magic, so a fixture without it is a
+     * fixture the fixed code refuses - and a restore test that only ever fed
+     * text files under the database names would have kept passing either way.
+     */
+    private fun db(payload: String): String = SQLITE_MAGIC + payload
 
     @Test
     fun `an export carries the database and its WAL sidecar together`() {
@@ -97,7 +110,7 @@ class DataDirBackupTest {
         val result = DataDirBackup.restore(ByteArrayInputStream(archive.toByteArray()), target)
 
         assertEquals(DataDirBackup.Result.Restored, result)
-        assertEquals("database-bytes", File(target, "data.sqlite").readText())
+        assertEquals(db("database-bytes"), File(target, "data.sqlite").readText())
         assertEquals("wal-bytes", File(target, "data.sqlite-wal").readText())
         assertEquals("shm-bytes", File(target, "data.sqlite-shm").readText())
     }
@@ -165,7 +178,7 @@ class DataDirBackupTest {
             zip.write("replaced-secret".toByteArray())
             zip.closeEntry()
             zip.putNextEntry(ZipEntry("data.sqlite"))
-            zip.write("restored".toByteArray())
+            zip.write(db("restored").toByteArray())
             zip.closeEntry()
         }
 
@@ -186,7 +199,7 @@ class DataDirBackupTest {
     @Test
     fun `a restore round-trips a database written by an export`() {
         val source = dbDir(uniqueDir("src4"))
-        File(source, "data.sqlite").writeText("operator-database")
+        File(source, "data.sqlite").writeText(db("operator-database"))
         val archive = ByteArrayOutputStream()
         DataDirBackup.export(source, archive)
 
@@ -194,7 +207,7 @@ class DataDirBackupTest {
         target.mkdirs()
 
         assertEquals(DataDirBackup.Result.Restored, DataDirBackup.restore(ByteArrayInputStream(archive.toByteArray()), target))
-        assertEquals("operator-database", File(target, "data.sqlite").readText())
+        assertEquals(db("operator-database"), File(target, "data.sqlite").readText())
         assertNotNull(ZipInputStream(ByteArrayInputStream(archive.toByteArray())).nextEntry)
     }
 
@@ -224,7 +237,7 @@ class DataDirBackupTest {
             DataDirBackup.Result.Restored,
             DataDirBackup.restore(ByteArrayInputStream(archive.toByteArray()), target),
         )
-        assertEquals("database-bytes", File(target, "data.sqlite").readText())
+        assertEquals(db("database-bytes"), File(target, "data.sqlite").readText())
         assertEquals("wal-bytes", File(target, "data.sqlite-wal").readText())
         assertEquals("shm-bytes", File(target, "data.sqlite-shm").readText())
     }
@@ -257,7 +270,7 @@ class DataDirBackupTest {
             DataDirBackup.Result.Restored,
             DataDirBackup.restore(ByteArrayInputStream(archive.toByteArray()), target),
         )
-        assertEquals("database-bytes", File(target, "data.sqlite").readText())
+        assertEquals(db("database-bytes"), File(target, "data.sqlite").readText())
         assertEquals("wal-bytes", File(target, "data.sqlite-wal").readText())
         assertEquals("shm-bytes", File(target, "data.sqlite-shm").readText())
     }
