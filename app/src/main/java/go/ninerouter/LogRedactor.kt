@@ -85,9 +85,18 @@ object LogRedactor {
      * cannot bridge a repeated BEGIN header. The label class is `*`, not the
      * gateway's `+`, because OpenSSL's default PKCS#8 form is the bare
      * `PRIVATE KEY`.
+     *
+     * The body class also admits the backslash, which a raw multi-line block
+     * never carries: a log line is one physical line, and Go's JSON marshaller
+     * (LOG_FORMAT=json) escapes every newline inside a string as the two
+     * characters backslash + `n`. Without the backslash in the class the match
+     * stops at the first escape, the label match then stops at the space
+     * inside the BEGIN header, and the base64 body survives on the line the
+     * operator shares. The gateway's own detector never sees this shape - it
+     * walks decoded JSON strings; the redactor walks the wire text.
      */
     private val PEM_KEY = Regex(
-        "-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[A-Za-z0-9+/=\\s:,-]+-----END [A-Z0-9 ]*PRIVATE KEY-----",
+        "-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[A-Za-z0-9+/=\\s:,-\\\\]+-----END [A-Z0-9 ]*PRIVATE KEY-----",
     )
 
     private val PARAM_PATTERN = Regex(

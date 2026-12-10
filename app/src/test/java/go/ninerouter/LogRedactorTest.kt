@@ -246,6 +246,28 @@ class LogRedactorTest {
         assertTrue("the rest of the body survives", redacted.contains("service_account"))
     }
 
+    @Test
+    fun `a json-escaped pem block in a one-line logged body is masked whole`() {
+        // A log line is one physical line. Go's JSON marshaller never writes a
+        // raw newline inside a string, and org.json escapes it the same way,
+        // so a service-account key in a logged body (LOG_FORMAT=json, or any
+        // JSON-shaped line) carries its PEM with literal `\n` two-character
+        // escapes instead of real newlines. The redactor sees that wire text,
+        // not the decoded JSON: the block class does not admit the backslash,
+        // so it stops at the first escape, the label match then stops at the
+        // space inside the BEGIN header, and the base64 body - the credential
+        // itself - survives on the line the operator shares.
+        val line =
+            "{\"type\": \"service_account\", \"private_key\": \"-----BEGIN PRIVATE KEY-----\\nMIIEowIBAAKCAQEA7Z1k\\n-----END PRIVATE KEY-----\"}"
+
+        val redacted = LogRedactor.redact(line)
+
+        assertFalse("the base64 body is the credential", redacted.contains("MIIEowIBAAKCAQEA7Z1k"))
+        assertFalse("no delimiter fragment survives", redacted.contains("-----"))
+        assertTrue("the field name stays so the log reads", redacted.contains("private_key"))
+        assertTrue("the rest of the body survives", redacted.contains("service_account"))
+    }
+
     // --- Negatives: ordinary log content must survive unchanged -------------
 
     @Test
