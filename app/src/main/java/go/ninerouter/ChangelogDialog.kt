@@ -272,10 +272,24 @@ class ChangelogDialog : DialogFragment() {
      * script tag there is one more origin the WebView can refuse; 46 KB
      * inlined is smaller than the page's patience for a second round trip.
      */
-    private fun pageHtml(isDark: Boolean): String {
-        val marked = requireContext().assets.open("marked.min.js")
+    private fun pageHtml(isDark: Boolean): String = changelogPageHtml(
+        isDark,
+        requireContext().assets.open("marked.min.js")
             .use { it.bufferedReader().readText() }
-            .replace("</script", "<\\/script")
+            .replace("</script", "<\\/script"),
+    )
+
+    /**
+     * The modal's page as a pure function of the markdown engine ([marked])
+     * and the theme.
+     *
+     * Pure so a JVM test can build it without a WebView: the page carries
+     * the JavaScript this dialog drives through `evaluateJavascript`, and a
+     * syntax error in that script fails *silently* - the modal comes back
+     * blank and nothing on the device reports it. The check lives in
+     * `ChangelogPageScriptTest`.
+     */
+    internal fun changelogPageHtml(isDark: Boolean, marked: String): String {
         val vars = if (isDark) {
             "--surface-2:#303030; --border-subtle:#2a2a2a; --text:#ededed; --muted:#9ca3af; --bg:#1a1a1a;"
         } else {
@@ -332,7 +346,7 @@ class ChangelogDialog : DialogFragment() {
                     lastHtml = content.innerHTML;
                     current = 0;
                     marks = [];
-                catch (e) {
+                } catch (e) {
                     content.innerHTML = '<pre style="color:#cf222e">' +
                         ('marked: ' + (typeof marked) + ' :: ' + e + '\n') +
                         ('md len: ' + (md ? md.length : 0)) + '</pre>';
