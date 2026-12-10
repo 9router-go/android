@@ -916,13 +916,15 @@ class ReachabilitySection(
             return
         }
         scope.launch {
-            if (identity.requireLogin || identity.requireApiKey) {
-                val gate = settingsStore.save(
-                    linkedMapOf(
-                        "requireLogin" to identity.requireLogin,
-                        "requireApiKey" to identity.requireApiKey,
-                    ),
-                )
+            // The gate first, because a restore that starts a tunnel the
+            // gateway will not expose is a restore that looks done and is
+            // not. [importGateChanges] decides what may be written: a switch
+            // enters the write only when the backup says the tunnel ran with
+            // it on, so an import lifts the gate and never lowers it, and an
+            // empty map leaves this gateway's own switches standing.
+            val gateChanges = importGateChanges(identity)
+            if (gateChanges.isNotEmpty()) {
+                val gate = settingsStore.save(gateChanges)
                 if (gate.isFailure) {
                     Toast.makeText(host, R.string.tunnel_import_gate_failed, Toast.LENGTH_LONG).show()
                     return@launch
@@ -1217,6 +1219,30 @@ class ReachabilitySection(
          */
         fun workerUrlFieldShown(checkedId: Int): Boolean =
             R.id.field_worker_url_layout in modeFields(checkedId)
+
+        /**
+         * The safety switches an import may write, and only those the backup
+         * says the tunnel ran with on.
+         *
+         * A backup document is not a settings snapshot: it is the record of
+         * what one gateway needed to publish its tunnel, so its `false`
+         * fields describe a switch that was off on the *source* gateway.
+         * Writing them back turned the destination's live gates off — the
+         * gateway's own tunnel gate (`tunnelSafetyGate`,
+         * internal/handlers/dashboard/tunnel.go) then refuses the very enable
+         * this import issues, and a dashboard left with `requireLogin` off is
+         * open to anyone who can reach it. An import's job is to lift the
+         * gate far enough for the tunnel to start, never to lower it, so a
+         * switch enters the map only when the backup says it was on.
+         *
+         * An empty map — a backup that ran with neither switch on — writes
+         * nothing at all and leaves this gateway's own switches standing.
+         */
+        fun importGateChanges(identity: TunnelBackup.Identity): Map<String, Boolean> =
+            linkedMapOf<String, Boolean>().apply {
+                if (identity.requireLogin) put("requireLogin", true)
+                if (identity.requireApiKey) put("requireApiKey", true)
+            }
 
         /**
          * Which fields the chosen Cloudflare mode shows.
