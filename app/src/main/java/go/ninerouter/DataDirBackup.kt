@@ -33,13 +33,17 @@ object DataDirBackup {
     /**
      * The 16 bytes every SQLite database opens with.
      *
-     * [restore] checks the archive's `data.sqlite` against it. Entry names are
-     * not evidence: an archive is not a 9router backup because of the names it
-     * carries, so the name check alone is what let a renamed text file, a
-     * truncated export or a zero-length entry take the place of the live
-     * database.
+     * [restore] checks the archive's `data.sqlite` against it, but the magic
+     * is not the check: entry names are not evidence either, and neither is
+     * a magic-only read - an archive is not a 9router backup because of the
+     * names it carries or the 16 bytes it opens with, which is what let a
+     * renamed text file, a truncated export or a zero-length entry take the
+     * place of the live database.
      */
     private val SQLITE_MAGIC = "SQLite format 3\u0000".toByteArray(Charsets.ISO_8859_1)
+
+    /** The fixed-size header every SQLite database carries in its first page. */
+    private const val HEADER_SIZE = 100
 
     /** The outcome of an export or restore, for the caller to report. */
     sealed interface Result {
@@ -132,13 +136,14 @@ object DataDirBackup {
                     entry = zip.nextEntry
                 }
             }
-            // An archive is not a backup because of the names it carries. The
-            // magic read is what keeps the promise this class documents: an
-            // archive that is not a database — a renamed text file, a
-            // truncated export, a zero-length entry — has to leave the live
-            // one alone, and the name check alone swapped all three in.
+            // An archive is not a backup because of the names it carries, and
+            // it is not one because of the 16 bytes it opens with either. The
+            // header read is what keeps the promise this class documents: an
+            // archive that is not a database - a renamed text file, a
+            // truncated export, a zero-length entry - has to leave the live
+            // one alone, and the name-or-magic checks swapped all three in.
             val restoredDb = File(staging, "data.sqlite")
-            if (moved == 0 || !restoredDb.isFile || !restoredDb.beginsWith(SQLITE_MAGIC)) {
+            if (moved == 0 || !restoredDb.isFile || !restoredDb.isDatabase()) {
                 throw IOException("that file is not a 9router database backup")
             }
             // The live database is replaced wholesale, sidecars included: leaving
@@ -175,6 +180,53 @@ object DataDirBackup {
             return Result.Failed(e.message ?: e.javaClass.simpleName)
         }
     }
+
+    /**
+     * True when this file is a self-consistent SQLite database, not just a
+     * file that opens with the magic.
+     *
+     * The magic read proved the first 16 bytes and nothing else: a download
+     * that stopped after the first page, or a copy truncated on the way out
+     * of the phone, opens with the same magic and restored over the live
+     * database as a "Restored". The page size and the in-header page count
+     * are what make that visible - a database file is exactly
+     * page-size × page-count bytes when those counts are valid, and
+     * page-aligned when they are not.
+     */
+    private fun File.isDatabase(): Boolean {
+        if (!beginsWith(SQLITE_MAGIC)) return false
+        val header = ByteArray(HEADER_SIZE)
+        var read = 0
+        inputStream().use { input ->
+            while (read < HEADER_SIZE) {
+                val n = input.read(header, read, HEADER_SIZE - read)
+                if (n < 0) break
+                read += n
+            }
+        }
+        if (read < HEADER_SIZE) return false
+        val pageSize = be16(header, 16).let { if (it == 1) 65536 else it }
+        if (pageSize < 512 || pageSize > 65536 || pageSize and (pageSize - 1) != 0) return false
+        val pageCount = be32(header, 28)
+        return if (be32(header, 24) == be32(header, 92) && pageCount > 0) {
+            // The change counter matches version-valid-for, so the in-header
+            // size is authoritative: a file shorter than it is truncated.
+            length() == pageSize * pageCount
+        } else {
+            // Legacy header, the count is not maintained: page alignment is
+            // all that can be asked of it.
+            length() >= pageSize && length() % pageSize == 0L
+        }
+    }
+
+    private fun be16(bytes: ByteArray, offset: Int): Int =
+        ((bytes[offset].toInt() and 0xFF) shl 8) or (bytes[offset + 1].toInt() and 0xFF)
+
+    private fun be32(bytes: ByteArray, offset: Int): Long =
+        ((bytes[offset].toInt() and 0xFF).toLong() shl 24) or
+            ((bytes[offset + 1].toInt() and 0xFF).toLong() shl 16) or
+            ((bytes[offset + 2].toInt() and 0xFF).toLong() shl 8) or
+            (bytes[offset + 3].toInt() and 0xFF).toLong()
 
     /**
      * True when this file opens with [prefix] - one short read, no parse.

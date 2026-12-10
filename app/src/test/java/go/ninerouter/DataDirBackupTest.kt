@@ -55,11 +55,25 @@ class DataDirBackupTest {
      * A database file: the magic every SQLite database opens with, then the
      * bytes this test tells apart.
      *
-     * [DataDirBackup.restore] reads the magic, so a fixture without it is a
-     * fixture the fixed code refuses - and a restore test that only ever fed
-     * text files under the database names would have kept passing either way.
+     * [DataDirBackup.restore] reads the header, not the magic alone, so a
+     * fixture without a self-consistent one is a fixture the fixed code
+     * refuses - and a restore test that only ever fed magic-plus-text under
+     * the database names would have kept passing either way.
      */
-    private fun db(payload: String): String = SQLITE_MAGIC + payload
+    private fun db(payload: String, pages: Int = 1): String {
+        val head = ByteArray(512 * pages)
+        SQLITE_MAGIC.toByteArray(Charsets.ISO_8859_1).copyInto(head)
+        head[16] = 0x02 // page size 512, big-endian
+        head[17] = 0x00
+        head[27] = 0x01 // change counter
+        head[28] = (pages shr 24).toByte()
+        head[29] = (pages shr 16).toByte()
+        head[30] = (pages shr 8).toByte()
+        head[31] = pages.toByte() // in-header database size in pages
+        head[95] = 0x01 // version-valid-for, so that size is authoritative
+        payload.toByteArray(Charsets.UTF_8).copyInto(head, 100)
+        return String(head, Charsets.ISO_8859_1)
+    }
 
     @Test
     fun `an export carries the database and its WAL sidecar together`() {
