@@ -34,6 +34,20 @@ import okhttp3.Request
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.File
+import java.util.Locale
+
+/**
+ * The ` (67.2 MB)` size suffix of an update's status line, or null when the
+ * feed reported no size.
+ *
+ * Locale.US on purpose. The no-locale `String.format` extension resolves
+ * against `Locale.getDefault()`, and a phone whose locale writes `42,5` for
+ * `42.5` (de, fr, id — most of the world) spelled the update's size with a
+ * comma beside the US-dot figure every other card on the same screen draws.
+ * Pinned by `UpdateSizeLocaleTest`, which runs under a German default locale.
+ */
+internal fun updateSizeSuffix(sizeBytes: Long): String? =
+    if (sizeBytes > 0) String.format(Locale.US, " (%.1f MB)", sizeBytes / 1_000_000.0) else null
 
 /**
  * The native settings and control screen.
@@ -820,10 +834,9 @@ class SettingsFragment : Fragment() {
                 is UpdateCheck.BinaryOnly -> {
                     pendingBinary = result
                     updateBinaryButton.visibility = View.VISIBLE
-                    val sizeMb = result.sizeBytes / 1_000_000.0
                     updateStatus.text = buildString {
                         append(getString(R.string.update_binary_title, result.version))
-                        if (result.sizeBytes > 0) append(" (%.1f MB)".format(sizeMb))
+                        updateSizeSuffix(result.sizeBytes)?.let { append(it) }
                     }
                 }
                 is UpdateCheck.Available -> {
@@ -837,10 +850,9 @@ class SettingsFragment : Fragment() {
 
 
     private fun offerUpdate(update: UpdateCheck.Available) {
-        val sizeMb = update.sizeBytes / 1_000_000.0
         updateStatus.text = buildString {
             append(getString(R.string.update_apk_available, update.version))
-            if (update.sizeBytes > 0) append(" (%.1f MB)".format(sizeMb))
+            updateSizeSuffix(update.sizeBytes)?.let { append(it) }
             append(".\n")
             if (update.sha256 == null) {
                 append("\n\n")
