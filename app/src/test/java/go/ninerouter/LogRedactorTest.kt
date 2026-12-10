@@ -122,6 +122,57 @@ class LogRedactorTest {
         assertTrue(redacted.contains("Bearer"))
     }
 
+    @Test
+    fun `a bearer value broken across a json escape is masked whole`() {
+        // A log line is one physical line. The gateway json logger
+        // (LOG_FORMAT=json, internal/log/log.go output() marshals the
+        // whole entry) writes a newline inside a logged string as the
+        // two characters backslash + `n`, and the redactor walks that
+        // wire text, not the decoded string - the same reason
+        // PEM_KEY's body class and PARAM_PATTERN's separator admit the
+        // backslash. The bearer value class did not, so the match
+        // stopped at the escape and the tail of the value - the
+        // credential - survived on the line the operator shares.
+        val line =
+            """{"level":"INFO","tag":"proxy","msg":"upstream auth","headers":"Authorization\": \"Bearer eyJhbGciOiJSUzI1NiIsImtpZCI6IjEyMyJ9\n.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abcdef0123456789\"}"""
+
+        val redacted = LogRedactor.redact(line)
+
+        assertFalse(
+            "the bearer tail survived the escaped value",
+            redacted.contains("eyJzdWIiOiIxMjM0NTY3ODkwIn0.abcdef0123456789"),
+        )
+        assertTrue(
+            "the scheme stays so the header still reads",
+            redacted.contains("Bearer"),
+        )
+        assertTrue(
+            "the rest of the record survives",
+            redacted.contains("upstream auth"),
+        )
+    }
+
+    @Test
+    fun `a bearer token carrying the gateway tilde is masked whole`() {
+        // The gateway is the contract: its own `bearerTokenRe`
+        // (internal/guardrails/detectors.go:183) admits `~` in the value
+        // class. AUTH_HEADER omitted it, so a live token carrying one
+        // had its head replaced and its tail written to the shared log
+        // verbatim.
+        val line = "Authorization: Bearer ab12cd34ef56gh78ij90~kl12mn34op56qr78st90"
+
+        val redacted = LogRedactor.redact(line)
+
+        assertFalse(
+            "the token tail survived the mask",
+            redacted.contains("kl12mn34op56qr78st90"),
+        )
+        assertTrue(
+            "the scheme stays so the header still reads",
+            redacted.contains("Bearer"),
+        )
+    }
+
     // --- Body shapes: a logged request body ---------------------------------
 
     @Test

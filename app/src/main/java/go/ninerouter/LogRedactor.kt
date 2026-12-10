@@ -117,8 +117,30 @@ object LogRedactor {
             ")(\\\\?[\"']?\\s*[:=]\\s*\\\\?[\"']?)([^&\\s\"']+)",
     )
 
-    /** `Authorization: Bearer …` and friends, in a logged header dump. */
-    private val AUTH_HEADER = Regex("(?i)\\b(bearer\\s+)[A-Za-z0-9._\\-+/=]{8,}")
+    /**
+     * `Authorization: Bearer ***` and friends, in a logged header dump.
+     *
+     * The value class is the gateway's own `bearerTokenRe`
+     * (internal/guardrails/detectors.go:183), so `~` is admitted: a token
+     * carrying one had its head replaced and its tail written to the
+     * shared log verbatim.
+     *
+     * The class also admits the escapes the gateway's json logger writes
+     * inside a logged string (LOG_FORMAT=json, internal/log/log.go
+     * output() marshals the whole entry, so a newline is the two
+     * characters backslash + `n`). The redactor walks that wire text, not
+     * the decoded string - the same reason PEM_KEY's body class and
+     * PARAM_PATTERN's separator admit the backslash - so a bearer value an
+     * escape broke in two is one credential and only the whole of it is
+     * masked; without the escape in the class the match stopped at it and
+     * the tail survived. The escaped quote that ends the value stays out
+     * of the class on purpose: the mask stops before it, so an exported
+     * record keeps its JSON shape instead of swallowing the closing
+     * delimiter.
+     */
+    private val AUTH_HEADER = Regex(
+        "(?i)\\b(bearer\\s+)(?:[A-Za-z0-9._~+/=-]|\\\\[ntr]){8,}"
+    )
 
     /**
      * A provider key that appears bare, e.g. `AIza…` or `sk-…`.
