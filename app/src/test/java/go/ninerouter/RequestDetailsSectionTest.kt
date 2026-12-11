@@ -237,4 +237,36 @@ class RequestDetailsSectionTest {
         check(RequestDetailSheet.formatDuration(4820) == "4.8 s") { "4820 ms" }
         check(RequestDetailSheet.formatDuration(null) == "—") { "absent duration" }
     }
+
+    /**
+     * The row's counts keep US grouping whatever locale the phone is in.
+     *
+     * The three string resources this row reads spell their numbers `%,d`. The
+     * comma flag is *locale-sensitive*: `Resources.getString(id, args)` formats
+     * through the configuration locale, so on a German phone `4,820` comes out
+     * `4.820` and `1,200` comes out `1.200`. Every other figure beside them on
+     * the same second line is already US-pinned — the cost goes through
+     * `String.format(Locale.US, "%.4f", …)` — so the row read two number
+     * conventions at once: `1.200 in · 300 out · $0.0123`. de, fr, id, ru and
+     * most of Europe write a comma decimal and a dot group separator, which is
+     * most of the world; an en_US device never saw it, which is why it shipped.
+     *
+     * Proven under the German resource configuration, where the old row read
+     * `4.820 ms`.
+     */
+    @Test
+    @Config(qualifiers = "de-rDE")
+    fun `the row's counts keep US grouping on a comma-decimal phone`() {
+        val page = RequestDetailsPage.from(envelope())
+        val card = card()
+        section(card, {}).render(page)
+
+        val list = card.findViewById<LinearLayout>(R.id.request_details_list)
+        val first = list.getChildAt(0) as LinearLayout
+        val meta = (first.getChildAt(1) as TextView).text.toString()
+
+        check(meta.contains("4,820 ms")) { "row duration: $meta" }
+        check(meta.contains("1,200 in · 300 out")) { "row tokens: $meta" }
+        check(meta.contains("40 tokens saved")) { "saved badge: $meta" }
+    }
 }
