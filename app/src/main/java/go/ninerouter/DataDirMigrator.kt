@@ -108,6 +108,25 @@ object DataDirMigrator {
         val moved = mutableListOf<String>()
         val written = mutableListOf<Written>()
         try {
+            // A spelling is not a place. Two paths that are different strings
+            // can resolve to one directory - `/sdcard` is a symlink to
+            // `/storage/emulated/0` - and the check above, being a string
+            // compare, cannot see that. The caller deletes the source after a
+            // Moved, so two spellings of one directory make that delete
+            // destroy the installation the operator just switched to; worse,
+            // the copy itself copies every file onto itself through the
+            // second spelling, which truncates it to zero bytes and then
+            // copies nothing back. A destination nested inside the source is
+            // the same disaster through the same caller. Both are resolved
+            // paths here, so the guard holds for the place, not the spelling.
+            val fromResolved = from.canonicalFile
+            val toResolved = to.canonicalFile
+            if (fromResolved == toResolved) {
+                return Result.Failed("the source and destination are the same directory")
+            }
+            if (toResolved.path.startsWith(fromResolved.path + File.separator)) {
+                return Result.Failed("the destination is inside the source directory")
+            }
             if (!sourceDb.isDirectory) {
                 // A folder that was picked but never used. There is nothing to
                 // carry over, and saying so is better than silently creating an
