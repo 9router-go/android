@@ -106,12 +106,16 @@ data class TunnelModel(
          * trimmed: `router` and `redfox` are real identities that happen to
          * start with r, and renaming them to `outer`/`edfox` would silently
          * point a buyer at a different tunnel.
+         *
+         * A single strip, not a loop: the loop form trimmed *every* leading r,
+         * so an id that genuinely begins with two (`rrbuyer`) was stored as
+         * `buyer` and its public address moved from `rrrbuyer.abc-tunnel.us`
+         * to `rbuyer.abc-tunnel.us` — a different tunnel, silently.
          */
         fun resolveShortId(custom: String): String {
-            var trimmed = custom.lowercase().trim()
-            while (trimmed.length > 3 && trimmed.startsWith("r")) {
-                trimmed = trimmed.substring(1)
-            }
+            val lower = custom.lowercase().trim()
+            val trimmed =
+                if (lower.length > 3 && lower.startsWith("r")) lower.substring(1) else lower
             return if (isValid(trimmed)) trimmed else generateShortId()
         }
 
