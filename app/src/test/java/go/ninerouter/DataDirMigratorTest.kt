@@ -148,9 +148,25 @@ class DataDirMigratorTest {
 
     @Test
     fun `switching to the same folder is not a move`() {
-        val dir = installation(File(root, "src"))
+        val same = installation(File(root, "src"))
 
-        assertEquals(Result.Moved, DataDirMigrator.migrate(dir, dir))
+        // A no-op has to answer like one. It used to answer Moved, and every
+        // caller's Moved branch believes it: runMigration deletes the "source"
+        // after a successful move, which here is the destination itself - the
+        // active installation, machine-id and CLI secret included - removed
+        // under a "Switched" report on the status line.
+        val outcome = when (DataDirMigrator.migrate(same, same)) {
+            is Result.Moved -> "Moved"
+            is Result.NothingToMove -> "NothingToMove"
+            is Result.Failed -> "Failed"
+        }
+        assertEquals("Failed", outcome)
+        // Nothing happened, and the directory is whole.
+        assertEquals("database", File(same, "db/data.sqlite").readText())
+        assertEquals("wal", File(same, "db/data.sqlite-wal").readText())
+        assertEquals("secret", File(same, "auth/cli-secret").readText())
+        assertEquals("machine", File(same, "machine-id").readText())
+        assertEquals("<svg/>", File(same, "uploads/logo.svg").readText())
     }
 
     @Test
