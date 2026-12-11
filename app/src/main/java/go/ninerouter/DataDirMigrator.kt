@@ -96,7 +96,14 @@ object DataDirMigrator {
      * needs a sentence, not a stack trace.
      */
     fun migrate(from: File, to: File): Result {
-        if (from == to) return Result.Moved
+        if (from == to) {
+            // A directory moved onto itself has not moved, and the callers
+            // believe a Moved: SettingsFragment.runMigration deletes the
+            // "source" in its Moved branch, which here is the destination
+            // itself - the live installation. Refuse, so the failure mode
+            // stays "nothing happened".
+            return Result.Failed("the source and destination are the same directory")
+        }
         val sourceDb = File(from, "db")
         val moved = mutableListOf<String>()
         val written = mutableListOf<Written>()
