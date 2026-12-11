@@ -612,11 +612,11 @@
 <string name="request_details_retry">Try again</string>
 <string name="request_details_count_page">%1$d of %2$d</string>
 <string name="request_details_count_all">%1$d requests</string>
-<string name="request_details_ms">%1$,d ms</string>
-<string name="request_details_tokens">%1$,d in · %2$,d out</string>
+<string name="request_details_ms">%1$s ms</string>
+<string name="request_details_tokens">%1$s in · %2$s out</string>
 <string name="request_details_cost">$%1$s</string>
 <string name="request_details_loop">loop warning</string>
-<string name="request_details_saved">%1$,d tokens saved</string>
+<string name="request_details_saved">%1$s tokens saved</string>
 <!--
       The detail sheet: the full payload the list endpoint omits, one
       label per value, absent values carried as no row at all rather than a

@@ -108,14 +108,14 @@ class RequestDetailsSection(
         val status = row.statusLabel()
         if (status.isNotEmpty()) parts.add(status)
         if (row.durationMs > 0) {
-            parts.add(context.getString(R.string.request_details_ms, row.durationMs))
+            parts.add(context.getString(R.string.request_details_ms, usGroup(row.durationMs)))
         }
         if (row.promptTokens > 0 || row.completionTokens > 0) {
             parts.add(
                 context.getString(
                     R.string.request_details_tokens,
-                    row.promptTokens,
-                    row.completionTokens,
+                    usGroup(row.promptTokens),
+                    usGroup(row.completionTokens),
                 ),
             )
         }
@@ -126,8 +126,24 @@ class RequestDetailsSection(
         }
         if (row.loopWarning) parts.add(context.getString(R.string.request_details_loop))
         if (row.savedTokens > 0) {
-            parts.add(context.getString(R.string.request_details_saved, row.savedTokens))
+            parts.add(context.getString(R.string.request_details_saved, usGroup(row.savedTokens)))
         }
         return parts.joinToString(" · ")
     }
 }
+
+/**
+ * A whole count in US grouping, the convention every other figure in this app
+ * is drawn with.
+ *
+ * The `%,d` flag in a string resource is locale-sensitive: `getString(id, args)`
+ * formats through the resource configuration's locale, so on a phone whose
+ * locale writes the group separator as a dot (de, fr, id, ru, most of Europe —
+ * most of the world) `%,d` spelled `1.200` beside a US-pinned `$0.0123` on the
+ * same row: one line, two number conventions. An en_US device never saw it,
+ * which is why it shipped.
+ *
+ * Grouping happens here rather than in the resource, and the resources carry
+ * `%1$s` — which pins the separator no matter what locale reads the string.
+ */
+internal fun usGroup(value: Long): String = String.format(Locale.US, "%,d", value)
