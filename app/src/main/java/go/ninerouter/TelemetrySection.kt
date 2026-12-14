@@ -76,17 +76,14 @@ class TelemetrySection(
      * `java.lang.Process.pid()` only exists from API 33 and this app supports
      * 29, so the field is read directly: `ProcessImpl` has carried `pid` as an
      * int field since it was written, and it is a library class that R8 does
-     * not rename. The call is guarded rather than assumed - a device whose
+     * not rename. The field is resolved once for the process, not per call —
+     * the poller runs at 1Hz and the lookup is invariant. A device whose
      * implementation differs gets a null, which the host screen renders as a
      * dash, rather than a crash.
      */
     private fun pidOf(process: java.lang.Process): Int? {
-        runCatching {
-            val field = process.javaClass.getDeclaredField("pid")
-            field.isAccessible = true
-            return field.getInt(process)
-        }
-        return null
+        val field = PID_FIELD ?: return null
+        return runCatching { field.getInt(process) }.getOrNull()
     }
 
     private fun read(): Telemetry {
@@ -110,15 +107,11 @@ class TelemetrySection(
      */
     private fun readRss(pid: Int): Long? {
         val statm = runCatching { File("/proc/$pid/statm").readText() }.getOrNull() ?: return null
-        val fields = statm.trim().split(Regex("\\s+"))
+        val fields = statm.trim().split(WHITESPACE)
         if (fields.size < 2) return null
         val residentPages = fields[1].toLongOrNull() ?: return null
-        return residentPages * pageSize()
+        return residentPages * PAGE_SIZE
     }
-
-    private fun pageSize(): Long =
-        runCatching { android.system.Os.sysconf(android.system.OsConstants._SC_PAGESIZE) }
-            .getOrDefault(4096L)
 
     /**
      * CPU used by the child as a percentage of one core, since it started.
@@ -135,7 +128,7 @@ class TelemetrySection(
         // the split is anchored after the closing paren rather than by index.
         val afterComm = stat.substringAfter(')', "").trim()
         if (afterComm.isEmpty()) return null
-        val fields = afterComm.split(Regex("\\s+"))
+        val fields = afterComm.split(WHITESPACE)
         // After `comm`, the stat fields are state(3) ... utime(14) stime(15).
         // fields[0] is state, so utime is index 11 and stime index 12.
         if (fields.size < 13) return null
@@ -146,13 +139,9 @@ class TelemetrySection(
         val elapsedMs = SystemClock.elapsedRealtime() - startTicks
         if (elapsedMs <= 0L) return null
         val totalTicks = utime + stime
-        val cpuMs = totalTicks * (1000L / clockTicks())
+        val cpuMs = totalTicks * (1000L / CLK_TCK)
         return (cpuMs.toDouble() / elapsedMs.toDouble()) * 100.0
     }
-
-    private fun clockTicks(): Long =
-        runCatching { android.system.Os.sysconf(android.system.OsConstants._SC_CLK_TCK) }
-            .getOrDefault(100L)
 
     /**
      * Paints one reading as three label/value rows in [list].
@@ -240,5 +229,30 @@ class TelemetrySection(
             // totalPss is in KB.
             stats.firstOrNull()?.totalPss?.times(1024L) ?: 0L
         }.getOrDefault(0L)
+    }
+
+    /**
+     * Everything the 1Hz poller re-reads that cannot change while the app
+     * lives: the child's `pid` field, the whitespace pattern `/proc` splits
+     * on, and the two kernel constants. Each was a per-sample reflection
+     * lookup, regex compile or `sysconf` pair, and none of them is allowed to
+     * vary, so they are resolved once.
+     */
+    private companion object {
+        val WHITESPACE = Regex("""\s+""")
+
+        val PID_FIELD: java.lang.reflect.Field? = runCatching {
+            Class.forName("java.lang.ProcessImpl")
+                .getDeclaredField("pid")
+                .apply { isAccessible = true }
+        }.getOrNull()
+
+        val PAGE_SIZE: Long = runCatching {
+            android.system.Os.sysconf(android.system.OsConstants._SC_PAGESIZE)
+        }.getOrDefault(4096L)
+
+        val CLK_TCK: Long = runCatching {
+            android.system.Os.sysconf(android.system.OsConstants._SC_CLK_TCK)
+        }.getOrDefault(100L)
     }
 }

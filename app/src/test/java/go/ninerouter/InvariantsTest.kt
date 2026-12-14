@@ -150,4 +150,33 @@ class InvariantsTest {
             BuildConfig.GATEWAY_VERSION.isNotBlank(),
         )
     }
+
+    /**
+     * The telemetry poller runs at 1Hz, and its per-sample lookups used to
+     * re-resolve what cannot change while the app lives: a reflection field
+     * lookup, two regex compiles, two `sysconf` pairs.
+     */
+    @Test
+    fun `telemetry resolves its invariants once, not per sample`() {
+        var dir: File? = File("").absoluteFile
+        while (dir != null && !File(dir, "src/main/java/go/ninerouter/TelemetrySection.kt").isFile) {
+            dir = dir.parentFile
+        }
+        val source = File(
+            dir ?: error("cannot find the module source tree from " + File("").absolutePath),
+            "src/main/java/go/ninerouter/TelemetrySection.kt",
+        ).readText()
+
+        val hits = Regex("""Regex\(""").findAll(source).count()
+        assertTrue(
+            "Regex( must be compiled once in the companion, not per sample; found $hits",
+            hits <= 1,
+        )
+        val line = source.lineSequence().first { it.contains("Regex(") }
+        assertTrue(
+            "the lone Regex( must be a property declaration, not a statement in a " +
+                "function body: ${line.trim()}",
+            Regex("""^\s*(?:private )?val \w+ = Regex\(""").containsMatchIn(line),
+        )
+    }
 }
