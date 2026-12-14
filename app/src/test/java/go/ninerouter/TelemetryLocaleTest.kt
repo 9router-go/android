@@ -32,14 +32,45 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34])
 class TelemetryLocaleTest {
 
+    /** The default this class found, restored on teardown. */
+    private var previousDefault: Locale = Locale.getDefault()
+
     @Before
     fun commaLocale() {
+        // Every test class in this module shares one JVM, so the default in
+        // force when this class runs is a side effect of which classes ran
+        // before it - not US. Capture it, or teardown would hand the next
+        // class a locale this one chose.
+        previousDefault = Locale.getDefault()
         Locale.setDefault(Locale.GERMANY)
     }
 
     @After
     fun restoreLocale() {
-        Locale.setDefault(Locale.US)
+        Locale.setDefault(previousDefault)
+    }
+
+    /**
+     * The teardown restores the default this class found, not a hardcoded US.
+     *
+     * Every test class in the module shares one JVM, so "restore US" is right
+     * only when the JVM started in US: a run with `-Duser.language=id`, or
+     * any class that ran before this one and left its own default, would have
+     * that default silently overwritten here. The captured value is the only
+     * correct one to put back.
+     */
+    @Test
+    fun `the locale teardown restores the captured default`() {
+        // A default this class did not choose, standing in for whatever the
+        // shared JVM carries when this class runs.
+        Locale.setDefault(Locale.JAPAN)
+        val before = Locale.getDefault()
+
+        commaLocale()
+        assertEquals(Locale.GERMANY, Locale.getDefault())
+
+        restoreLocale()
+        assertEquals(before, Locale.getDefault())
     }
 
     @Test
