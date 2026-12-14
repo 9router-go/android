@@ -917,23 +917,55 @@ class SettingsFragment : Fragment() {
                     // and GatewayService.restart(requireContext()) threw on a
                     // detached fragment.
                     val outcome = InAppUpdater(appContext).downloadAndStageBinary(update)
-                    val aftermath = stagedBinaryAftermath(view != null, outcome.isSuccess)
-                    if (aftermath.restart) GatewayService.restart(appContext)
-                    if (!aftermath.draw) return@launch
-                    updateBinaryButton.isEnabled = true
-                    updateStatus.text = outcome.fold(
-                        onSuccess = {
-                            pendingBinary = null
-                            updateBinaryButton.visibility = View.GONE
-                            getString(R.string.update_binary_staged, update.version)
-                        },
-                        onFailure = { getString(R.string.update_binary_failed, it.message) },
-                    )
-                    if (outcome.isSuccess) GatewayService.restart(appContext)
+                    applyStagedBinary(appContext, update, outcome)
                 }
             }
             .setNegativeButton(R.string.update_action_later, null)
             .show()
+    }
+
+    /**
+     * Applies a staged binary: one restart, then the drawing the outcome earns.
+     *
+     * The restart is [stagedBinaryAftermath]'s and only the aftermath's: the
+     * staged binary has to take effect whether or not the view survived the
+     * download, which is why it runs through the app context. It used to be
+     * issued twice for one staged binary — once on the aftermath and once
+     * again on `outcome.isSuccess` — and the second command killed the child
+     * the first had just started, cutting the in-flight requests and SQLite
+     * writes the restart itself was meant to preserve.
+     *
+     * A suspend function with the outcome handed in, so the ordering is
+     * assertable without a download (AGENTS.md §7): the branch is the decision,
+     * the stage is the effect.
+     */
+    private suspend fun applyStagedBinary(
+        appContext: Context,
+        update: UpdateCheck.BinaryOnly,
+        outcome: Result<File>,
+    ) {
+        val aftermath = stagedBinaryAftermath(view != null, outcome.isSuccess)
+        if (aftermath.restart) GatewayService.restart(appContext)
+        if (!aftermath.draw) return
+        updateBinaryButton.isEnabled = true
+        updateStatus.text = outcome.fold(
+            onSuccess = {
+                pendingBinary = null
+                updateBinaryButton.visibility = View.GONE
+                getString(R.string.update_binary_staged, update.version)
+            },
+            onFailure = { getString(R.string.update_binary_failed, it.message) },
+        )
+    }
+
+    /**
+     * The staged-binary path, reachable without the confirm dialog or the
+     * download: the dialog is a layout, and the download is a network call
+     * AGENTS.md §7 forbids a suite from making. See mergeIntoActiveForTest.
+     */
+    internal fun applyStagedBinaryForTest(update: UpdateCheck.BinaryOnly, outcome: Result<File>) {
+        val appContext = requireContext().applicationContext
+        viewLifecycleOwner.lifecycleScope.launch { applyStagedBinary(appContext, update, outcome) }
     }
 
 
