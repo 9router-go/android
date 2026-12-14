@@ -316,4 +316,26 @@ class DataDirStoreTest {
         assertEquals(1, store.entries().size)
         assertEquals("Documents", again.label)
     }
+
+    /**
+     * An id the store does not hold deactivates nothing.
+     *
+     * The switch's callback captures an entry before an async confirm and
+     * passes its id afterwards, so the row can be gone - removed, or the list
+     * rewritten by a restore - by the time setActive runs. The old map wrote
+     * `active = false` to every entry and back only to the match, so a miss
+     * left the store with nothing active: effectiveDir fell back to
+     * filesDir/data, the next start read a different DATA_DIR, and every
+     * screen answered 401 against a machine-id the app regenerated.
+     */
+    @Test
+    fun `setActive with an unknown id leaves the active entry active`() {
+        val store = store()
+        val active = store.add(label = "running", path = "/tmp/running", isContentUri = false)
+
+        store.setActive("gone")
+
+        assertEquals(active.id, store.active()?.id)
+        assertEquals("still exactly one active", 1, store.entries().count { it.active })
+    }
 }

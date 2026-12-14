@@ -201,10 +201,19 @@ class DataDirStore(context: Context) {
      * The stamp is what makes "most recently used" readable in the list, and it
      * is taken here rather than at the gesture so a restore that deliberately
      * does not change the active mark also does not claim the row was used.
+     *
+     * An id no entry holds changes nothing. The map below marks every other
+     * entry inactive, so a miss written anyway would leave the store with
+     * nothing active - and [effectiveDir] falls back to the app-private
+     * folder, the next start reads a different DATA_DIR, regenerates the
+     * machine-id and every screen answers 401. The one caller passes an id
+     * captured before an async confirm, so a miss is reachable.
      */
     fun setActive(id: String, now: Long = System.currentTimeMillis()) {
+        val current = entries()
+        if (current.none { it.id == id }) return
         write(
-            entries().map { entry ->
+            current.map { entry ->
                 when (entry.id == id) {
                     true -> entry.copy(active = true, lastUsedAt = now)
                     false -> entry.copy(active = false)
