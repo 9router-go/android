@@ -38,6 +38,12 @@ class BootReceiver : BroadcastReceiver() {
         // for it; the Settings row says so and turns it on deliberately.
         if (!GatewayConfig(context).startOnBoot) return
         AppLog.i("BootReceiver", "boot: starting the gateway")
-        GatewayService.start(context)
+        // API 31+ refuses a foreground-service start from a boot broadcast the
+        // app does not qualify for - a BAL restriction, or a BOOT_COMPLETED
+        // delivered late - and an uncaught throw here takes the receiver's
+        // process down at boot. The operator's gateway is not started either
+        // way; a crash turns that into a boot that looks broken.
+        runCatching { GatewayService.start(context) }
+            .onFailure { e -> AppLog.w("BootReceiver", "boot start not delivered", e) }
     }
 }
