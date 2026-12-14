@@ -691,6 +691,7 @@
     <string name="audit_verify_running">Verifying…</string>
     <string name="audit_verify_ok">Chain verified: %1$d entries across %2$d chains</string>
     <string name="audit_verify_broken">Chain broken: %1$d break(s) — %2$s</string>
+    <string name="audit_verify_broken_truncated">Chain broken: at least %1$d break(s) — %2$s (verification stopped at the cap)</string>
     <string name="audit_verify_unavailable">Chain verify unavailable: %1$s</string>
     <!-- Combos card, read from /api/combos. A combo is a named model group
          the gateway routes through; the dashboard owns its rules editor, so

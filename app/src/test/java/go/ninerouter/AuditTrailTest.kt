@@ -402,6 +402,23 @@ class AuditTrailTest {
         check(result.text.toString().contains("broken")) { "broken line: ${result.text}" }
         check(result.text.toString().contains("hash mismatch")) { "first break reason: ${result.text}" }
 
+        // The gateway caps verification at maxBreaks and flags the answer
+        // truncated, so the painted count is a floor: a tampered chain that
+        // broke past the cap read as exactly 100 breaks.
+        section.renderVerify(
+            ApiClient.Result.Ok(
+                JSONObject(
+                    """{"ok":false,"truncated":true,
+                        "breaks":[{"chain_id":"chain_local","seq":12,
+                                   "entry_id":"aud_01HQ8Z","reason":"hash mismatch: row was modified"}]}""",
+                ),
+            ),
+        )
+        val truncated = result.text.toString()
+        check(truncated.contains("at least 1 break")) { "truncated line: $truncated" }
+        check(truncated.contains("verification stopped at the cap")) { "cap wording: $truncated" }
+        check(truncated.contains("hash mismatch")) { "first break reason: $truncated" }
+
         // The 503 is the gateway saying the trail is not enabled — reported as
         // unavailable, which is not the same sentence as a broken chain.
         section.renderVerify(
