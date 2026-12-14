@@ -1119,10 +1119,12 @@ data class UsageStats(
         fun from(body: JSONObject): UsageStats {
             val prompt = body.optLong("totalPromptTokens", 0)
             val completion = body.optLong("totalCompletionTokens", 0)
-            val cached = body.optLong("totalCachedTokens", 0)
             return UsageStats(
                 totalRequests = body.optLong("totalRequests", 0),
-                totalTokens = prompt + completion + cached,
+                // Cached tokens are already folded into the gateway's
+                // prompt total (internal/translator/response_usage.go), so
+                // adding them again double counts cache-heavy traffic.
+                totalTokens = prompt + completion,
                 errorCount = body.optLong("totalErrors", body.optLong("errorCount", 0)),
                 avgLatencyMs = recentAvgLatency(body),
             )
@@ -1189,7 +1191,7 @@ data class UsageBucket(
     val cost: Double,
 ) {
     /** The bucket's total, the same sum the KPI card's token figure uses. */
-    val tokens: Long get() = promptTokens + completionTokens + cachedTokens
+    val tokens: Long get() = promptTokens + completionTokens
 
     companion object {
         fun from(name: String, body: JSONObject): UsageBucket = UsageBucket(

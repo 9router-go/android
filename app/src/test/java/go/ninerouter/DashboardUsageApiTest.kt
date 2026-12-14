@@ -152,9 +152,9 @@ class DashboardUsageApiTest {
 
         assertEquals(1284L, stats.totalRequests)
         assertEquals(12L, stats.errorCount)
-        // prompt + completion + cached: the card's one token figure is the sum
-        // of all three, the same sum the gateway's totals are built from.
-        assertEquals(3_800_000L, stats.totalTokens)
+        // prompt + completion only: the gateway already folds cached into
+        // prompt, so adding it again double counts cache-heavy traffic.
+        assertEquals(2_700_000L, stats.totalTokens)
         // The response carries no top-level average; it is the mean of the
         // recent feed's recorded latencies (812 and 300).
         assertEquals(556L, stats.avgLatencyMs)
@@ -181,7 +181,7 @@ class DashboardUsageApiTest {
         assertEquals(listOf("claude", "glm"), details.byProvider.map { it.name })
         val claude = details.byProvider[0]
         assertEquals(900L, claude.requests)
-        assertEquals(2_900_000L, claude.tokens)
+        assertEquals(2_200_000L, claude.tokens)
         assertEquals(9.87, claude.cost, 1e-9)
         // The per-model breakdown travels beside the provider one: the read
         // asks for the view that builds it (`views=model`), and an unknown
@@ -190,7 +190,7 @@ class DashboardUsageApiTest {
         // holds. The URL that asks for it is pinned below.
         assertEquals(listOf("claude-opus-4", "glm-4"), details.byModel.map { it.name })
         assertEquals(900L, details.byModel[0].requests)
-        assertEquals(2_900_000L, details.byModel[0].tokens)
+        assertEquals(2_200_000L, details.byModel[0].tokens)
     }
 
     @Test
