@@ -101,7 +101,15 @@ class DnsProxy(upstreams: List<InetSocketAddress>) {
 
             val query = ByteArray(packet.length)
             System.arraycopy(packet.data, 0, query, 0, packet.length)
-            pool.execute { forward(server, query, packet.socketAddress) }
+            try {
+                pool.execute { forward(server, query, packet.socketAddress) }
+            } catch (_: java.util.concurrent.RejectedExecutionException) {
+                // Saturated, or already shut down: the query is dropped rather
+                // than queued behind a burst that already outruns the
+                // upstreams. A dropped datagram is retried by the resolver that
+                // sent it, which is the cheaper failure here.
+                AppLog.i("DnsProxy", "forwarder is saturated; query dropped")
+            }
         }
     }
 
@@ -217,7 +225,18 @@ class DnsProxy(upstreams: List<InetSocketAddress>) {
         private const val UPSTREAM_TIMEOUT_MS = 4_000
 
 
-        private val pool = java.util.concurrent.Executors.newCachedThreadPool()
+        /**
+         * How many forwards may run at once.
+         *
+         * A cached pool made one thread per datagram: cloudflared dials a
+         * resolver set in parallel when a tunnel joins, and every query in that
+         * burst bought a thread the proxy never reclaimed. Four is more than a
+         * phone's upstreams can answer concurrently, and the rest wait in the
+         * pool's queue.
+         */
+        private const val POOL_SIZE = 4
+
+        private val pool = java.util.concurrent.Executors.newFixedThreadPool(POOL_SIZE)
     }
 }
 /** The proxy the process owns, started when a tunnel needs a nameserver. */
