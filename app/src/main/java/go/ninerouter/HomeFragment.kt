@@ -512,13 +512,8 @@ class HomeFragment : Fragment() {
     private fun loadSystemStats() {
         val list = requireView().findViewById<LinearLayout>(R.id.system_list)
         list.removeAllViews()
-        // One row, not two. The app's version *is* the gateway's — versionName is
-        // derived from the gateway tag so the updater's compare and the version
-        // the APK reports are the same string — so an "App version" row beside
-        // a "Gateway version" row shows the same value twice under two labels,
-        // which is the duplication this row exists to avoid. `VERSION_NAME` is
-        // read rather than `GATEWAY_VERSION` so the label still matches the
-        // number if the two are ever allowed to diverge.
+        // The version row goes up before the request; the answer that follows
+        // re-adds it as the first row of [renderSystemStats].
         addSystemRow(list, getString(R.string.system_gateway_version), BuildConfig.VERSION_NAME)
         val api = ApiClient(requireContext())
         viewLifecycleOwner.lifecycleScope.launch {
@@ -527,46 +522,77 @@ class HomeFragment : Fragment() {
             // reaches for the context or the view, and requireContext() on
             // a detached fragment throws on the main thread.
             if (view == null) return@launch
-            when (stats) {
-                is ApiClient.Result.Ok -> {
-                    val body = stats.body
-                    // The gateway reports the size in bytes, not as a
-                    // preformatted string; formatting it here keeps the row
-                    // readable without asking the operator to divide by 1024.
-                    val bytes = body.optLong("databaseSizeBytes", -1L)
-                    addSystemRow(
-                        list,
-                        getString(R.string.system_db_size),
-                        if (bytes >= 0) humanBytes(bytes) else "-",
-                    )
-                    addSystemRow(
-                        list,
-                        getString(R.string.system_usage_rows),
-                        body.opt("usageHistoryCount")?.toString() ?: "-",
-                    )
-                    // "Connections" was reading a field this route never
-                    // returned, so the row was a permanent dash. The count the
-                    // route actually reports is the request-detail rows.
-                    addSystemRow(
-                        list,
-                        getString(R.string.system_request_rows),
-                        body.opt("requestDetailsCount")?.toString() ?: "-",
-                    )
-                }
-                // The gateway's own words are kept for a refusal: "the database
-                // is being pruned" is the operator's next step and no reworded
-                // version of it is shorter.
-                is ApiClient.Result.Unauthorized ->
-                    addSystemRow(list, getString(R.string.system_unreadable), getString(R.string.system_unauthorized))
-                is ApiClient.Result.Refused ->
-                    addSystemRow(list, getString(R.string.system_unreadable), stats.message)
-                is ApiClient.Result.Unreachable ->
-                    addSystemRow(list, getString(R.string.system_unreadable), stats.reason)
-                is ApiClient.Result.Unreadable ->
-                    addSystemRow(list, getString(R.string.system_unreadable), stats.reason)
-            }
+            renderSystemStats(list, stats)
         }
     }
+
+    /**
+     * Rebuilds the System card from the version row and this read's answer.
+     *
+     * The list is cleared immediately before the rows are added rather than
+     * appended to: two callers reach this read - the cold start's own
+     * [loadSystemStats] and the status poller's stopped-to-running edge - and
+     * appending left the second answer under the first, so a card that was
+     * answered twice read as two "unreadable" rows under one version row (or
+     * as the failing answer under the good rows). The version row is re-added
+     * first, so the one row the card must never be without is never missing:
+     * the clear and the re-add happen in one main-thread pass, with no frame
+     * drawn between them.
+     *
+     * One row, not two: the app's version *is* the gateway's - versionName is
+     * derived from the gateway tag so the updater's compare and the version the
+     * APK reports are the same string - so an "App version" row beside a
+     * "Gateway version" row shows the same value twice under two labels, which
+     * is the duplication this row exists to avoid. `VERSION_NAME` is read
+     * rather than `GATEWAY_VERSION` so the label still matches the number if
+     * the two are ever allowed to diverge.
+     */
+    private fun renderSystemStats(list: LinearLayout, stats: ApiClient.Result) {
+        list.removeAllViews()
+        addSystemRow(list, getString(R.string.system_gateway_version), BuildConfig.VERSION_NAME)
+        when (stats) {
+            is ApiClient.Result.Ok -> {
+                val body = stats.body
+                // The gateway reports the size in bytes, not as a
+                // preformatted string; formatting it here keeps the row
+                // readable without asking the operator to divide by 1024.
+                val bytes = body.optLong("databaseSizeBytes", -1L)
+                addSystemRow(
+                    list,
+                    getString(R.string.system_db_size),
+                    if (bytes >= 0) humanBytes(bytes) else "-",
+                )
+                addSystemRow(
+                    list,
+                    getString(R.string.system_usage_rows),
+                    body.opt("usageHistoryCount")?.toString() ?: "-",
+                )
+                // "Connections" was reading a field this route never
+                // returned, so the row was a permanent dash. The count the
+                // route actually reports is the request-detail rows.
+                addSystemRow(
+                    list,
+                    getString(R.string.system_request_rows),
+                    body.opt("requestDetailsCount")?.toString() ?: "-",
+                )
+            }
+            // The gateway's own words are kept for a refusal: "the database
+            // is being pruned" is the operator's next step and no reworded
+            // version of it is shorter.
+            is ApiClient.Result.Unauthorized ->
+                addSystemRow(list, getString(R.string.system_unreadable), getString(R.string.system_unauthorized))
+            is ApiClient.Result.Refused ->
+                addSystemRow(list, getString(R.string.system_unreadable), stats.message)
+            is ApiClient.Result.Unreachable ->
+                addSystemRow(list, getString(R.string.system_unreadable), stats.reason)
+            is ApiClient.Result.Unreadable ->
+                addSystemRow(list, getString(R.string.system_unreadable), stats.reason)
+        }
+    }
+
+    /** [renderSystemStats] under its own name, for the test only. */
+    internal fun renderSystemStatsForTest(list: LinearLayout, stats: ApiClient.Result) =
+        renderSystemStats(list, stats)
 
     /**
      * Reads the headroom proxy's state and the tail of its install log.
