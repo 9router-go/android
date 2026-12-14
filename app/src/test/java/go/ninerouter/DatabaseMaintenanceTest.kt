@@ -4,11 +4,15 @@ import android.os.Looper
 import android.view.View
 import android.widget.TextView
 import androidx.fragment.app.FragmentActivity
+import java.net.InetAddress
 import java.net.ServerSocket
+import java.util.concurrent.Executors
 import org.json.JSONObject
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -270,6 +274,103 @@ class DatabaseMaintenanceTest {
 
     private fun statusOf(fragment: SettingsFragment): TextView =
         fragment.requireView().findViewById(R.id.db_maintenance_status)
+
+    /**
+     * The prune confirmations group their counts the US way even on a phone
+     * whose locale writes the separator as a dot.
+     *
+     * The two strings carried `%,d`, which `getString` formats through the
+     * resource configuration's locale: on an id, de or fr phone
+     * `Pruned 12.345 usage rows.` sat beside the US-pinned figures every
+     * other card on the same screen draws. The resources now carry `%s` and
+     * the call sites group through `usGroup`, the helper the sibling
+     * RequestDetailsSection row already uses.
+     *
+     * Proven under the Indonesian resource configuration, where the old
+     * sentence read `Pruned 12.345 usage rows.`
+     */
+    @Test
+    @Config(qualifiers = "id")
+    fun `the prune confirmations keep US grouping on a dot-separator phone`() {
+        serveOnALoopback("""{"success":true,"dryRun":false,"pruned":12345,
+            "byAge":11000,"bySize":1345,"carriedTokens":1204000,
+            "cutoff":"2026-09-06T00:00:00Z"}""")
+        withSettings { fragment ->
+            // The fragment's own prune, driven against the loopback gateway.
+            fragment.pruneUsageHistoryForTest()
+
+            val painted = idleUntilPainted(fragment) { it.contains("Pruned") }
+            check(painted.contains("12,345")) { "usage prune grouped with a dot: $painted" }
+            check(!painted.contains("12.345")) { "the dot separator survived: $painted" }
+        }
+    }
+
+    private lateinit var app: android.content.Context
+    private var loopback: ServerSocket? = null
+    private var loopbackWorker: java.util.concurrent.ExecutorService? = null
+    private var serveLoop = true
+
+    @Before
+    fun rememberApp() {
+        app = RuntimeEnvironment.getApplication()
+    }
+
+    @After
+    fun stopLoopback() {
+        serveLoop = false
+        loopback?.close()
+        loopbackWorker?.shutdownNow()
+        // Leave the production defaults behind: these preferences are shared
+        // with every other test class in this JVM.
+        GatewayConfig(app).apply {
+            host = GatewayConfig.DEFAULT_HOST
+            port = GatewayConfig.DEFAULT_PORT.toString()
+        }
+    }
+
+    /**
+     * Answers every request — the prune and the stats re-read alike — with
+     * [reply], and points the dashboard client at it.
+     */
+    private fun serveOnALoopback(reply: String) {
+        loopbackWorker?.shutdownNow()
+        val worker = Executors.newSingleThreadExecutor()
+        val server = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))
+        serveLoop = true
+        loopbackWorker = worker
+        loopback = server
+        worker.execute {
+            while (serveLoop) {
+                val conn = try {
+                    server.accept()
+                } catch (_: Exception) {
+                    return@execute
+                }
+                conn.use { sock ->
+                    sock.getInputStream().bufferedReader().let { reader ->
+                        while (true) if (reader.readLine().isNullOrEmpty()) break
+                    }
+                    val bytes = reply.toByteArray()
+                    sock.getOutputStream().write(
+                        ("HTTP/1.1 200 X\r\n" +
+                            "Content-Type: application/json\r\n" +
+                            "Content-Length: ${bytes.size}\r\n" +
+                            "Connection: close\r\n\r\n").toByteArray() + bytes,
+                    )
+                }
+            }
+        }
+        GatewayConfig(app).apply {
+            host = "127.0.0.1"
+            port = server.localPort.toString()
+        }
+    }
+
+    /** The status line once [painted] holds of it, or the line as it stands. */
+    private fun idleUntilPainted(fragment: SettingsFragment, painted: (String) -> Boolean): String {
+        idleUntil { painted(statusOf(fragment).text.toString()) }
+        return statusOf(fragment).text.toString()
+    }
 
     /** Attaches [SettingsFragment] the way the app does; see MergeIntoActiveOrderTest.withSettings. */
     private fun withSettings(body: (SettingsFragment) -> Unit) {
