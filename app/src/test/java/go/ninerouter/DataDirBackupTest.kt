@@ -202,6 +202,36 @@ class DataDirBackupTest {
     }
 
     @Test
+    fun `an entry that inflates past the bound fails and leaves the live database byte-identical`() {
+        val target = dbDir(uniqueDir("dst-cap"))
+        val original = File(target, "data.sqlite").readText()
+
+        // A defensible archive otherwise - valid SQLite header, correct entry
+        // name - with an entry that inflates far past eight times the bound's
+        // floor. This is the shape of an archive from a chat message: it passes
+        // every name and magic check, and only its size gives it away.
+        val greedy = ByteArrayOutputStream()
+        ZipOutputStream(greedy).use { zip ->
+            zip.putNextEntry(ZipEntry("data.sqlite"))
+            zip.write(db("restored").toByteArray())
+            zip.write(ByteArray(16 shl 20))
+            zip.closeEntry()
+        }
+
+        val result = DataDirBackup.restore(ByteArrayInputStream(greedy.toByteArray()), target)
+
+        assertTrue("expected a failure, got $result", result is DataDirBackup.Result.Failed)
+        assertTrue(
+            "reason was ${(result as DataDirBackup.Result.Failed).reason}",
+            (result as DataDirBackup.Result.Failed).reason.contains("larger than the restore allows"),
+        )
+        // The failure happens while the entry is being read - no swap, no
+        // staging directory left behind, and the live database byte-identical.
+        assertEquals(original, File(target, "data.sqlite").readText())
+        assertEquals(listOf("db"), target.parentFile!!.listFiles()!!.map { it.name }.sorted())
+    }
+
+    @Test
     fun `the suggested backup name is chronological and readable`() {
         val name = DataDirBackup.suggestedName(now = 0L)
 
