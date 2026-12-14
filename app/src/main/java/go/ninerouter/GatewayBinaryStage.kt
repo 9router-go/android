@@ -84,7 +84,12 @@ object GatewayBinaryStage {
      * decision; this only performs the removal.
      */
     fun clear(context: Context) {
-        GatewayBinary.staged(context)?.delete()
+        // The staged path itself, not [GatewayBinary.staged]: that answers null
+        // for a zero-length file, which is the one shape this removal exists
+        // for - a download interrupted before its first byte. Deleting through
+        // it left the broken copy in place for [GatewayBinary.resolve] to hand
+        // the next start.
+        GatewayBinary.stagedFile(context).delete()
         versionFile(context).delete()
         AppLog.w(TAG, "staged gateway cleared")
     }

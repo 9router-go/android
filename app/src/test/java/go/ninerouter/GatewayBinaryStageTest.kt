@@ -70,6 +70,23 @@ class GatewayBinaryStageTest {
     }
 
     @Test
+    fun `clearing removes a zero-length staged binary and its sidecar`() {
+        // A download interrupted before its first byte: `staged()` answers null
+        // for it, so a clear that deletes through `staged()` leaves the broken
+        // copy at the path `resolve()` prefers, and the next start runs the
+        // same broken bytes again.
+        val dir = GatewayBinary.stagedDir(context())
+        dir.mkdirs()
+        File(dir, "lib9router.so").writeBytes(ByteArray(0))
+        File(dir, "version.txt").writeText("v1.9.18-exp.7")
+
+        stage().clear(context())
+
+        assertFalse("the staged binary itself must be gone", File(dir, "lib9router.so").exists())
+        assertFalse("the version sidecar must be gone", File(dir, "version.txt").exists())
+    }
+
+    @Test
     fun `a blank version sidecar reads as no version`() {
         // An unreadable-or-empty sidecar would otherwise be compared against as
         // though it named the running binary.

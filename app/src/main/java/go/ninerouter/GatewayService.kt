@@ -387,7 +387,6 @@ class GatewayService : Service() {
                         "GatewayService",
                         "updated gateway cannot be executed (${e.message}); falling back to the bundled one",
                     )
-                    binary.delete()
                     // The recorded version described the file just deleted, so the
                     // update check must compare against the bundled version again.
                     // This is what makes the stale-copy path self-healing: without the
