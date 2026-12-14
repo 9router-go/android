@@ -17,6 +17,19 @@ def signingPropsFile = rootProject.file("signing-config.properties")
 def signingProps = new Properties()
 if (signingPropsFile.exists()) {
     signingPropsFile.withInputStream { signingProps.load(it) }
+    // A file written from repository secrets can be partial, and the four keys
+    // below are read blindly otherwise: a missing RELEASE_STORE_FILE makes
+    // rootProject.file(null) fail at configuration with a Groovy NPE, and a
+    // missing password surfaces as a keystore error naming no property - on a
+    // runner where the file is generated, both read as a bad secret. This is
+    // the config-time assertion style tagToVersionCode already uses.
+    def signingRequiredKeys = ["RELEASE_STORE_FILE", "RELEASE_STORE_PASSWORD",
+                               "RELEASE_KEY_ALIAS", "RELEASE_KEY_PASSWORD"]
+    def signingMissing = signingRequiredKeys.findAll { !signingProps.getProperty(it)?.trim() }
+    if (signingMissing) {
+        throw new GradleException("signing-config.properties is missing " +
+            signingMissing.join(", ") + " (it exists at " + signingPropsFile + ")")
+    }
 }
 
 android {
