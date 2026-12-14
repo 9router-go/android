@@ -3,6 +3,7 @@ package go.ninerouter.app
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
+import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -28,6 +29,17 @@ class PlansCardTest {
 
     /** Attaches [HomeFragment] the way the app does; see HomeVerbsTest.withHome. */
     private fun <T> withHome(body: (View, HomeFragment) -> T): T {
+        // The fragment's load stack runs through ApiClient, whose base URL
+        // comes from GatewayConfig. Unpinned it is 127.0.0.1:20130 - the
+        // developer's own gateway - so the suite would paint production keys
+        // and usage into a test, or take the connection-refused path in CI.
+        // Pin it, and prove the pin landed, before the attach.
+        val deadPort = pinGatewayToDeadLoopbackPort()
+        assertEquals(
+            "GatewayConfig must hold the dead port before the fragment attaches",
+            deadPort,
+            pinnedGatewayPort(),
+        )
         val controller: ActivityController<androidx.fragment.app.FragmentActivity> =
             Robolectric.buildActivity(androidx.fragment.app.FragmentActivity::class.java).setup()
         val fragment = HomeFragment()
