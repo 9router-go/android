@@ -49,9 +49,12 @@ object GatewayBinary {
      */
     fun stagedDir(context: Context): File = File(context.filesDir, "bin")
 
+    /** The staged copy's path, whether or not it holds a usable binary yet. */
+    internal fun stagedFile(context: Context): File = File(stagedDir(context), LIB_NAME)
+
     /** The staged copy, or null when none has been downloaded. */
     fun staged(context: Context): File? {
-        val file = File(stagedDir(context), LIB_NAME)
+        val file = stagedFile(context)
         return if (file.isFile && file.length() > 0) file else null
     }
 
