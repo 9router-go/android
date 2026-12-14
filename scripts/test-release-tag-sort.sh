@@ -149,4 +149,18 @@ if [ "$syntax_bad" != 0 ]; then
   echo "release workflow has a shell block that does not parse" >&2
   exit 1
 fi
+# --- authentication gate -----------------------------------------------------
+#
+# The already-published probe answers the API with the token the step has, or
+# GitHub answers 401 for every tag: the probe then reports "not published" on a
+# tag that is, the publish job runs `gh release create` over it, and the
+# documented recovery path (`gh release upload --clobber`) can never be reached.
+# GitHub redacts a secret to `***` in its UI logs, so a literal `***` in an
+# Authorization header is that mistake rather than a credential.
+if grep -nF 'Bearer ***' "$WORKFLOW"; then
+  echo "release.yml probes the API with a redacted bearer literal, which answers 401" >&2
+  exit 1
+fi
+echo "release workflow probe carries a real token"
+
 echo "release workflow shell blocks all parse"
