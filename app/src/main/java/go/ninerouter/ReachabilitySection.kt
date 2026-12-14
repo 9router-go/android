@@ -232,7 +232,12 @@ class ReachabilitySection(
                     if (status.error.isNotBlank()) " error='${status.error}'" else "",
             )
             render(status)
-            if (autoStart && !status.live && !busy) {
+            // Gated on the raw fields, not [TunnelStatus.live]: a connector
+            // the gateway reports as connecting or reconnecting has a process
+            // up already, and a second start over it would race the one in
+            // flight. A read that never reached the gateway still starts one,
+            // so a cold open on a killed service does not sit on an error.
+            if (autoStart && !status.enabled && !status.running && !busy) {
                 maybeStartQuick()
             }
         }
@@ -1049,6 +1054,7 @@ class ReachabilitySection(
             url = cfUrlText,
             button = cfToggleButton,
             live = status.live,
+            label = connectorStateLabel(status),
             // The alias, when one exists: it is the address the operator can
             // hand out and keep, and it answers (measured: `/` returns 200 on
             // r<id>.abc-tunnel.us while the tunnel is up). The trycloudflare
@@ -1061,6 +1067,22 @@ class ReachabilitySection(
         renderRotationNotice()
         renderStableUrlPreview()
     }
+
+    /**
+     * The word the card claims, from the gateway's own state.
+     *
+     * A connector that is still connecting, or one re-establishing its
+     * address, is neither "running" (its endpoint does not answer) nor "off"
+     * (a process is up): both get their own word, so the operator knows which
+     * of the two to wait for instead of debugging a client that answers.
+     */
+    private fun connectorStateLabel(status: TunnelStatus): Int = when {
+        status.reconnecting -> R.string.tunnel_connector_reconnecting
+        status.state == "connecting" -> R.string.tunnel_connector_connecting
+        status.live -> R.string.tunnel_connector_running
+        else -> R.string.tunnel_connector_off
+    }
+
     /**
      * Draws the connector's card: dot, address, button label.
      */
@@ -1070,6 +1092,7 @@ class ReachabilitySection(
         url: TextView,
         button: Button,
         live: Boolean,
+        label: Int,
         address: String,
     ) {
         // A start or stop in flight owns the state line, and a status read
@@ -1081,9 +1104,7 @@ class ReachabilitySection(
         // label is restored by the request's own completion path; the same
         // rule already gates the Tailscale repaint in [refresh].
         if (!busy) {
-            state.text = host.getString(
-                if (live) R.string.tunnel_connector_running else R.string.tunnel_connector_off,
-            )
+            state.text = host.getString(label)
             dot.setBackgroundResource(
                 if (live) R.drawable.status_dot_running else R.drawable.status_dot_stopped,
             )
