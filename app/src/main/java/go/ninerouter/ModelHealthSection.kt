@@ -137,10 +137,18 @@ class ModelHealthSection(
         if (busy) return
         busy = true
         scope.launch {
-            val result = withContext(Dispatchers.IO) { api.resetModelBreaker(row.provider, row.model) }
-            busy = false
-            report(result is ApiClient.Result.Ok)
-            if (result is ApiClient.Result.Ok) start()
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    api.resetModelBreaker(row.provider, row.model)
+                }
+                report(result is ApiClient.Result.Ok)
+                if (result is ApiClient.Result.Ok) start()
+            } finally {
+                // A throw from the api would otherwise leave busy true for the
+                // life of the view, and every Reset button would become a
+                // silent no-op.
+                busy = false
+            }
         }
     }
 
@@ -149,10 +157,13 @@ class ModelHealthSection(
         if (busy) return
         busy = true
         scope.launch {
-            val result = withContext(Dispatchers.IO) { api.resetAllModelBreakers() }
-            busy = false
-            report(result is ApiClient.Result.Ok)
-            if (result is ApiClient.Result.Ok) start()
+            try {
+                val result = withContext(Dispatchers.IO) { api.resetAllModelBreakers() }
+                report(result is ApiClient.Result.Ok)
+                if (result is ApiClient.Result.Ok) start()
+            } finally {
+                busy = false
+            }
         }
     }
 

@@ -28,8 +28,12 @@ internal enum class HeadroomAction { START, STOP, RESTART }
  * Adding a new endpoint: add the method here, add the response data class in
  * the same file, and the screen that uses it. Do not add a method to
  * [ApiClient] — that class is the transport, not the vocabulary.
+ *
+ * The class and its two reset methods are `open` so a test can hand a screen
+ * an api whose reset throws — the crash path the caller's busy flag must
+ * survive.
  */
-class DashboardApi(
+open class DashboardApi(
     private val api: ApiClient,
     private val changelogCache: ChangelogCache,
 ) {
@@ -663,11 +667,11 @@ class DashboardApi(
      * `/api/model-breakers/reset`, not `/api/resilience/reset` — the same
      * mismatch, same cause.
      */
-    suspend fun resetAllModelBreakers(): ApiClient.Result =
+    open suspend fun resetAllModelBreakers(): ApiClient.Result =
         api.post("/api/model-breakers/reset")
 
     /** Closes the breaker holding one `provider`/`model` pair back. */
-    suspend fun resetModelBreaker(provider: String, model: String): ApiClient.Result =
+    open suspend fun resetModelBreaker(provider: String, model: String): ApiClient.Result =
         api.post("/api/model-breakers/${urlEnc(provider)}/${urlEnc(model)}/reset")
 
     // ── Combos ──────────────────────────────────────────────────────────
