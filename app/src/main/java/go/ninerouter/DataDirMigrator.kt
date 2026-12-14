@@ -33,11 +33,18 @@ object DataDirMigrator {
      * authenticated request against the new folder fails. `uploads/` holds
      * operator-supplied assets referenced by URL from the database.
      *
+     * `tunnel/state.json` is the tunnel identity (without it the gateway mints
+     * a new shortId and a buyer's public URL stops resolving) and
+     * `jwt-secret` signs every dashboard session (without it every session is
+     * invalidated). Both live under DATA_DIR beside `db`, and the caller
+     * deletes the source after a move, so a file left behind is a file gone.
+     *
      * Everything else is left where it is. In particular `run/` is deliberately
      * not moved: a pid file and a log describing a process that no longer exists
      * would make the next start believe a daemon is already running.
      */
-    private val MOVABLE = listOf("db", "machine-id", "auth", "uploads")
+    private val MOVABLE =
+        listOf("db", "machine-id", "auth", "uploads", "tunnel", "jwt-secret")
 
     /** The outcome of a move, so the caller can tell the operator what happened. */
     sealed interface Result {
