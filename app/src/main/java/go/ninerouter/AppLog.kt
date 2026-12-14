@@ -27,8 +27,8 @@ import java.util.Locale
  * arrives as "the phone is full".
  */
 object AppLog {
-    /** How much of the file to keep before trimming from the front. */
-    private const val MAX_BYTES = 512 * 1024
+    /** The cap the file is kept under. */
+    internal const val MAX_BYTES = 512 * 1024
 
     /** The file the app appends to. */
     fun logFile(filesDir: File): File = File(filesDir, "app.log")
@@ -79,14 +79,26 @@ object AppLog {
         currentFile = logFile(filesDir)
     }
 
-    /** Drops the front of the file once it passes [MAX_BYTES]. */
+    /**
+     * Drops the front of the file once it passes [MAX_BYTES].
+     *
+     * The trim keeps half the cap, not the cap itself. Keeping exactly
+     * [MAX_BYTES] leaves length == MAX_BYTES after every trim, so the next
+     * append is over the cap again: once the file is full, every logged line
+     * costs a 512KB read, a 512KB write and a setLength - and this app logs
+     * on every failed request, so that is the steady state rather than an
+     * edge case. The low-water mark makes a copy happen once per ~256KB
+     * written instead. The trade is retained history: the file holds up to
+     * 512KB of lines the exact cap would have dropped, and the Logs screen
+     * reads a 128KB tail either way.
+     */
     private fun trimIfNeeded(file: File) {
         val length = file.length()
         if (length <= MAX_BYTES) return
         try {
             // RandomAccessFile rather than readLines(): the latter reads the
             // whole file to give back its lines, which is the cost this avoids.
-            val keep = (length - MAX_BYTES).coerceAtMost(length)
+            val keep = (length - MAX_BYTES / 2).coerceAtLeast(0L)
             java.io.RandomAccessFile(file, "rw").use { raf ->
                 raf.seek(keep)
                 val bytes = ByteArray((length - keep).toInt())
