@@ -179,12 +179,19 @@ class DnsProxy(upstreams: List<InetSocketAddress>) {
     // A response shorter than the header cannot carry an id.
     if (response.size < DNS_HEADER_BYTES) return false
     if (query.size < DNS_HEADER_BYTES) return false
+    // A response shorter than the query cannot carry the whole question, and
+    // a prefix of it compares equal to itself: the question runs to the first
+    // zero label, so a datagram that echoes the header and one label of the
+    // name is not an answer to the question that was asked. The original
+    // range stopped at the response's own length, which made exactly that
+    // datagram match.
+    if (response.size < query.size) return false
     if (response[0] != query[0] || response[1] != query[1]) return false
     // The question runs from the end of the header to the first zero
     // label (the root), then qtype/qclass (4 bytes). Comparing it stops
     // an answer for a different question that happens to reuse the id.
-    if (!response.copyOfRange(DNS_HEADER_BYTES, minOf(query.size, response.size))
-    .contentEquals(query.copyOfRange(DNS_HEADER_BYTES, minOf(query.size, response.size)))
+    if (!response.copyOfRange(DNS_HEADER_BYTES, query.size)
+    .contentEquals(query.copyOfRange(DNS_HEADER_BYTES, query.size))
     ) {
     return false
     }

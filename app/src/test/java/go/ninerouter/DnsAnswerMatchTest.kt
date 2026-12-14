@@ -52,4 +52,31 @@ class DnsAnswerMatchTest {
         assertFalse(DnsProxy.dnsAnswerMatches(q, ByteArray(0)))
         assertFalse(DnsProxy.dnsAnswerMatches(q, q.copyOfRange(0, 4)))
     }
+
+    /**
+     * The defect: the compared range stopped at the response's own length, so a
+     * datagram that echoed the transaction id and only the first byte of the
+     * question compared equal to itself and was returned to cloudflared. A
+     * response that does not carry the whole question is not an answer to it.
+     */
+    @Test
+    fun `a response echoing only a prefix of the question is not an answer`() {
+        val q = query(0x1234, question)
+        assertFalse(DnsProxy.dnsAnswerMatches(q, q.copyOfRange(0, q.size - 1)))
+        // The byte that is dropped is the one the question is made of, so the
+        // short datagram shares every byte it does carry with the query.
+        assertTrue(q.copyOfRange(0, q.size - 1).size == 13)
+    }
+
+    /**
+     * The length check is a floor, not an equality: a real answer carries the
+     * question echoed followed by the answer records, so a response longer
+     * than the query still matches when the question is whole.
+     */
+    @Test
+    fun `a response longer than the query matches when the question is whole`() {
+        val q = query(0x1234, question)
+        val answer = q + byteArrayOf(0xC0.toByte(), 0x0C, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0x00, 0x3C, 0x00, 0x04, 1, 2, 3, 4)
+        assertTrue(DnsProxy.dnsAnswerMatches(q, answer))
+    }
 }
