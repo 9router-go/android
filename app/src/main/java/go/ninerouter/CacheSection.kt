@@ -94,6 +94,12 @@ class CacheSection(
         empty.visibility = View.GONE
     }
 
+    /**
+     * The delete, driven from a test with a loopback gateway in place of a
+     * real one — the same synchronous split [render] exists for.
+     */
+    internal fun deleteForTest(entry: CacheEntry) = delete(entry)
+
     /** One entry row: the signature and its model, its hits and saved tokens, its delete. */
     private fun rowView(entry: CacheEntry): View {
         val text = context.getString(
@@ -150,10 +156,13 @@ class CacheSection(
         scope.launch {
             val result = withContext(Dispatchers.IO) { api.deleteCacheEntry(entry.deleteKey) }
             busy = false
-            // `{"success":false}` is a 200 about a row that is already gone,
-            // not a failed write; the re-read below paints the real state.
+            // Defaulted to false: `{"success":false}` is a 200 about a row that
+            // is already gone, not a failed write, and a body that omits the
+            // key says nothing about the row — the re-read below repaints the
+            // authoritative state either way, so the missing flag must not
+            // report a deletion over a row that is still cached.
             report(
-                result is ApiClient.Result.Ok && result.body.optBoolean("success", true),
+                result is ApiClient.Result.Ok && result.body.optBoolean("success", false),
                 R.string.cache_deleted,
                 R.string.cache_delete_failed,
             )

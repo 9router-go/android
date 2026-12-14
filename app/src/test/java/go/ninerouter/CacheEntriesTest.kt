@@ -1,23 +1,32 @@
 package go.ninerouter.app
 
 import android.view.View
+import android.os.Looper
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.view.ContextThemeWrapper
 import com.google.android.material.button.MaterialButton
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.After
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import go.ninerouter.app.R
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 
 /**
  * Pins the parsing of the semantic-cache entry list and the shape of the
@@ -35,6 +44,115 @@ import go.ninerouter.app.R
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class CacheEntriesTest {
+
+    private lateinit var app: android.content.Context
+    private lateinit var server: ServerSocket
+    private lateinit var executor: ExecutorService
+    private var acceptLoop = true
+
+    @Before
+    fun startServer() {
+        app = RuntimeEnvironment.getApplication()
+        executor = Executors.newSingleThreadExecutor()
+        server = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))
+        acceptLoop = true
+    }
+
+    @After
+    fun stopServer() {
+        acceptLoop = false
+        server.close()
+        executor.shutdownNow()
+        // Leave the production defaults behind: these preferences are shared
+        // with every other test class in this JVM.
+        GatewayConfig(app).apply {
+            host = GatewayConfig.DEFAULT_HOST
+            port = GatewayConfig.DEFAULT_PORT.toString()
+        }
+    }
+
+    /** Answers every request — the delete and its re-read alike — with [reply]. */
+    private fun serve(code: Int, reply: String) {
+        executor.execute {
+            while (acceptLoop) {
+                val conn = try {
+                    server.accept()
+                } catch (_: Exception) {
+                    return@execute
+                }
+                conn.use { sock ->
+                    sock.getInputStream().bufferedReader().let { reader ->
+                        while (true) if (reader.readLine().isNullOrEmpty()) break
+                    }
+                    val bytes = reply.toByteArray()
+                    sock.getOutputStream().write(
+                        ("HTTP/1.1 $code X\r\n" +
+                            "Content-Type: application/json\r\n" +
+                            "Content-Length: ${bytes.size}\r\n" +
+                            "Connection: close\r\n\r\n").toByteArray() + bytes,
+                    )
+                }
+            }
+        }
+        GatewayConfig(app).apply {
+            host = "127.0.0.1"
+            port = server.localPort.toString()
+        }
+    }
+
+    /**
+     * A delete body without the success key is not a deletion.
+     *
+     * The gateway answers `{"success":bool}` for the delete route; a body
+     * that omits the key says nothing about the row, and the re-read after
+     * the write is the authoritative repaint. The default was true, so an
+     * operator read "Entry deleted" over a row that was still cached.
+     */
+    @Test
+    fun `a delete body without the success key is not reported as deleted`() = runBlocking {
+        // The delete's re-read is the same connection, answered with the same
+        // keyless body: the card repaints from it and that read is the proof.
+        serve(200, "{}")
+
+        val view = android.view.LayoutInflater.from(themedContext())
+            .inflate(R.layout.fragment_home, null)
+        val card = view.findViewById<View>(R.id.cache_card)
+        val section = CacheSection(
+            themedContext(),
+            // Main.immediate, not the Unconfined scope the render tests use:
+            // the delete's toast is painted on the thread the coroutine
+            // resumes on, and the looper the poll below idles is that thread.
+            CoroutineScope(Dispatchers.Main.immediate),
+            card,
+            DashboardApi(themedContext()),
+        )
+        val entry = CacheEntry(
+            id = "e1",
+            signature = "sig-1",
+            model = "claude-sonnet-4",
+            hitCount = 7,
+            tokensSaved = 4200,
+            createdAt = "2026-12-01T10:00:00Z",
+            expiresAt = "2026-12-02T10:00:00Z",
+        )
+
+        section.deleteForTest(entry)
+
+        // The delete runs on the section's own scope, so the toast is polled
+        // for rather than assumed: the call returns before its coroutine does.
+        val toast = org.robolectric.shadows.ShadowToast.getTextOfLatestToast()
+        val deadline = System.currentTimeMillis() + 5_000
+        while (toast == null && System.currentTimeMillis() < deadline) {
+            shadowOf(Looper.getMainLooper()).idle()
+            if (org.robolectric.shadows.ShadowToast.getTextOfLatestToast() == null) Thread.sleep(5)
+        }
+        assertEquals(
+            str(R.string.cache_delete_failed),
+            org.robolectric.shadows.ShadowToast.getTextOfLatestToast().toString(),
+        )
+    }
+
+    private fun str(id: Int): String = themedContext().getString(id)
 
     /**
      * `GET /api/cache/entries` answers `{"entries":[…],"pagination":{…}}`
