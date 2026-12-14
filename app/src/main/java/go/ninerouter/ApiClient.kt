@@ -337,13 +337,13 @@ class ApiClient private constructor(
         if (text.isBlank()) return "HTTP $code"
         return runCatching {
             val body = JSONObject(text)
-            // The OpenAI-shaped envelope nests the text one level deeper, and
-            // the plain shape has it as a string; both are in the wild.
-            body.optString("error").ifBlank { "" }
-                .ifEmpty {
-                    body.optJSONObject("error")?.optString("message")?.ifBlank { null }
-                }
-                ?: body.optString("message").ifBlank { text }
+            // Both shapes are in the world, and the read is typed: optString
+            // stringifies a non-null value, so the object branch would answer
+            // the literal braces of `{"message":"..."}` and the nested-message
+            // branch below would never be reached.
+            val plain = (body.opt("error") as? String)?.ifBlank { null }
+            val nested = body.optJSONObject("error")?.optString("message")?.ifBlank { null }
+            plain ?: nested ?: body.optString("message").ifBlank { text }
         }.getOrDefault("HTTP $code")
     }
 
