@@ -256,6 +256,10 @@ class DashboardFragment : Fragment() {
                 Thread.currentThread().interrupt()
                 return false
             }
+            // A completed pass, and a pass is what re-reads the fragment:
+            // counting them is how a test waits on the crash instead of
+            // sleeping past an interval and hoping to catch one.
+            waiterPollPasses++
         }
         return false
     }
@@ -324,6 +328,22 @@ class DashboardFragment : Fragment() {
         private const val KEY_LAST_URL = "last_url"
         var lastUrl: String? = null
             private set
+
+        /**
+         * How many poll passes the waiter has completed.
+         *
+         * [waitForListener] re-reads the fragment once per pass, so a pass that
+         * completes after the fragment went away is one exposure the detach has
+         * already had - the observable a detach test can wait on instead of
+         * sleeping past a poll interval and hoping one lands inside it.
+         *
+         * Pure loop state, deliberately: reading `isAdded` or `view` from this
+         * thread takes the shadow lock the main thread holds through a
+         * lifecycle transition, which stalls that transition rather than
+         * observing it.
+         */
+        @Volatile
+        internal var waiterPollPasses: Int = 0
 
         fun clearLastUrl(context: android.content.Context) {
             lastUrl = null

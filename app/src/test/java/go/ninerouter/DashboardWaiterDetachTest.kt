@@ -31,6 +31,11 @@ import java.net.ServerSocket
  * default uncaught-exception handler records whether the waiter threw. A
  * regression re-arms the exact crash - assertNull fails with the recorded
  * exception's class and message.
+ *
+ * The assertion is guarded by the waiter's own pass counter, not by a sleep:
+ * a pass is what re-reads the fragment, so the test waits until one has
+ * completed after the detach and fails when none does. Waiting past a fixed
+ * interval let a loaded machine answer for a detach that never happened.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -44,6 +49,9 @@ class DashboardWaiterDetachTest {
 
     @Before
     fun openDashboard() {
+        // The counter is process-wide and any dashboard in any class bumps
+        // it, so it starts at zero rather than inheriting another run's.
+        DashboardFragment.waiterPollPasses = 0
         // A port nothing listens on: the probe answers nothing for its whole
         // 20 s budget, so the waiter is still polling when the fragment goes.
         val closed = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))
@@ -80,11 +88,27 @@ class DashboardWaiterDetachTest {
         // moment a rotation or a navigation away produces on a device.
         controller.pause().stop().destroy()
 
-        // The loop re-reads the fragment context on its next pass, and it
-        // passes every 250 ms. One poll interval is the whole exposure.
-        Thread.sleep(800)
+        // Wait on the observable, not on a sleep: a pass is what re-reads the
+        // fragment context, and one has to have completed after the detach for
+        // the negative assertion below to say anything. The bound is a
+        // ceiling - a loaded machine that never landed a pass inside a fixed
+        // 800 ms sleep used to make that assertion pass without ever
+        // exercising the detach.
+        val passesAtDetach = DashboardFragment.waiterPollPasses
+        val deadline = System.currentTimeMillis() + 10_000
+        while (
+            DashboardFragment.waiterPollPasses <= passesAtDetach &&
+            System.currentTimeMillis() < deadline
+        ) {
+            Thread.sleep(10)
+        }
 
         waiters().forEach { it.interrupt() }
+        assertTrue(
+            "no $WAITER poll pass completed after the fragment detached, so the " +
+                "assertion below proved nothing about the detach",
+            DashboardFragment.waiterPollPasses > passesAtDetach,
+        )
         assertNull(
             "the $WAITER thread threw after the fragment detached, on a thread " +
                 "with no handler: the process dies with it",
