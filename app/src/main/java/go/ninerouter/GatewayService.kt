@@ -72,12 +72,22 @@ class GatewayService : Service() {
          * A restart is the only way to apply a changed port, host or data
          * directory: those values are read when the child's environment is
          * built, so an edit to them does nothing until the process is replaced.
+         *
+         * The guard and the fallback match [stop] and [start]: if the child
+         * exited between the caller's check and this call the service is gone,
+         * and a backgrounded app may not start it with `startService` — the
+         * restart path posts a notification anyway, so it goes out through
+         * `startForegroundService` instead.
          */
         fun restart(context: Context) {
             val intent = Intent(context, GatewayService::class.java).apply {
                 action = ACTION_RESTART
             }
-            context.startService(intent)
+            try {
+                context.startService(intent)
+            } catch (_: IllegalStateException) {
+                context.startForegroundService(intent)
+            }
         }
 
         /** True when the gateway has a live child process. */
