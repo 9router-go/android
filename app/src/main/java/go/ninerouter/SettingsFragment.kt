@@ -2055,7 +2055,7 @@ class SettingsFragment : Fragment() {
                 is ApiClient.Result.Ok -> {
                     val prune = PruneUsageResult.from(result.body)
                     dbMaintenanceStatus.text = if (prune.success) {
-                        getString(R.string.db_prune_done, prune.pruned)
+                        getString(R.string.db_prune_done, usGroup(prune.pruned.toLong()))
                     } else {
                         getString(R.string.db_action_failed, "the gateway reported no success")
                     }
@@ -2099,9 +2099,9 @@ class SettingsFragment : Fragment() {
                     dbMaintenanceStatus.text = if (prune.success) {
                         getString(
                             R.string.db_prune_details_done,
-                            prune.pruned,
-                            prune.byAge,
-                            prune.bySize,
+                            usGroup(prune.pruned.toLong()),
+                            usGroup(prune.byAge.toLong()),
+                            usGroup(prune.bySize.toLong()),
                         )
                     } else {
                         getString(R.string.db_action_failed, "the gateway reported no success")
@@ -2115,11 +2115,11 @@ class SettingsFragment : Fragment() {
         }
     }
 
-    /**
-     * The request-details prune's body, reachable without the dialog that
-     * collects the operator's answer: the status line under test is this
-     * fragment's, and the dialog is a layout, not a decision.
-     */
+    /** The two prunes' bodies, reachable without the dialogs that collect the
+     * operator's answer: the status lines under test are this fragment's, and
+     * a dialog is a layout, not a decision. */
+    internal fun pruneUsageHistoryForTest() = pruneUsageHistory()
+
     internal fun pruneRequestDetailsForTest() = pruneRequestDetails()
 
     /**
