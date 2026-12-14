@@ -452,7 +452,13 @@ class GatewayService : Service() {
                 .supplyAsync {
                     GatewayStop.request(GatewayLaunch.dataDir(this), stopHost, port)
                 }
-                .get(8, TimeUnit.SECONDS)
+                // Strictly more than the request's own connect + read budget,
+                // so the socket's read timeout is what ends a request to a
+                // gateway that is not draining. A wait equal to that sum
+                // expired at the same instant the read was going to, and every
+                // stop took the TimeoutException branch - the one that
+                // destroy()s a gateway mid-drain.
+                .get(GatewayStop.STOP_BUDGET_MS, TimeUnit.MILLISECONDS)
         } catch (e: Exception) {
             AppLog.w("GatewayService", "stop request did not complete", e)
             false
