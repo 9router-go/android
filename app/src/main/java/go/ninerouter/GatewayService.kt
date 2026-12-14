@@ -555,12 +555,6 @@ class GatewayService : Service() {
         }
     }
 
-    private fun randomHex(bytes: Int): String {
-        val buf = ByteArray(bytes)
-        java.security.SecureRandom().nextBytes(buf)
-        return buf.joinToString("") { "%02x".format(it) }
-    }
-
     /** Replaces the single foreground notification's text. */
     private fun updateNotification(text: String) {
         val notification = GatewayNotification.build(
@@ -787,4 +781,25 @@ internal fun execFallback(
 private fun IOException.isExecRefused(): Boolean {
     val text = message?.lowercase() ?: return false
     return "error=13" in text || "eacces" in text || "permission denied" in text
+}
+
+/** The one generator every hex token on this path draws from. */
+private val SECURE_RANDOM = java.security.SecureRandom()
+
+/**
+ * [bytes] cryptographically random bytes, as lowercase hex.
+ *
+ * One shared [SECURE_RANDOM] rather than a fresh instance per call: a
+ * `SecureRandom` constructed each time re-seeds its DRBG, and
+ * [GatewayService.ensureTokenFiles] runs on the main thread inside the 5 s
+ * `startForegroundService` window, so the seeding cost lands on every launch.
+ *
+ * Plain digit arithmetic rather than `"%02x".format(it)`: the format string is
+ * parsed once per byte, which on the 48 bytes a launch writes is 48 formatter
+ * constructions for something `toString(16)` already answers.
+ */
+internal fun randomHex(bytes: Int): String {
+    val buf = ByteArray(bytes)
+    SECURE_RANDOM.nextBytes(buf)
+    return buf.joinToString("") { (it.toInt() and 0xff).toString(16).padStart(2, '0') }
 }
