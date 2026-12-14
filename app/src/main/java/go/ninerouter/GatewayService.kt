@@ -272,38 +272,49 @@ class GatewayService : Service() {
             return
         }
 
-        // Before the environment is built: the tunnel's DNS hook is this
-        // forwarder's port, and a port of 0 means cloudflared falls back to
-        // `[::1]:53` and every lookup fails.
-        DnsProxies.ensureRunning(this)
-        val dataDir = GatewayLaunch.dataDir(this)
-        val log = GatewayLaunch.logFile(this)
-        val binary = GatewayBinary.resolve(this)
-        if (!dataDir.isDirectory) dataDir.mkdirs()
-
-        // The CLI token is derived from two files the gateway itself writes, and
-        // the only writer today is daemon.Stop — a path this app does not use.
-        // Without them, the stop would derive an empty token and every stop
-        // would fall back to destroy(). Creating them on every launch means the
-        // stop path is authenticated from the very first start.
-        ensureTokenFiles(dataDir)
-
-        val builder = ProcessBuilder(
-            binary.absolutePath,
-            // No arguments: the bare invocation with a non-terminal stdin is
-            // the supported headless path.
-        ).directory(dataDir)
-            .redirectErrorStream(true)
-            .redirectOutput(ProcessBuilder.Redirect.appendTo(log))
-
-        builder.environment().apply {
-            putAll(GatewayLaunch.env(this@GatewayService))
-            // LOG_FILE is redundant with redirectOutput here, but the gateway
-            // reads it for the paths it opens itself.
-            put("LOG_FILE", log.absolutePath)
-        }
-
+        // The whole start body is inside the try, not just the exec: the binary
+        // is resolved first, and GatewayBinary.bundled throws
+        // IllegalStateException when the native library is missing from
+        // `nativeLibraryDir` or not executable — both a malformed APK. That
+        // defect used to escape onStartCommand after the foreground
+        // notification was already posted, so the service died mid-start and
+        // the operator saw a notification that explained nothing. fail() is
+        // the service's own vocabulary for a failed start: it logs, clears the
+        // registry, repaints the notification with the reason and stops the
+        // service on its own terms.
         try {
+            // Before the environment is built: the tunnel's DNS hook is this
+            // forwarder's port, and a port of 0 means cloudflared falls back to
+            // `[::1]:53` and every lookup fails.
+            DnsProxies.ensureRunning(this)
+            val dataDir = GatewayLaunch.dataDir(this)
+            val log = GatewayLaunch.logFile(this)
+            val binary = GatewayBinary.resolve(this)
+            if (!dataDir.isDirectory) dataDir.mkdirs()
+
+            // The CLI token is derived from two files the gateway itself writes,
+            // and the only writer today is daemon.Stop — a path this app does
+            // not use. Without them, the stop would derive an empty token and
+            // every stop would fall back to destroy(). Creating them on every
+            // launch means the stop path is authenticated from the very first
+            // start.
+            ensureTokenFiles(dataDir)
+
+            val builder = ProcessBuilder(
+                binary.absolutePath,
+                // No arguments: the bare invocation with a non-terminal stdin is
+                // the supported headless path.
+            ).directory(dataDir)
+                .redirectErrorStream(true)
+                .redirectOutput(ProcessBuilder.Redirect.appendTo(log))
+
+            builder.environment().apply {
+                putAll(GatewayLaunch.env(this@GatewayService))
+                // LOG_FILE is redundant with redirectOutput here, but the gateway
+                // reads it for the paths it opens itself.
+                put("LOG_FILE", log.absolutePath)
+            }
+
             val env = builder.environment()
             val started = startProcess(binary, builder)
             InstanceRegistry.put(
@@ -340,7 +351,7 @@ class GatewayService : Service() {
             }
 
             updateNotification(getString(R.string.gateway_running))
-        } catch (e: IOException) {
+        } catch (e: Exception) {
             fail(getString(R.string.gateway_failed), e)
         }
     }
