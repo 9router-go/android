@@ -4,7 +4,6 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.LinkProperties
 import android.net.NetworkCapabilities
-import java.net.Inet4Address
 
 /**
  * The nameservers of the active network, as a comma-separated host:port list.
@@ -32,10 +31,19 @@ fun activeDnsServers(context: Context): String {
     // gateway at it would break the public providers instead of fixing them.
     if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) return ""
     val links: LinkProperties = cm.getLinkProperties(network) ?: return ""
-    val servers = links.dnsServers
-        .filterIsInstance<Inet4Address>()
-        .map { it.hostAddress }
-        .filter { !it.isNullOrBlank() }
-        .map { "$it:53" }
-    return servers.joinToString(",")
+    return formatDnsServers(links.dnsServers.mapNotNull { it.hostAddress })
 }
+
+/**
+ * Formats resolved host addresses as the gateway's DNS_SERVERS value.
+ *
+ * An IPv6 literal is bracketed (`[addr]:53`): its own colons would otherwise
+ * read as the port separator, and the value the gateway receives would parse
+ * as `[fd00:53` or nothing at all.
+ *
+ * A host that reports no address is skipped — an empty token parses as a
+ * resolver listening on "", which dials nowhere.
+ */
+internal fun formatDnsServers(hosts: List<String>): String =
+    hosts.filter { it.isNotBlank() }
+        .joinToString(",") { if (it.contains(':')) "[$it]:53" else "$it:53" }

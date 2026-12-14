@@ -131,4 +131,43 @@ class DnsProxyTest {
             parseUpstreams("10.0.0.1:53, dns.example.com, 10.0.0.2:notaport"),
         )
     }
+
+    @Test
+    fun `an ipv6 resolver survives the format the app now emits`() {
+        // filterIsInstance<Inet4Address> dropped every IPv6 nameserver; on a
+        // v6-only network the list came back empty and the gateway fell back
+        // to [::1]:53, the refusal the file header documents.
+        assertEquals(
+            "8.8.8.8:53,[fd00::1]:53",
+            formatDnsServers(listOf("8.8.8.8", "fd00::1")),
+        )
+        assertEquals(
+            listOf(upstream("8.8.8.8"), upstream("fd00::1")),
+            parseUpstreams(formatDnsServers(listOf("8.8.8.8", "fd00::1"))),
+        )
+    }
+
+    @Test
+    fun `a bracketed v6 literal keeps its port and defaults to 53`() {
+        assertEquals(
+            listOf(upstream("fd00::1", 5353)),
+            parseUpstreams("[fd00::1]:5353"),
+        )
+        assertEquals(
+            listOf(upstream("2001:db8::1")),
+            parseUpstreams("[2001:db8::1]"),
+        )
+    }
+
+    @Test
+    fun `a non-literal in brackets is dropped, not resolved over the network`() {
+        assertTrue(parseUpstreams("[fd00:gggg::1]:53").isEmpty())
+        assertTrue(parseUpstreams("[dns.example.com]:53").isEmpty())
+        assertTrue(parseUpstreams("[::ffff:1.2.3.4]:53").isEmpty())
+        assertTrue(parseUpstreams("[fe80::1%wlan0]:53").isEmpty())
+        assertTrue(parseUpstreams("[fd00::1]:notaport").isEmpty())
+        assertTrue(parseUpstreams("[fd00::1").isEmpty())
+        // A bare v6 token: its own colons would parse as the port separator.
+        assertTrue(parseUpstreams("fd00::1").isEmpty())
+    }
 }

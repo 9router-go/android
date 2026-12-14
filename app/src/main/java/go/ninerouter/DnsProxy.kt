@@ -285,6 +285,37 @@ private const val DNS_PORT = 53
 
 private val IPV4_LITERAL = Regex("""^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$""")
 
+/** Eight hex groups with at most one `::`, per RFC 4291's canonical syntax.
+ *
+ *  shortcut: no dotted v4-in-v6 tail (`::ffff:1.2.3.4`) and no `%scope`
+ *  suffix — neither appears in a nameserver list, and both would otherwise
+ *  make the literal check guess at what `getByName` accepts.
+ */
+private val IPV6_LITERAL = Regex(
+    """^(?:[0-9A-Fa-f]{1,4}:){7}[0-9A-Fa-f]{1,4}$""" +
+        """|^(?:[0-9A-Fa-f]{1,4}:){1,7}:$""" +
+        """|^(?:[0-9A-Fa-f]{1,4}:){1,6}:[0-9A-Fa-f]{1,4}$""" +
+        """|^(?:[0-9A-Fa-f]{1,4}:){1,5}(?::[0-9A-Fa-f]{1,4}){1,2}$""" +
+        """|^(?:[0-9A-Fa-f]{1,4}:){1,4}(?::[0-9A-Fa-f]{1,4}){1,3}$""" +
+        """|^(?:[0-9A-Fa-f]{1,4}:){1,3}(?::[0-9A-Fa-f]{1,4}){1,4}$""" +
+        """|^(?:[0-9A-Fa-f]{1,4}:){1,2}(?::[0-9A-Fa-f]{1,4}){1,5}$""" +
+        """|^[0-9A-Fa-f]{1,4}:(?::[0-9A-Fa-f]{1,4}){1,6}$""" +
+        """|^:(?::[0-9A-Fa-f]{1,4}){1,7}$""" +
+        """|^::$""",
+)
+
+/** Whether [host] is spelled as an IP literal — v4, or v6 unbracketed.
+ *
+ *  A hostname must never reach `getByName`: it would dial the resolver over
+ *  the network, and this function is the offline gate the JVM test pins (§7).
+ */
+private fun isIpLiteral(host: String): Boolean =
+    if (host.contains(':')) {
+        IPV6_LITERAL.matches(host)
+    } else {
+        IPV4_LITERAL.matches(host) && host.split('.').none { it.toInt() > 255 }
+    }
+
 /**
  * Reads the framework's resolver list as the forwarder's upstreams.
  *
@@ -296,20 +327,32 @@ private val IPV4_LITERAL = Regex("""^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$""")
  * whose port is not a number is dropped rather than defaulted, for the same
  * reason.
  *
- * An IPv4 literal only, which is all `activeDnsServers` formats, and because
- * `getByName` resolves a *hostname* over the network: the gate is what keeps
- * this function, and the JVM test that pins it, offline (§7).
+ * An IPv4 literal, or a bracketed IPv6 literal, and because `getByName`
+ * resolves a *hostname* over the network: the gate is what keeps this
+ * function, and the JVM test that pins it, offline (§7). The brackets are
+ * what `formatDnsServers` emits for an IPv6 resolver, and a bare v6 token
+ * stays rejected: its colons would otherwise be read as the port separator.
  */
 internal fun parseUpstreams(raw: String): List<InetSocketAddress> =
     raw.split(',', ' ', '\t', '\n', '\r')
         .mapNotNull { token ->
             val trimmed = token.trim()
-            val host = trimmed.substringBefore(':')
-            val port = trimmed.substringAfter(':', DNS_PORT.toString()).toIntOrNull()
-            if (port == null || port !in 1..65535) return@mapNotNull null
-            if (!IPV4_LITERAL.matches(host) || host.split('.').any { it.toInt() > 255 }) {
-                return@mapNotNull null
+            val host: String
+            val portText: String
+            if (trimmed.startsWith("[")) {
+                // [addr]:53 — the v6 colons below the bracket are the address's
+                // own; the port sits after the ']'.
+                val end = trimmed.indexOf(']')
+                if (end < 0) return@mapNotNull null
+                host = trimmed.substring(1, end)
+                portText = trimmed.substring(end + 1).removePrefix(":").ifEmpty { DNS_PORT.toString() }
+            } else {
+                host = trimmed.substringBefore(':')
+                portText = trimmed.substringAfter(':', DNS_PORT.toString())
             }
+            val port = portText.toIntOrNull()
+            if (port == null || port !in 1..65535) return@mapNotNull null
+            if (!isIpLiteral(host)) return@mapNotNull null
             InetSocketAddress(InetAddress.getByName(host), port)
         }
 
