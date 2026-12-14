@@ -1842,10 +1842,27 @@ class SettingsFragment : Fragment() {
                     return@launch
                 }
             }
-            io()
-            if (DatabaseIoStep.START in steps) GatewayService.start(context)
+            // A finally, not a second happy-path call: a throw here, or the
+            // scope cancelling during the drain, used to leave the gateway
+            // this method had stopped down with no message — the operator's
+            // first clue was requests that went nowhere until they pressed Run
+            // themselves. The refusal branch above keeps its own start because
+            // it bails before the io; this one owns every other exit.
+            try {
+                io()
+            } finally {
+                if (DatabaseIoStep.START in steps) GatewayService.start(context)
+            }
         }
     }
+
+    /**
+     * runDatabaseIo's body, reachable without a picker URI: the io is what the
+     * export and the restore supply, and the invariant under test is the
+     * helper's, not theirs. See mergeIntoActiveForTest.
+     */
+    internal fun runDatabaseIoForTest(io: suspend () -> Unit) =
+        runDatabaseIo("database io refused for test", io)
 
     /**
      * Writes the active folder's database to [uri] on a worker thread.
