@@ -31,8 +31,14 @@ data class TunnelModel(
     val tunnelUrl: String = "",
     /** The stable address handed to a buyer. */
     val publicUrl: String = publicUrlFor(shortId),
-    /** When [tunnelUrl] last replaced a different one. */
-    val rotatedAt: Long = 0L,
+    /**
+     * When [tunnelUrl] last replaced a different one, RFC3339.
+     *
+     * The string the gateway's `time.Time` writes, not a number: the
+     * gateway's `LoadState` unmarshals the whole struct and a number here
+     * fails it, after which the gateway sees no state at all.
+     */
+    val rotatedAt: String = "",
 ) {
     companion object {
         /**
@@ -161,7 +167,7 @@ class TunnelModelConfig(context: Context) {
             TunnelModel(
                 shortId = o.optString("shortId"),
                 tunnelUrl = o.optString("tunnelUrl"),
-                rotatedAt = o.optLong("rotatedAt", 0L),
+                rotatedAt = o.optString("rotatedAt"),
             ).takeIf { it.shortId.isNotEmpty() && TunnelModel.isValid(it.shortId) }
         }.getOrNull()
     }
@@ -180,11 +186,19 @@ class TunnelModelConfig(context: Context) {
         val dir = File(File(dataDir, "tunnel").absolutePath)
         if (!dir.isDirectory) dir.mkdirs()
         val file = File(dir, "state.json")
-        val body = JSONObject().apply {
-            put("shortId", model.shortId)
-            put("tunnelUrl", model.tunnelUrl)
-            put("rotatedAt", model.rotatedAt)
+        // The gateway's document, not a fresh three-field one: it carries
+        // previousUrl and mode (and anything a newer gateway adds), and a
+        // write that dropped them cost the gateway the whole state - its
+        // LoadState unmarshals the entire struct, so one missing field is a
+        // new shortId and a buyer URL that no longer resolves.
+        val body = if (file.isFile) {
+            runCatching { JSONObject(file.readText()) }.getOrNull() ?: JSONObject()
+        } else {
+            JSONObject()
         }
+        body.put("shortId", model.shortId)
+        body.put("tunnelUrl", model.tunnelUrl)
+        body.put("rotatedAt", model.rotatedAt)
         // Atomic, the same shape every other store in this app writes: a
         // half-written identity is a buyer holding an address that no longer
         // resolves, and the temp-then-rename is what makes that impossible.
