@@ -360,14 +360,16 @@ class GatewayService : Service() {
      *
      * The stale copy is deleted rather than left in place, so the next resolve
      * does not return it again, and so an operator who reads the log sees one
-     * warning instead of one per start.
+     * warning instead of one per start. That delete is why the decision below
+     * is made on the failure's *cause*: only an `EACCES` says this device's
+     * policy refuses the file, and only then is the copy known to be unusable.
      */
     private fun startProcess(binary: File, builder: ProcessBuilder): Process {
         try {
             return builder.start()
         } catch (e: IOException) {
             val bundled = runCatching { GatewayBinary.bundled(this) }.getOrNull() ?: throw e
-            when (execFallback(attempted = binary, bundled = bundled)) {
+            when (execFallback(attempted = binary, bundled = bundled, cause = e)) {
                 Fallback.RETHROW -> throw e
                 Fallback.RETRY_WITH_BUNDLED -> {
                     AppLog.w(
@@ -735,13 +737,43 @@ internal enum class Fallback {
  * second identical `start()` call would fail again - which reads as a hang on a
  * device rather than the honest "this binary cannot run" it already knew.
  *
- * Everything else retries. The staged copy failing is not a fact about the
- * gateway binary; it is a fact about this device's policy, and the bundled
- * copy comes from the installer's `nativeLibraryDir`, which every device grants.
+ * [cause] is what separates the two remaining outcomes, and it is the whole
+ * difference between a policy block and a broken download. Only the `EACCES`
+ * shapes ("error=13", "EACCES", "Permission denied") are the documented case:
+ * a binary under `filesDir` the app's SELinux domain may not `exec()`. Any
+ * other `IOException` - ETXTBSY ("error=26") on a binary still being written,
+ * ENOMEM, EIO, ENOENT on a download that never finished - is not a fact about
+ * the device's policy, and retrying on it deletes a download that was fine and
+ * permanently downgrades the install. Those rethrow.
+ *
+ * Omit [cause] only from a caller that genuinely has none; it defaults to the
+ * retry, which is what the decision did before the cause was threaded.
  */
-internal fun execFallback(attempted: File, bundled: File): Fallback =
+internal fun execFallback(
+    attempted: File,
+    bundled: File,
+    cause: IOException? = null,
+): Fallback =
     if (attempted.absolutePath == bundled.absolutePath) {
+        Fallback.RETHROW
+    } else if (cause != null && !cause.isExecRefused()) {
         Fallback.RETHROW
     } else {
         Fallback.RETRY_WITH_BUNDLED
     }
+
+/**
+ * True when [this] is the `EACCES` shape `ProcessBuilder.start()` reports for a
+ * binary the app's SELinux domain may not `exec()`.
+ *
+ * The errno is the only part of the message that carries the reason, and it is
+ * spelled three different ways across the messages Android emits
+ * ("error=13", "EACCES", "Permission denied"), so all three are matched rather
+ * than the one the local device happens to print. A message-less `IOException`
+ * says nothing about a policy refusal, so it is not one of them - and it
+ * rethrows, because the alternative deletes the binary.
+ */
+private fun IOException.isExecRefused(): Boolean {
+    val text = message?.lowercase() ?: return false
+    return "error=13" in text || "eacces" in text || "permission denied" in text
+}
