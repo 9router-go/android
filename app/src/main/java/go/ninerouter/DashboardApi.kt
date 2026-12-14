@@ -163,17 +163,17 @@ class DashboardApi(
         (api.get(budgetPath(id)) as? ApiClient.Result.Ok)?.let { ApiKeyBudget.from(it.body) }
 
     /**
-     * Writes one key's period budget: the token ceiling and the window it is
-     * measured over.
+     * Writes one key's token ceiling.
      *
      * A partial PUT — the gateway merges it and leaves every other governance
-     * column alone. [limitTokens] of 0 is the deliberate "disable this axis"
-     * the dashboard sends when the operator blanks the field, not a reset.
+     * column alone, including the budget period. Only the ceiling travels:
+     * [budgetBody] carries `limitTokens` and nothing else, so editing the
+     * ceiling of a daily or weekly key leaves its window as it was.
      */
     suspend fun setApiKeyBudget(id: String, limitTokens: Long): ApiClient.Result =
         api.put(
             pathKey(id),
-            JSONObject().put("limitTokens", limitTokens).put("budgetPeriod", "monthly"),
+            budgetBody(limitTokens),
         )
 
     // ── Providers ───────────────────────────────────────────────────────
@@ -2323,6 +2323,18 @@ data class CacheEntriesPage(
         fun empty() = CacheEntriesPage(emptyList(), 1, CACHE_ENTRIES_LIMIT, 0, 1)
     }
 }
+
+/**
+ * The `PUT /api/keys/{id}` body for editing one key's token ceiling.
+ *
+ * The gateway's write is a partial merge per field
+ * (`internal/handlers/dashboard/apikeys_policy.go`), so this body must name
+ * only the field the operator opened the dialog to change. [limitTokens] of 0
+ * is the "disable this axis" value the dashboard sends when the field is
+ * blanked, so it is sent as it is rather than dropped as falsy.
+ */
+internal fun budgetBody(limitTokens: Long): JSONObject =
+    JSONObject().put("limitTokens", limitTokens)
 
 /**
  * The `POST /api/cache/semantic/invalidate` body, or null when both filters
