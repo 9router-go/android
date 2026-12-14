@@ -11,13 +11,14 @@ import android.content.SharedPreferences
  * session, and signing in again needs the password.
  *
  * So this stores the password the operator typed once, and [DashboardFragment] sends
- * it to `POST /api/auth/login` on every dashboard open. The credential is kept
- * in the app's own SharedPreferences, which is what the operator chose when
- * asked where it should live: it is readable by anything running as this app's
- * uid on a rooted device, and it is included in the device's cloud backup
- * because the manifest sets `allowBackup="true"`. Both are accepted costs, not
- * oversights — the alternative was a Keystore-backed store, which is the option
- * that was not taken.
+ * it to `POST /api/auth/login` on every dashboard open. The credential lives in
+ * the app's own SharedPreferences under MODE_PRIVATE, and it is *not* carried
+ * by the device's cloud backup: the manifest sets `allowBackup="false"` and
+ * there is no `fullBackupContent`/`dataExtractionRules` override, so the value
+ * never leaves the phone through a backup. What remains is a rooted device,
+ * where anything running as this app's uid can read the file — that is the one
+ * accepted cost, not an oversight. The alternative was a Keystore-backed
+ * store, which is the option that was not taken.
  *
  * What is *not* accepted is the app signing in with a stale password forever.
  * [remember] is only called after a successful login, so a password the gateway
