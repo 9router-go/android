@@ -101,12 +101,18 @@ class DashboardFragment : Fragment() {
             android.webkit.WebView.setWebContentsDebuggingEnabled(true)
         }
         webView.webViewClient = object : WebViewClient() {
+            // The client outlives the view it was installed on: once the
+            // fragment is detached the fragment context is gone and the
+            // save-url write in onPageFinished throws. A pause still saves
+            // first, so no page is lost by turning these away.
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                if (!isAdded || getView() == null) return
                 progress.visibility = View.VISIBLE
                 errorView.visibility = View.GONE
             }
 
             override fun onPageFinished(view: WebView?, url: String?) {
+                if (!isAdded || getView() == null) return
                 progress.visibility = View.GONE
                 url?.let {
                     dashUrl.setText(it)
@@ -121,6 +127,7 @@ class DashboardFragment : Fragment() {
                 request: WebResourceRequest?,
                 error: WebResourceError?,
             ) {
+                if (!isAdded || getView() == null) return
                 if (request?.isForMainFrame != true) return
                 progress.visibility = View.GONE
                 errorView.visibility = View.VISIBLE
@@ -279,7 +286,28 @@ class DashboardFragment : Fragment() {
 
     override fun onPause() {
         super.onPause()
+        // The save-url write stays ahead of the detach guard below: a pause
+        // happens while the fragment is still added, and dropping it there
+        // would lose the page the operator was last on.
         webView.url?.let { saveLastUrl(it) }
+    }
+
+    /**
+     * Tears the WebView down with the view that owns it.
+     *
+     * Without this the WebView kept a discarded view tree across a rotation
+     * (the leak), and the WebViewClient stayed live: `onPageFinished`,
+     * `onReceivedError` and `onPause` then reached `requireContext()` on a
+     * detached fragment and threw IllegalStateException on the main thread.
+     * The client is detached first so no callback can fire at the half-torn
+     * WebView, and [saveLastUrl]'s write has already happened in [onPause].
+     */
+    override fun onDestroyView() {
+        webView.webViewClient = object : WebViewClient() {}
+        webView.stopLoading()
+        webView.removeAllViews()
+        webView.destroy()
+        super.onDestroyView()
     }
 
     private fun saveLastUrl(url: String) {
