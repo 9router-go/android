@@ -28,6 +28,24 @@ object GatewayStop {
     private const val TAG = "GatewayStop"
     private const val SHUTDOWN_PATH = "/api/version/shutdown"
 
+    /** The connect budget for the shutdown request. */
+    internal const val CONNECT_TIMEOUT_MS = 3_000
+
+    /** The read budget: the gateway drains its listener and streams first. */
+    internal const val READ_TIMEOUT_MS = 5_000
+
+    /**
+     * The caller's budget for the whole request.
+     *
+     * Strictly larger than the two timeouts' sum, deliberately: when this
+     * equalled `connect + read`, the outer wait expired at the same instant
+     * the socket read was going to time out. The future was never cancelled
+     * and the caller always took the `TimeoutException` branch, so it
+     * `destroy()`ed - SIGKILL - a gateway that was mid-drain, which is the
+     * cut of a SQLite write this class exists to prevent.
+     */
+    internal const val STOP_BUDGET_MS = CONNECT_TIMEOUT_MS + READ_TIMEOUT_MS + 2_000L
+
     /**
      * Returns true when the gateway acknowledged the stop request.
      *
@@ -35,7 +53,24 @@ object GatewayStop {
      * falls back to `destroy()` either way, and a gateway that did not answer
      * in time is a gateway that is not draining.
      */
-    fun request(dataDir: File, host: String, port: Int): Boolean {
+    fun request(dataDir: File, host: String, port: Int): Boolean =
+        request(dataDir, host, port, CONNECT_TIMEOUT_MS, READ_TIMEOUT_MS)
+
+    /**
+     * Asks the gateway to drain and exit, with the two timeouts as parameters.
+     *
+     * The seam exists so the timeouts can be driven from a test: a
+     * `ServerSocket` that accepts and never answers proves the read timeout -
+     * not the caller's budget - is what ends a request to a gateway that is
+     * not draining.
+     */
+    internal fun request(
+        dataDir: File,
+        host: String,
+        port: Int,
+        connectTimeout: Int,
+        readTimeout: Int,
+    ): Boolean {
         val token = try {
             deriveToken(dataDir)
         } catch (e: Exception) {
@@ -49,8 +84,8 @@ object GatewayStop {
             val url = URL("http://$host:$port$SHUTDOWN_PATH")
             conn = (url.openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
-                connectTimeout = 3000
-                readTimeout = 5000
+                this.connectTimeout = connectTimeout
+                this.readTimeout = readTimeout
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json")
                 setRequestProperty("x-9r-cli-token", token)
