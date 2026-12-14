@@ -154,7 +154,7 @@ class TelegramClientTest {
 
         assertTrue("send must report success", result is TelegramClient.Result.Sent)
 
-        assertTrue("method and path must be a POST to sendDocument", requestLine?.contains("POST /bot/sendDocument") == true)
+        assertTrue("method and path must be a POST to sendDocument", requestLine?.contains("POST /bottest-token/sendDocument") == true)
         assertTrue("the chat the buyer receives in is the configured one", body.contains("name=\"chat_id\""))
         assertTrue("the chat id is the operator's, not a default", body.contains("12345"))
         assertTrue("the caption is what the buyer reads first", body.contains("Backup of instance 1 on :20131"))
@@ -175,7 +175,7 @@ class TelegramClientTest {
 
         assertTrue("send must report success", result is TelegramClient.Result.Sent)
 
-        assertTrue("the send is a POST to sendMessage", requestLine?.contains("POST /bot/sendMessage") == true)
+        assertTrue("the send is a POST to sendMessage", requestLine?.contains("POST /bottest-token/sendMessage") == true)
         assertTrue("the credential must reach the buyer", body.contains(key))
         assertTrue("the chat is the operator's", body.contains("12345"))
         assertTrue("the message keeps its HTML formatting", body.contains("parse_mode"))
@@ -231,7 +231,7 @@ class TelegramClientTest {
     /** A dead network is a different failure from a refused send. */
     @Test
     fun `an unreachable Telegram is a failure, not a rejection`() = runBlocking {
-        TelegramClient.baseUrl = "http://127.0.0.1:1"
+        TelegramClient.baseUrl = "http://127.0.0.1:1/"
 
         val result = TelegramClient(prefs).sendMessage("Gateway 1\nkey")
 

@@ -54,7 +54,7 @@ class TelegramClient(private val prefs: TelegramPrefs) {
      */
     suspend fun sendDocument(file: File, caption: String): Result = withRequest {
         val request = Request.Builder()
-            .url("$baseUrl/sendDocument")
+            .url("$baseUrl${prefs.token}/sendDocument")
             .post(
                 MultipartBody.Builder()
                     .setType(MultipartBody.FORM)
@@ -86,7 +86,7 @@ class TelegramClient(private val prefs: TelegramPrefs) {
         val payload: okhttp3.RequestBody =
             body.toString().toRequestBody(MEDIA_JSON)
         val request = Request.Builder()
-            .url("$baseUrl/sendMessage")
+            .url("$baseUrl${prefs.token}/sendMessage")
             .post(payload)
             .build()
         execute(request)
@@ -104,7 +104,7 @@ class TelegramClient(private val prefs: TelegramPrefs) {
      * moment it matters.
      */
     suspend fun verify(): Result = withRequest {
-        execute(Request.Builder().url("$baseUrl/getMe").get().build())
+        execute(Request.Builder().url("$baseUrl${prefs.token}/getMe").get().build())
     }
 
     private suspend fun withRequest(block: suspend () -> String): Result {
