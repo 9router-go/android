@@ -131,6 +131,40 @@ if [ "$INSTALL" = 1 ]; then
   }
 fi
 
+# The gateway's own log, printed when the gateway did not come up.
+#
+# `2>/dev/null` used to sit on the cat: run-as needs a debuggable package, so
+# on a release APK the refusal text was swallowed and this branch - the one
+# that runs exactly when the gateway did not start - printed nothing. The
+# refusal text is the diagnostic, so it is captured now, and when nothing can
+# be read at all the reason is named instead.
+# Read out of this script by scripts/test-gateway-log-diagnostic.sh.
+# >>> log-diagnostic
+gateway_log_diagnostic() { # gateway_log_diagnostic LOG_OUT ACTIVE_DIR -> stderr
+  case "$1" in
+    *[![:space:]]*) printf '%s\n' "$1" >&2; return ;;
+  esac
+  printf '%s\n' "gateway log unreadable: run-as needs a debuggable build, and the default path is files/data - DATA_DIR is operator-configurable (DataDirStore)" >&2
+  if [ -n "$2" ]; then
+    printf '%s\n' "active DATA_DIR from shared prefs: $2" >&2
+  else
+    printf '%s\n' "active DATA_DIR unknown: shared_prefs/data_dir_store.xml unreadable" >&2
+  fi
+}
+# <<< log-diagnostic
+
+# The active DATA_DIR as the app's own prefs name it. The shared prefs file is
+# read through run-as (a release build refuses, and returns nothing), and the
+# active entry's path is matched inside its own JSON object - the path of a
+# non-active entry must never be reported as the live one.
+active_data_dir() { # active_data_dir -> the prefs' active path, or nothing
+  local xml
+  xml="$("${ADB[@]}" shell run-as "$PKG" cat shared_prefs/data_dir_store.xml 2>/dev/null || true)"
+  [ -n "$xml" ] || return 0
+  printf '%s' "$xml" | tr '}' '\n' | grep '"active":true' \
+    | grep -o '"path":"[^"]*"' | head -1 | sed 's/^"path":"//;s/"$//'
+}
+
 say "== start =="
 "${ADB[@]}" shell am start -n "$ACTIVITY" >/dev/null
 # The port is refused for about 3 s and answers from ~4 s (measured): the
@@ -147,8 +181,12 @@ until health_ready "$(probe_health 2>/dev/null || true)"; do
     # is GatewayLaunch.logFile -> File(DataDirStore.fallbackDir(filesDir),
     # "gateway.log") (AGENTS §6). Reading files/gateway.log printed "No such
     # file or directory" and the 2>/dev/null ... || true swallowed it, so this
-    # branch existed to show one diagnostic and showed nothing.
-    "${ADB[@]}" shell run-as "$PKG" cat files/data/gateway.log 2>/dev/null | tail -30 >&2 || true
+    # branch existed to show one diagnostic and showed nothing. The refusal
+    # text is captured (2>&1) and the active DATA_DIR is resolved from the
+    # shared prefs, so a release APK or a custom data dir still names why.
+    LOG_OUT="$("${ADB[@]}" shell run-as "$PKG" cat files/data/gateway.log 2>&1 | tail -30 || true)"
+    ACTIVE_DIR="$(active_data_dir || true)"
+    gateway_log_diagnostic "$LOG_OUT" "$ACTIVE_DIR"
     exit 1
   fi
 done
