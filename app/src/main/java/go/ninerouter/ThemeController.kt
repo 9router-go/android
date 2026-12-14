@@ -23,14 +23,18 @@ class ThemeController(context: Context) {
     /**
      * The stored mode, one of [MODE_SYSTEM], [MODE_LIGHT], [MODE_DARK].
      *
-     * An unknown stored value falls back to [MODE_SYSTEM] rather than to dark:
-     * the operator asked the OS, and honouring a stale value they can no longer
-     * see in the UI is worse than following the system.
+     * An unknown stored value — a downgrade, a hand-edited file, a future
+     * version's mode — falls back to [MODE_SYSTEM] rather than to dark:
+     * the operator asked the OS, and honouring a stale value they can no
+     * longer see in the UI is worse than following the system. The default
+     * only guards an absent key, so the check is on the value itself.
      */
     var mode: String
-        get() = prefs.getString(KEY_MODE, MODE_SYSTEM) ?: MODE_SYSTEM
+        get() = prefs.getString(KEY_MODE, MODE_SYSTEM)
+            ?.takeIf { it in MODES }
+            ?: MODE_SYSTEM
         set(value) {
-            if (value !in setOf(MODE_SYSTEM, MODE_LIGHT, MODE_DARK)) return
+            if (value !in MODES) return
             prefs.edit().putString(KEY_MODE, value).apply()
         }
 
@@ -45,18 +49,24 @@ class ThemeController(context: Context) {
         )
     }
 
-    /** What the Settings screen prints beside the switcher. */
-    fun dashboardThemeNote(): String = when (mode) {
-        MODE_LIGHT -> "Dashboard keeps its own theme. Set it in Dashboard \u2192 Settings."
-        MODE_DARK -> "Dashboard keeps its own theme. Set it in Dashboard \u2192 Settings."
-        else -> "Dashboard keeps its own theme. Set it in Dashboard \u2192 Settings."
-    }
+    /**
+     * What the Settings screen prints beside the switcher.
+     *
+     * One sentence, not a `when` on the mode: the dashboard's own theme is
+     * out of the app's reach in every mode (see the class doc), so the note
+     * reads the same whichever side the app shows.
+     */
+    fun dashboardThemeNote(): String =
+        "Dashboard keeps its own theme. Set it in Dashboard \u2192 Settings."
 
     companion object {
         const val MODE_SYSTEM = "system"
         const val MODE_LIGHT = "light"
         const val MODE_DARK = "dark"
         private const val KEY_MODE = "mode"
+
+        /** The values [mode] accepts. One set, not one per write. */
+        private val MODES = setOf(MODE_SYSTEM, MODE_LIGHT, MODE_DARK)
 
         /** The three choices, in the order the switcher draws them. */
         val choices: List<String> = listOf(MODE_SYSTEM, MODE_LIGHT, MODE_DARK)
