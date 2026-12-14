@@ -2369,12 +2369,16 @@ class HomeFragment : Fragment() {
         ).joinToString("|")
         val configChanged = hosts != lastAddressHosts
         lastAddressHosts = hosts
+        val edge = alive && lastAlive != true
         val nowMs = SystemClock.elapsedRealtime()
-        if (alive && shouldReadAddresses(nowMs, lastAddressReadAt, configChanged)) {
+        // The stopped→running edge is the force the gate's own comment
+        // promised, rather than the duplicate call the edge branch used to
+        // make: one read per edge, not two.
+        if (alive && shouldReadAddresses(nowMs, lastAddressReadAt, configChanged || edge)) {
             lastAddressReadAt = nowMs
             renderAddresses(GatewayConfig(requireContext()))
         }
-        if (alive && lastAlive != true) {
+        if (edge) {
             loadSystemStats()
             // Same edge, same cause: the guardrail policy rows and the audit
             // log only answer once the gateway listens, and a cold start
@@ -2388,9 +2392,17 @@ class HomeFragment : Fragment() {
             // gateway listens, and the configuration card would render its
             // unreadable line for a gateway that is, a moment later, answering.
             loadActiveConfig()
-            // Same edge, same cause: a cold start reads the tunnel status
-            // before the gateway listens, and the address card would draw the
-            // addresses it saw then.
+            // The tunnel rows are read above, behind the gate this edge now
+            // forces; the duplicate call that used to sit here spent the two
+            // publisher reads a second time on the same tick.
+        } else if (lastAlive == true) {
+            // The running→stopped edge: the connector addresses painted a
+            // moment ago are of a gateway that is no longer listening, so the
+            // rows are dropped rather than left listing hosts nothing answers
+            // on. The signature is reset first, or the compared-equal check in
+            // renderAddresses would keep the stale rows; the gateway's own
+            // reads now fail, which is why only the two local rows come back.
+            lastAddressSignature = null
             renderAddresses(GatewayConfig(requireContext()))
         }
         lastAlive = alive
@@ -2434,6 +2446,12 @@ class HomeFragment : Fragment() {
             else -> getString(R.string.hero_uptime_seconds, total)
         }
     }
+    /** [renderAddresses] and [applyStatus], driven from a test with fixture
+     * gateways in place of a real one - the same synchronous split
+     * [renderActiveConfigForTest] exists for. */
+    internal fun renderAddressesForTest(config: GatewayConfig) = renderAddresses(config)
+    internal fun applyStatusForTest(alive: Boolean) = applyStatus(alive)
+
     /**
      * Fills the address card: this device, the LAN, then whatever a connector
      * publishes.
