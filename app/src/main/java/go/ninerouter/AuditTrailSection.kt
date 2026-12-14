@@ -175,7 +175,16 @@ class AuditTrailSection(
             } else {
                 val breaks = body.optJSONArray("breaks")
                 val reason = breaks?.optJSONObject(0)?.optString("reason", "").orEmpty()
-                context.getString(R.string.audit_verify_broken, breaks?.length() ?: 0, reason)
+                val count = breaks?.length() ?: 0
+                // The gateway stops verifying at maxBreaks and says so with
+                // truncated; the painted count is then a floor, and reading it
+                // as the total states a tampered chain as exactly as broken as
+                // the cap allows.
+                if (body.optBoolean("truncated", false)) {
+                    context.getString(R.string.audit_verify_broken_truncated, count, reason)
+                } else {
+                    context.getString(R.string.audit_verify_broken, count, reason)
+                }
             }
         }
         else -> context.getString(R.string.audit_verify_unavailable, reasonOf(result))
