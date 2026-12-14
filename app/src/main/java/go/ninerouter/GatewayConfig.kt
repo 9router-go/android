@@ -107,17 +107,29 @@ class GatewayConfig(context: Context) {
     /**
      * The dashboard base URL implied by the current host and port.
      *
-     * A wildcard bind (`0.0.0.0` or `::`) is not a destination: connecting to
-     * it either fails or, on some stacks, resolves to an arbitrary local
-     * address. The app always talks to its own gateway, so a wildcard is
-     * rewritten to loopback here rather than at every call site — the address
-     * shown to other devices still comes from [host] unchanged.
+     * A wildcard bind (`0.0.0.0`, `::` or `*`) is not a destination:
+     * connecting to it either fails or, on some stacks, resolves to an
+     * arbitrary local address. The app always talks to its own gateway, so a
+     * wildcard is rewritten to loopback here rather than at every call site —
+     * the address shown to other devices still comes from [host] unchanged.
+     *
+     * The host is trimmed first, and the result is bracketed when it is an
+     * IPv6 literal, because `java.net.URI` reads `http://::1:20130/` as a URL
+     * with **no host** and throws on a whitespace one — and this URL is the
+     * base of every client and of the WebView's first load. `::1` is mapped to
+     * loopback like the other non-destinations: it is the loopback address the
+     * gateway binds when the operator asks for local-only, and connecting to
+     * it is exactly what connecting to `127.0.0.1` does.
      */
     fun dashboardUrl(): String {
-        val reachable = if (host == "0.0.0.0" || host == "::" || host.isEmpty()) {
-            "127.0.0.1"
-        } else {
-            host
+        val bind = host.trim()
+        val reachable = when {
+            bind.isEmpty() || bind == "0.0.0.0" || bind == "::" || bind == "*" || bind == "::1" ->
+                "127.0.0.1"
+            // Anything else carrying a colon is an IPv6 literal, which a URL
+            // may only spell bracketed.
+            bind.contains(':') -> "[$bind]"
+            else -> bind
         }
         return "http://$reachable:${portOrDefault()}/"
     }
