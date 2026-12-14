@@ -19,6 +19,9 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# GATE_ROOT points the gate at another copy of the tree: a scratch copy is
+# how a planted defect is proven red without editing this repo's files.
+ROOT="${GATE_ROOT:-$ROOT}"
 WORKFLOW="$ROOT/.github/workflows/release.yml"
 
 # The same shape the API answers with: a release is its tag plus its asset
@@ -83,70 +86,102 @@ echo "release tag selector ranks every component"
 
 # --- shell syntax gate -------------------------------------------------------
 #
-# Every `run:` step in the workflow, block or single-line, after the runner's
+# Every `run:` step in every workflow, block or single-line, after the runner's
 # own substitutions: an expression becomes its value for a scheduled run,
-# which is what the broken block was parsed under. bash -n is the whole check:
-# it needs no network, no jq input, and no JVM.
+# which is what the broken block was parsed under. release.yml is not the
+# whole surface - ci.yml is the workflow every pull request runs through, and
+# a syntax error in one of its run blocks costs a red build before any check
+# runs. The scripts the workflows call are parsed by nothing else, so they get
+# the same bash -n: a script nobody parses is where the same apostrophe hides.
 #
 # The substitution has to be done in Python rather than sed because a block's
 # expressions are not all the same shape - `${{ inputs.channel || '' }}` carries
 # its own quotes, and a generic strip would leave the `if [ -n "" ]` shape
 # that a real run sees.
 syntax_bad=0
-python3 - "$ROOT/.github/workflows/release.yml" <<'PY' || syntax_bad=1
-import re, sys, subprocess, tempfile, os
-path = sys.argv[1]
-lines = open(path).read().split("\n")
-cur = None
-blocks = []
-for i, l in enumerate(lines):
-    # A block's body is consumed before anything else looks at the line, so a
-    # `run:` written inside a block's shell stays shell and is never read as
-    # the next step's key.
-    if cur is not None and (l.strip() == "" or l.startswith(cur[1] + " ")):
-        cur.append((i, l))
-        continue
-    if cur is not None:
-        if len(cur) > 2:
-            blocks.append((cur[0] + 1, "\n".join(t[1] for t in cur[2:])))
-        cur = None
-    m = re.match(r"^(\s*)run:(.*)$", l)
-    if m is None:
-        continue
-    value = m.group(2).strip()
-    if value.startswith("|"):
-        cur = [i, m.group(1)]
-    # A single-line `run:` is a step's whole shell, so it gets the same
-    # bash -n the block path gives - a one-line step is just as able to carry
-    # the apostrophe that closes a jq program. A folded scalar (`run: >`) is
-    # skipped: the indicator alone is not shell, and parsing it would redden
-    # a workflow that is legal.
-    elif value and not value.startswith(">"):
-        if len(value) > 1 and value[0] == value[-1] and value[0] in "'\"":
-            value = value[1:-1]
-        blocks.append((i + 1, value))
-if cur is not None and len(cur) > 2:
-    blocks.append((cur[0] + 1, "\n".join(t[1] for t in cur[2:])))
+python3 - "$ROOT" <<'PY' || syntax_bad=1
+import glob, os, re, subprocess, sys, tempfile
+root = sys.argv[1]
 
-failed = 0
-for line, body in blocks:
-    text = re.sub(r"\$\{\{\s*inputs\.channel \|\| ''\s*\}\}", "", body)
-    text = re.sub(r"\$\{\{[^}]*\}\}", "schedule", text)
+def run_blocks(path):
+    """Every run: step's shell in the file, as (line, shell)."""
+    lines = open(path).read().split("\n")
+    cur = None
+    blocks = []
+    for i, l in enumerate(lines):
+        # A block's body is consumed before anything else looks at the line, so a
+        # `run:` written inside a block's shell stays shell and is never read as
+        # the next step's key.
+        if cur is not None and (l.strip() == "" or l.startswith(cur[1] + " ")):
+            cur.append((i, l))
+            continue
+        if cur is not None:
+            if len(cur) > 2:
+                blocks.append((cur[0] + 1, "\n".join(t[1] for t in cur[2:])))
+            cur = None
+        m = re.match(r"^(\s*)run:(.*)$", l)
+        if m is None:
+            continue
+        value = m.group(2).strip()
+        if value.startswith("|"):
+            cur = [i, m.group(1)]
+        # A single-line `run:` is a step's whole shell, so it gets the same
+        # bash -n the block path gives - a one-line step is just as able to carry
+        # the apostrophe that closes a jq program. A folded scalar (`run: >`) is
+        # skipped: the indicator alone is not shell, and parsing it would redden
+        # a workflow that is legal.
+        elif value and not value.startswith(">"):
+            if len(value) > 1 and value[0] == value[-1] and value[0] in "'\"":
+                value = value[1:-1]
+            blocks.append((i + 1, value))
+    if cur is not None and len(cur) > 2:
+        blocks.append((cur[0] + 1, "\n".join(t[1] for t in cur[2:])))
+    return blocks
+
+def parse_bad(text):
+    """bash -n the shell, the same parser the runner uses. Returns (bad, stderr)."""
     with tempfile.NamedTemporaryFile("w", suffix=".sh", delete=False) as fh:
         fh.write(text + "\n")
         name = fh.name
-    r = subprocess.run(["bash", "-n", name], capture_output=True, text=True)
-    os.unlink(name)
-    if r.returncode != 0:
-        print("release.yml run step at line %d does not parse:\n%s" % (line, r.stderr.strip()))
-        failed = 1
+    try:
+        r = subprocess.run(["bash", "-n", name], capture_output=True, text=True)
+        return r.returncode != 0, r.stderr.strip()
+    finally:
+        os.unlink(name)
+
+failed = 0
+workflows = sorted(glob.glob(os.path.join(root, ".github", "workflows", "*.yml")))
+if not workflows:
+    print("no workflow files under %s/.github/workflows" % root)
+    sys.exit(1)
+for path in workflows:
+    rel = os.path.relpath(path, root)
+    for line, body in run_blocks(path):
+        text = re.sub(r"\$\{\{\s*inputs\.channel \|\| ''\s*\}\}", "", body)
+        text = re.sub(r"\$\{\{[^}]*\}\}", "schedule", text)
+        bad, err = parse_bad(text)
+        if bad:
+            print("%s run step at line %d does not parse:\n%s" % (rel, line, err))
+            failed = 1
     # No apostrophe heuristic on top of this: an apostrophe in a shell comment,
     # or a balanced `printf '%s'`, is legal and would flag green blocks. bash -n
     # is the precise check - it is the same parser the runner uses.
+
+# The scripts CI and operators execute, parsed by nothing until now.
+scripts = sorted(glob.glob(os.path.join(root, "scripts", "*.sh")))
+if not scripts:
+    print("no scripts under %s/scripts" % root)
+    sys.exit(1)
+for path in scripts:
+    rel = os.path.relpath(path, root)
+    bad, err = parse_bad(open(path).read())
+    if bad:
+        print("%s does not parse:\n%s" % (rel, err))
+        failed = 1
 sys.exit(failed)
 PY
 if [ "$syntax_bad" != 0 ]; then
-  echo "release workflow has a shell block that does not parse" >&2
+  echo "a workflow or a script has a shell block that does not parse" >&2
   exit 1
 fi
 # --- authentication gate -----------------------------------------------------
@@ -163,4 +198,4 @@ if grep -nF 'Bearer ***' "$WORKFLOW"; then
 fi
 echo "release workflow probe carries a real token"
 
-echo "release workflow shell blocks all parse"
+echo "every workflow and every script parses"
