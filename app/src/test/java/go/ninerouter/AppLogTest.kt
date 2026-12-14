@@ -3,6 +3,7 @@ package go.ninerouter.app
 import go.ninerouter.app.AppLog.MAX_BYTES
 import java.io.File
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -25,6 +26,13 @@ import org.robolectric.annotation.Config
  * A trim is observed through the file's length, because a trim is the only
  * thing that ever shrinks it and it always shrinks it: keep < length holds
  * whenever length > MAX_BYTES.
+ *
+ * The other face of the trim is where a trimmed file restarts: the cut is
+ * taken at a line boundary, so the surviving first line keeps its timestamp,
+ * level and multi-byte characters whole. The lines below are 64 bytes with an
+ * em-dash run at a fixed offset, so the cut falls inside a multi-byte
+ * character: those assertions fail on the byte-offset cut under either keep
+ * formula.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -83,6 +91,48 @@ class AppLogTest {
         )
     }
 
+    @Test
+    fun `a trimmed log restarts at a line boundary and decodes whole`() {
+        // Just under a cap worth of 64-byte lines, then one long multi-byte
+        // line whose append pushes the file past the cap and fires the trim.
+        file.writeBytes(ByteArray((LINES * LINE_BYTES).toInt()) { index ->
+            LINE_TEMPLATE[index % LINE_BYTES.toInt()]
+        })
+        AppLog.i(TAG, DASH.repeat(89) + "x")
+
+        val text = String(file.readBytes(), Charsets.UTF_8)
+        val first = text.lineSequence().first()
+        assertTrue(
+            "the trimmed log starts mid-line, its first line reads: ${first.take(60)}",
+            LINE_SHAPE.containsMatchIn(first),
+        )
+        assertTrue(
+            "the trimmed log starts inside a multi-byte character",
+            !text.contains('\uFFFD'),
+        )
+    }
+
+    @Test
+    fun `a cut with no line after it leaves the file alone`() {
+        // One line with no newline anywhere near the cap: advancing to the
+        // next 0x0A would leave nothing to keep, so the trim must not rewrite
+        // the file empty.
+        val message = "a line the trim cannot cut"
+        file.writeBytes(ByteArray(MAX_BYTES) { 'x'.code.toByte() })
+        val before = file.length()
+
+        AppLog.i(TAG, message)
+
+        // The file grew by the one appended line - stamp, level, tag and
+        // message - and nothing was dropped from it.
+        val line = 30 + message.length + 1
+        assertEquals(
+            "the trim must not rewrite a file whose cap cut has no line after it",
+            before + line,
+            file.length(),
+        )
+    }
+
     private companion object {
         const val TAG = "pad"
 
@@ -94,5 +144,23 @@ class AppLogTest {
          * level (3) + space + `[pad]` (5) + space + body + newline.
          */
         val BODY: String = "p".repeat((LINE_BYTES - 31).toInt())
+
+        /** How many pre-filled lines to write: just under the cap. */
+        val LINES = MAX_BYTES / LINE_BYTES - 2
+
+        val DASH: String = "—"
+
+        /**
+         * The pre-filled line: stamp (19) + space + level (3) + space +
+         * `[pad]` (5) + space + an em-dash run + newline, padded to
+         * [LINE_BYTES]. The body is a multi-byte run, so a cut at any offset
+         * past 30 falls inside a 3-byte character.
+         */
+        val LINE_TEMPLATE: ByteArray =
+            ("2026/12/15 12:00:00 INF [pad] " + DASH.repeat(11) + "\n")
+                .toByteArray(Charsets.UTF_8)
+
+        /** The first line a whole log starts with. */
+        val LINE_SHAPE = Regex("""\d{4}/\d{2}/\d{2} \d{2}:\d{2}:\d{2} (ERR|WRN|INF|DBG) \[""")
     }
 }
