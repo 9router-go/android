@@ -183,6 +183,8 @@
     <string name="tunnel_connector_cloudflare">Cloudflare</string>
     <string name="tunnel_connector_running">running</string>
     <string name="tunnel_connector_off">off</string>
+    <string name="tunnel_connector_connecting">connecting…</string>
+    <string name="tunnel_connector_reconnecting">reconnecting…</string>
     <string name="tunnel_connector_starting">starting…</string>
     <string name="tunnel_connector_stopping">stopping…</string>
     <!--

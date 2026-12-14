@@ -265,6 +265,19 @@ open class TunnelApiClient(context: Context) {
 data class TunnelStatus(
     val enabled: Boolean = false,
     val running: Boolean = false,
+    /**
+     * The gateway's own word for where the connector is: `off`, `error`,
+     * `connecting` or `connected` (`internal/tunnel/manager_status.go`).
+     *
+     * A connector whose process is up but whose address does not yet answer
+     * is `connecting`, and reading it as running sold the operator a
+     * "reachable from the internet" claim over an endpoint that 404s.
+     */
+    val state: String = "",
+    /** True while a live tunnel is re-establishing its address. */
+    val reconnecting: Boolean = false,
+    /** The settings switch, independent of whether a process answers. */
+    val settingsEnabled: Boolean = false,
     val mode: String = "",
     val tunnelUrl: String = "",
     val publicUrl: String = "",
@@ -291,8 +304,17 @@ data class TunnelStatus(
     /** The address to show the operator: public if there is one, else the tunnel URL. */
     val address: String get() = publicUrl.ifBlank { tunnelUrl }
 
-    /** True when the connector is up and answering. */
-    val live: Boolean get() = enabled && running && error.isBlank()
+    /**
+     * True when the connector is up and answering.
+     *
+     * Only a connected tunnel: `connecting` means the process is up but the
+     * address does not answer yet, and a reconnecting tunnel's address is
+     * the one being replaced. Both claimed reachability the gateway had
+     * not reported, which is the one claim this card must not make falsely.
+     */
+    val live: Boolean
+        get() = enabled && running && error.isBlank() && !reconnecting &&
+            (state.isEmpty() || state == "connected")
 
     /**
      * The gateway's own reason, reworded for the one refusal an operator can
@@ -333,6 +355,9 @@ data class TunnelStatus(
             return TunnelStatus(
                 enabled = tunnel.optBoolean("enabled"),
                 running = tunnel.optBoolean("running"),
+                state = tunnel.optString("state"),
+                reconnecting = tunnel.optBoolean("reconnecting"),
+                settingsEnabled = tunnel.optBoolean("settingsEnabled"),
                 mode = tunnel.optString("mode"),
                 tunnelUrl = tunnel.optString("tunnelUrl"),
                 publicUrl = tunnel.optString("publicUrl"),
