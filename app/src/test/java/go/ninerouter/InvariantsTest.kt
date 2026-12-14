@@ -179,4 +179,48 @@ class InvariantsTest {
             Regex("""^\s*(?:private )?val \w+ = Regex\(""").containsMatchIn(line),
         )
     }
+
+    /**
+     * No app source builds an ad-hoc coroutine scope.
+     *
+     * An ad-hoc scope on a dispatcher is tied to nothing: nobody cancels it,
+     * so a job it launches holds whatever the lambda captured for as long as
+     * the job runs. CopyUrlActivity finished on every copy and its status read
+     * carries a 15s timeout, so the ad-hoc scope held the finished activity
+     * for those 15 seconds - and the isFinishing/isDestroyed guard it needed
+     * to touch views afterwards was the symptom of that, not the cure. The
+     * house rule is lifecycleScope, which the framework cancels, and a compile
+     * sees nothing wrong with the pattern - which is why this is a scan.
+     */
+    @Test
+    fun `no app source builds an ad-hoc coroutine scope`() {
+        val offenders = mutableListOf<String>()
+        moduleDir().walkTopDown()
+            .filter { it.isFile && it.extension == "kt" && it.path.contains("/src/main/") }
+            .forEach { file ->
+                AD_HOC_SCOPE.findAll(file.readText()).forEach { match ->
+                    offenders += "${file.name}: ${match.value.take(80)}"
+                }
+            }
+        assertTrue(
+            "ad-hoc CoroutineScope construction in app/src/main: " +
+                offenders.joinToString(" | "),
+            offenders.isEmpty(),
+        )
+    }
+
+    /** The module directory, found by walking up to the settings source. */
+    private fun moduleDir(): File {
+        var dir: File? = File("").absoluteFile
+        while (dir != null && !File(dir, "src/main/java/go/ninerouter/SettingsFragment.kt").isFile) {
+            dir = dir.parentFile
+        }
+        return dir
+            ?: error("cannot find the module source tree from " + File("").absolutePath)
+    }
+
+    private companion object {
+        /** The constructor call nobody in app/src/main may write. */
+        val AD_HOC_SCOPE = Regex("""CoroutineScope\(""")
+    }
 }

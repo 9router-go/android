@@ -8,7 +8,7 @@ import android.view.View
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
-import kotlinx.coroutines.CoroutineScope
+import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -60,12 +60,16 @@ class CopyUrlActivity : AppCompatActivity() {
      * unreachable.
      */
     private fun readTunnels() {
-        CoroutineScope(Dispatchers.Main).launch {
+        // lifecycleScope, not an ad-hoc scope on Dispatchers.Main: the
+        // activity finishes on every copy, so a scope nobody cancels holds a
+        // strong reference to it for the whole status() call and its 15s
+        // timeout - and the guard that compensated for that is gone with it,
+        // because a cancelled scope never resumes past onDestroy.
+        lifecycleScope.launch {
             val status = withContext(Dispatchers.IO) {
                 runCatching { TunnelApiClient(this@CopyUrlActivity).status() }
                     .getOrNull()
             } ?: TunnelStatus()
-            if (isFinishing || isDestroyed) return@launch
             onRowReady(
                 tunnelRow,
                 CopyRow.address(this@CopyUrlActivity, R.string.notif_copy_tunnel, status.address),
