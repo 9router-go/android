@@ -19,6 +19,11 @@ class SettingsDeltaTest {
         "rtkMode" to "balanced",
         "authMode" to null,
         "retentionDays" to 30,
+        // A stored key the screen renders no editor for. Its job is to be
+        // absent from the delta and present from the initials: the hazard is
+        // a diff that walks the stored keys and writes the ones it did not
+        // meet as null, which wipes a setting nobody touched.
+        "headroomTimeoutMs" to 45,
     )
     private fun current(vararg pairs: Pair<String, Any?>) = listOf(*pairs)
 
@@ -98,6 +103,13 @@ class SettingsDeltaTest {
      * A field the screen does not render must not be invented into the delta:
      * the store writes the delta on top of the stored row, so a key with no
      * editor would be sent as `null` and wipe a setting nobody touched.
+     *
+     * Both halves are asserted, because a fixture that left the key out of
+     * the initials proved nothing: `deltaOf` emits only the keys it was
+     * handed, so the delta lacks an unmentioned key whatever the shape of the
+     * diff. With the key stored, an implementation that diffs over
+     * `initials.keys` writes it back as null — which is the wipe this case
+     * names.
      */
     @Test
     fun `an unrendered field is never in the delta`() {
@@ -105,7 +117,10 @@ class SettingsDeltaTest {
             current("rtkEnabled" to true, "rtkMode" to "aggressive"),
             initials,
         )
-        assertFalse(delta.containsKey("headroomTimeoutMs"))
+        assertFalse("the delta wiped a key with no editor: $delta", delta.containsKey("headroomTimeoutMs"))
+        // The fixture still carries the value, so the half above is answering
+        // about a stored key rather than about an absent one.
+        assertEquals(45, initials["headroomTimeoutMs"])
     }
 
     @Test
