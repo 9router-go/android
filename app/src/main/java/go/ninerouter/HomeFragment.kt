@@ -650,7 +650,15 @@ class HomeFragment : Fragment() {
         // EXTERNAL_PROXY for a non-loopback URL, because a proxy it cannot
         // supervise is one the operator starts themselves. The state row still
         // reports such a proxy, which is why only the verb is disabled.
+        // Stop and Restart are read from the painted state rather than left
+        // alone: this block runs after the null branch disabled all three, and
+        // a gateway that answered a moment later used to keep Stop disabled
+        // until the screen was reopened. Restart is a stop-then-start, so it is
+        // offered wherever Start is; Stop only has something to stop.
+        val running = HeadroomStatus.stateOf(status) == HeadroomState.RUNNING
         headroomStart.isEnabled = status.canStart
+        headroomRestart.isEnabled = status.canStart
+        headroomStop.isEnabled = running
     }
 
     /**

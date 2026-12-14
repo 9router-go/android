@@ -32,6 +32,61 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class HomeVerbsTest {
+    /**
+     * A gateway that answers after a null read has live verbs again.
+     *
+     * The null read disables all three verbs while the gateway is not
+     * answering; the success path re-enabled only Start, so a null status
+     * during a restart left Stop and Restart disabled until the operator
+     * reopened the screen — the two verbs the restart itself needs.
+     */
+    @Test
+    fun `a status read after a null one leaves the gateway verbs enabled`() {
+        withHome { root, fragment ->
+            val card = root.findViewById<View>(R.id.headroom_card)
+            val start = card.findViewById<Button>(R.id.button_headroom_start)
+            val stop = card.findViewById<Button>(R.id.button_headroom_stop)
+            val restart = card.findViewById<Button>(R.id.button_headroom_restart)
+
+            // The unreadable read: the gateway is mid-restart, answering
+            // nothing yet.
+            fragment.renderHeadroom(null)
+            assertFalse(start.isEnabled)
+            assertFalse(stop.isEnabled)
+            assertFalse(restart.isEnabled)
+
+            // The status it answers with a moment later: a running, locally
+            // supervised proxy.
+            fragment.renderHeadroom(
+                HeadroomStatus(
+                    installed = true,
+                    running = true,
+                    canStart = true,
+                    version = "1.9.18",
+                    pid = 4821,
+                    url = "http://127.0.0.1:8217",
+                ),
+            )
+            assertTrue("start stayed disabled", start.isEnabled)
+            assertTrue("stop stayed disabled after a null read", stop.isEnabled)
+            assertTrue("restart stayed disabled after a null read", restart.isEnabled)
+
+            // A stopped proxy has nothing to stop.
+            fragment.renderHeadroom(
+                HeadroomStatus(
+                    installed = true,
+                    running = false,
+                    canStart = true,
+                    version = "1.9.18",
+                    pid = null,
+                    url = "http://127.0.0.1:8217",
+                ),
+            )
+            assertFalse(stop.isEnabled)
+            assertTrue(restart.isEnabled)
+        }
+    }
+
     private fun themedContext() = ContextThemeWrapper(
         RuntimeEnvironment.getApplication(),
         R.style.AppTheme,
