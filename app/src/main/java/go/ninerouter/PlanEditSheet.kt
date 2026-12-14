@@ -114,11 +114,17 @@ class PlanEditSheet : DialogFragment() {
             form.visibility = View.VISIBLE
             save.isEnabled = true
             save.setOnClickListener {
+                // A field the operator corrected keeps the error text the
+                // click that refused it wrote, and `invalid` reads that stale
+                // error - so both fields are cleared first and the parse
+                // below re-marks only what is wrong right now.
+                tokensInput.error = null
+                rpmInput.error = null
                 save(
                     planId = planId,
                     name = nameInput.text?.toString()?.trim().orEmpty(),
-                    limitTokens = longLimit(tokensInput),
-                    rpmLimit = rpmLimit(rpmInput),
+                    limitTokens = longLimit(tokensInput, getString(R.string.plan_edit_invalid)),
+                    rpmLimit = rpmLimit(rpmInput, getString(R.string.plan_edit_invalid)),
                     invalid = tokensInput.error != null || rpmInput.error != null,
                     error = error,
                     save = save,
@@ -185,19 +191,28 @@ class PlanEditSheet : DialogFragment() {
      * kept as zero, because zero is how the gateway spells an unlimited limit.
      * Anything that is neither is marked on the field and refused, so the
      * operator never writes a value the gateway will 400 on.
+     *
+     * The mark is cleared as soon as the field parses: the save click reads
+     * `error != null` as "still invalid", so a corrected field that kept its
+     * old error text would make every later click a silent no-op — the sheet
+     * unsavable until it is reopened.
      */
-    private fun longLimit(input: TextInputEditText): Long? {
+    internal fun longLimit(input: TextInputEditText, invalidText: String): Long? {
         val text = input.text?.toString()?.trim().orEmpty()
+        input.error = null
         if (text.isEmpty()) return null
         val value = text.toLongOrNull() ?: -1L
-        if (value < 0) input.error = getString(R.string.plan_edit_invalid)
+        if (value < 0) input.error = invalidText
         return value.takeIf { it >= 0 }
     }
 
-    private fun rpmLimit(input: TextInputEditText): Int? {
-        val value = longLimit(input) ?: return null
+    internal fun rpmLimit(input: TextInputEditText, invalidText: String): Int? {
+        val value = longLimit(input, invalidText) ?: return null
         if (value > Int.MAX_VALUE) {
-            input.error = getString(R.string.plan_edit_invalid)
+            // rpmLimit's own refusal, over the clear longLimit just wrote:
+            // the field carries text the parse accepted and the field cannot
+            // hold, so it stays marked until it is corrected.
+            input.error = invalidText
             return null
         }
         return value.toInt()

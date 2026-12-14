@@ -3,8 +3,10 @@ package go.ninerouter.app
 import android.view.View
 import android.widget.TextView
 import androidx.appcompat.view.ContextThemeWrapper
+import com.google.android.material.textfield.TextInputEditText
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -32,10 +34,19 @@ import go.ninerouter.app.R
 @Config(sdk = [34])
 class PlanEditTest {
 
+    /** The refusal text the sheet shows; the words are not the rule's subject. */
+    private val invalidText: String =
+        RuntimeEnvironment.getApplication().getString(R.string.plan_edit_invalid)
+
     private fun themedContext() = ContextThemeWrapper(
         RuntimeEnvironment.getApplication(),
         R.style.AppTheme,
     )
+
+    /** The sheet's form, inflated the way the sheet inflates it. */
+    private fun dialogPlanEdit(): View =
+        android.view.LayoutInflater.from(themedContext())
+            .inflate(R.layout.dialog_plan_edit, null)
 
     /**
      * The key-count line starts empty and gone; only the read fills it.
@@ -180,5 +191,54 @@ class PlanEditTest {
 
         assertEquals(0L, unlimited.optLong("limitTokens"))
         assertEquals(0, unlimited.optInt("rpmLimit"))
+    }
+
+    /**
+     * A field the operator corrected stops blocking the save.
+     *
+     * The save click reads `error != null` as "still invalid", and longLimit
+     * is the only writer of that error. A bad entry was marked and refused;
+     * the operator fixed it and tapped Save again — and the click returned
+     * with no request and no message, because the mark from the refused click
+     * was still on the field. The sheet was unsavable until it was reopened.
+     * The field's error must follow its text, so the corrected value reaches
+     * the write instead of the stale mark.
+     */
+    @Test
+    fun `a corrected limit field drops the error that blocked the save`() {
+        val tokens = dialogPlanEdit().findViewById<TextInputEditText>(R.id.plan_edit_tokens_input)
+        tokens.setText("abc")
+
+        assertNull(PlanEditSheet().longLimit(tokens, invalidText))
+        assertNotNull("a non-numeric entry is marked on the field", tokens.error)
+
+        // The correction: same field, same sheet, no reopen.
+        tokens.setText("500000")
+        assertEquals(500_000L, PlanEditSheet().longLimit(tokens, invalidText))
+        assertNull(
+            "a corrected field must reach the save, not the stale error",
+            tokens.error,
+        )
+    }
+
+    /**
+     * rpmLimit inherits the clear, and re-marks only its own overflow.
+     *
+     * The overflow refusal is rpmLimit's, written over the clear longLimit
+     * just performed — and it has to be as correctable as longLimit's own,
+     * for the same reason: the field is the same field the operator is
+     * typing into.
+     */
+    @Test
+    fun `a corrected rpm field drops the error the overflow wrote`() {
+        val rpm = dialogPlanEdit().findViewById<TextInputEditText>(R.id.plan_edit_rpm_input)
+        rpm.setText("99999999999") // past Int.MAX_VALUE
+
+        assertNull(PlanEditSheet().rpmLimit(rpm, invalidText))
+        assertNotNull("a value the field cannot hold is marked", rpm.error)
+
+        rpm.setText("600")
+        assertEquals(600, PlanEditSheet().rpmLimit(rpm, invalidText))
+        assertNull("the corrected value must reach the save", rpm.error)
     }
 }
