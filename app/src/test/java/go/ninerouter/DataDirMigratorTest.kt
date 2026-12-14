@@ -103,6 +103,24 @@ class DataDirMigratorTest {
     }
 
     @Test
+    fun `the tunnel identity and the jwt secret move, or the move destroys them`() {
+        val from = installation(File(root, "src"))
+        File(from, "tunnel").mkdirs()
+        File(from, "tunnel/state.json").writeText("{\"shortId\":\"abc123\"}")
+        File(from, "jwt-secret").writeText("jwt")
+        val to = File(root, "dst")
+
+        DataDirMigrator.migrate(from, to)
+
+        // Without state.json the gateway mints a new shortId and the buyer's
+        // public URL stops resolving; without jwt-secret every dashboard
+        // session is invalidated. The caller deletes the source after a
+        // Moved, so a file that does not travel is a file that is gone.
+        assertEquals("{\"shortId\":\"abc123\"}", File(to, "tunnel/state.json").readText())
+        assertEquals("jwt", File(to, "jwt-secret").readText())
+    }
+
+    @Test
     fun `the pid file and log stay behind`() {
         val from = installation(File(root, "src"))
         val to = File(root, "dst")
