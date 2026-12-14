@@ -127,9 +127,7 @@ class DashboardAuthClient(private val context: Context) {
             try {
                 client.newCall(request).execute().use { resp ->
                     val text = resp.body?.string().orEmpty()
-                    val message = runCatching {
-                        JSONObject(text).optString("error").ifEmpty { text }
-                    }.getOrDefault(text)
+                    val message = message(text)
                     when {
                         resp.isSuccessful -> Result.Done
                         // 401 is the ordinary "wrong password" answer; anything
@@ -217,7 +215,13 @@ class DashboardAuthClient(private val context: Context) {
      * use to the operator than a status code.
      */
     private fun message(body: String): String = runCatching {
-        JSONObject(body).optString("error").ifEmpty { body }
+        val json = JSONObject(body)
+        // Typed, not optString: optString stringifies the object value of the
+        // OpenAI-shaped envelope, and the operator reads the literal braces
+        // instead of the gateway's own sentence.
+        (json.opt("error") as? String)?.ifBlank { null }
+            ?: json.optJSONObject("error")?.optString("message")?.ifBlank { null }
+            ?: body
     }.getOrDefault(body)
 
     private companion object {

@@ -157,6 +157,28 @@ class ApiClientObjectTest {
         assertEquals(0, (result as ApiClient.Result.Ok).body.length())
     }
 
+    /**
+     * The OpenAI-shaped error envelope names the reason, not the braces.
+     *
+     * The tunnel safety gate and a few other refuses answer
+     * `{"error":{"message":"login is required before exposing the gateway"}}`.
+     * `optString` on the object value returns the stringified object, and the
+     * nested-message branch that read it properly was dead code: the operator
+     * got the raw JSON in the snackbar instead of the sentence to act on.
+     */
+    @Test
+    fun `the OpenAI-shaped error envelope names the reason, not the braces`() {
+        serve(403, """{"error":{"message":"login is required before exposing the gateway"}}""")
+
+        val result = get("/api/tunnel/status")
+
+        assertTrue("a 403 is a Refused", result is ApiClient.Result.Refused)
+        assertEquals(
+            "login is required before exposing the gateway",
+            (result as ApiClient.Result.Refused).message,
+        )
+    }
+
     /** A complete object still reads as its fields — the fix must not overcorrect. */
     @Test
     fun `a complete object still reads as its fields`() {

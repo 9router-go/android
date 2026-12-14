@@ -11,6 +11,7 @@ import java.net.Socket
 import java.util.concurrent.Executors
 import org.junit.After
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -102,6 +103,25 @@ class DashboardAuthClientRotateTest {
         }
         assertTrue("403 came back as $result", result is Result.Forbidden)
         assertTrue((result as Result.Forbidden).message.contains("login required"))
+    }
+
+    /**
+     * The OpenAI-shaped envelope too, not only the plain one: the gateway
+     * answers some refuses `{"error":{"message":"..."}}`, and `optString` used
+     * to stringify that object, so the operator read the literal braces.
+     */
+    @Test
+    fun `a nested error envelope names its reason on a rotation refusal`() = runTest {
+        serve(403, """{"error":{"message":"login required"}}""")
+        val result = withContext(Dispatchers.IO) {
+            DashboardAuthClient(org.robolectric.RuntimeEnvironment.getApplication())
+                .changePassword(url(), "hunter2", "new-password")
+        }
+        assertTrue("403 came back as $result", result is Result.Forbidden)
+        assertEquals(
+            "login required",
+            (result as Result.Forbidden).message,
+        )
     }
 
     @Test
