@@ -275,19 +275,31 @@ class AppHostActivity : AppCompatActivity() {
             .commit()
     }
 
-    /** Shows a native app screen, exiting the dashboard if visible. */
+    /**
+     * Shows a native app screen, exiting the dashboard if visible.
+     *
+     * The screen transaction is pushed on the back stack, so Back from any
+     * non-Home screen returns to the screen it was opened from. The dashboard
+     * leaves with the same transaction rather than a separate `remove`: a
+     * remove committed before this one would be popped by the framework
+     * independently, which fights the replace the stack entry records.
+     *
+     * Home's own first transaction — the root of the container — is not
+     * pushed, so `backStackEntryCount` is 0 there and [onBackPressed] still
+     * asks the exit question at the root. A screen already on screen is not
+     * pushed either: a rotation calls this again for the same screen, and one
+     * entry per rotation would make Back walk through them one at a time.
+     */
     fun showAppScreen(screen: AppScreen, reselect: Boolean = true) {
         currentScreen = screen
-        val dash = supportFragmentManager.findFragmentByTag(TAG_DASHBOARD)
-        if (dash != null) {
-            supportFragmentManager.beginTransaction()
-                .remove(dash)
-                .commit()
-        }
         appBar.visibility = View.VISIBLE
         val screenFragment = fragmentFor(screen)
+        val shown = supportFragmentManager.findFragmentByTag(TAG_APP)
+        val push = !(screen == AppScreen.HOME && supportFragmentManager.backStackEntryCount == 0) &&
+            (shown == null || shown.javaClass != screenFragment.javaClass)
         supportFragmentManager.beginTransaction()
             .replace(R.id.host_container, screenFragment, TAG_APP)
+            .let { if (push) it.addToBackStack(TAG_APP) else it }
             .commit()
         if (reselect) {
             val id = when (screen) {
