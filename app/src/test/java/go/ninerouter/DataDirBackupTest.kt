@@ -275,6 +275,13 @@ class DataDirBackupTest {
 
         assertTrue("expected a failure, got $result", result is DataDirBackup.Result.Failed)
         assertEquals(original, target.listFiles()!!.associate { it.name to it.readText() })
+        // The reason names the path that blocked the rename: "once the way is
+        // clear" without a file name leaves the operator guessing which of the
+        // sidecars, the WAL or a leftover restore-old to remove.
+        assertTrue(
+            "reason was ${(result as DataDirBackup.Result.Failed).reason}",
+            (result as DataDirBackup.Result.Failed).reason.contains("restore-old"),
+        )
         // No staging directory and no half-done swap left behind.
         assertEquals(listOf("db", "db.restore-old"), root.listFiles()!!.map { it.name }.sorted())
 

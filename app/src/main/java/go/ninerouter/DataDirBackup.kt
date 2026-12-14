@@ -157,7 +157,11 @@ object DataDirBackup {
             val old = File(dbDir.parentFile, "${dbDir.name}.restore-old")
             val hadLive = dbDir.isDirectory
             if (hadLive && !dbDir.renameTo(old)) {
-                throw IOException("could not move the live database aside")
+                // Name the path: a leftover `restore-old` from a restore cut by
+                // a force-stop makes every later rename fail, and a reason with
+                // no file in it leaves the operator deleting directories at
+                // random.
+                throw IOException("could not move the live database aside; ${old.path} is in the way")
             }
             if (!staging.renameTo(dbDir) || !dbDir.isDirectory) {
                 // The staging copy could not take the place. Put the live
