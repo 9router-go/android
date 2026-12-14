@@ -49,8 +49,14 @@ class MergeIntoActiveOrderTest {
      * budget, and the merge refuses - a pass that depends on the host being
      * quiet is the flake AGENTS.md §7 forbids. A dead port gives every run
      * the same connection-refused answer.
+     *
+     * The same port is what [aRunningGateway] records the child against, so
+     * no reach of this test can leave it.
      */
     private val deadPort = "21999"
+
+    /** The child [aRunningGateway] started, destroyed in [tearDown]. */
+    private var child: Process? = null
 
     @Before
     fun setUp() {
@@ -64,6 +70,9 @@ class MergeIntoActiveOrderTest {
 
     @After
     fun tearDown() {
+        // remove() only clears the claim; it does not stop anything, so a
+        // recorded child outlives the run as an orphan without this.
+        child?.destroy()
         InstanceRegistry.remove()
         root.deleteRecursively()
     }
@@ -85,10 +94,17 @@ class MergeIntoActiveOrderTest {
      * and that answer is "a process is alive". The port the drain would probe
      * has nothing on it, which is the drained case: the probe refuses at once
      * and settles without the poll loop.
+     *
+     * The recorded address is [deadPort], not the gateway's real default:
+     * [GatewayService.stopGateway] reads it back out of [InstanceRegistry]
+     * before it reads the configuration, so a child recorded against 20130
+     * makes every stop POST /api/version/shutdown at whatever a developer
+     * happens to be running there. The assertion below pins it.
      */
     private fun aRunningGateway() {
-        val child = ProcessBuilder("sleep", "30").start()
-        InstanceRegistry.put(child, "127.0.0.1", 20130)
+        val started = ProcessBuilder("sleep", "30").start()
+        child = started
+        InstanceRegistry.put(started, "127.0.0.1", deadPort.toInt())
     }
 
     /** The actions [GatewayService] was asked to perform, in order. */
@@ -144,6 +160,16 @@ class MergeIntoActiveOrderTest {
             activate = false,
         )
         aRunningGateway()
+
+            // The address the stop will use. GatewayService reads it out of the
+            // registry before it reads the configuration, so a child recorded
+            // against the gateway's real default would have the merge POST
+            // /api/version/shutdown at whatever a developer is running there.
+            assertEquals(
+                "the child is recorded against the dead port, not the live gateway default",
+                deadPort.toInt(),
+                InstanceRegistry.address()!!.second,
+            )
 
         withSettings { fragment ->
             val before = startedActions()
