@@ -45,6 +45,33 @@ object DataDirBackup {
     /** The fixed-size header every SQLite database carries in its first page. */
     private const val HEADER_SIZE = 100
 
+    /**
+     * How many bytes one archive entry may write when there is no live
+     * database to measure against - and the floor when there is one.
+     *
+     * A restore onto a fresh install has nothing to compare the entry to, so
+     * refusing it would make a first restore impossible. A live database can
+     * also be a stub (a test writes 16 bytes over one), while a legitimate
+     * archive still carries a real one; measuring against the stub alone would
+     * refuse the restore. The floor keeps both working.
+     */
+    private const val ENTRY_CAP_FLOOR = 1024L * 1024
+
+    /**
+     * An entry may write eight times the larger of the live database and the
+     * floor.
+     *
+     * A real backup restores to about the size of the database it replaces,
+     * sidecars included, so a factor this wide costs a legitimate restore
+     * nothing while an archive built to inflate past the space the phone has
+     * fails while the entry is being read - before the swap, and with the live
+     * database untouched.
+     */
+    private const val ENTRY_CAP_FACTOR = 8
+
+    /** The copy buffer for the bounded entry copy. */
+    private const val COPY_CHUNK = 64 * 1024
+
     /** The outcome of an export or restore, for the caller to report. */
     sealed interface Result {
         /** The archive was written. */
@@ -114,6 +141,9 @@ object DataDirBackup {
         var moved = 0
         try {
             staging.mkdirs()
+            // One bound for every entry, measured once against the database
+            // this restore replaces.
+            val cap = entryCap(dbDir)
             ZipInputStream(input).use { zip ->
                 var entry = zip.nextEntry
                 while (entry != null) {
@@ -128,8 +158,11 @@ object DataDirBackup {
                     // A directory entry with the same name would be written as a
                     // file and fail the copy; skipping it keeps the archive honest.
                     if (!entry.isDirectory) {
+                        // Bounded copy: an archive whose entry inflates past the
+                        // bound fails here, before the swap, instead of filling
+                        // /data and leaving every app on the phone without space.
                         val target = File(staging, entry.name)
-                        target.outputStream().use { zip.copyTo(it) }
+                        target.outputStream().use { zip.copyBounded(it, cap, entry.name) }
                         moved++
                     }
                     zip.closeEntry()
@@ -216,6 +249,45 @@ object DataDirBackup {
             // Legacy header, the count is not maintained: page alignment is
             // all that can be asked of it.
             length() >= pageSize && length() % pageSize == 0L
+        }
+    }
+
+    /**
+     * The most bytes one archive entry may write here.
+     *
+     * A real backup restores to about the size of the database it replaces, so
+     * the entry is measured against that database rather than against a promise
+     * the filesystem makes. The floor covers a restore onto a fresh install,
+     * where there is no live database to measure against.
+     */
+    private fun entryCap(dbDir: File): Long {
+        val live = File(dbDir, "data.sqlite")
+        return maxOf(if (live.isFile) live.length() else 0L, ENTRY_CAP_FLOOR) * ENTRY_CAP_FACTOR
+    }
+
+    /**
+     * Copies at most [cap] bytes of this entry into [out], and fails before more
+     * is written when the entry is larger.
+     *
+     * `copyTo` has no bound: an archive whose entry inflates past the free space
+     * fills /data before the truncation check gets to run, and the price is paid
+     * by every other app on the phone. Stopping at [cap] puts the failure where
+     * the archive is read, while the live database is still untouched.
+     *
+     * The one extra read is the whole test: the entry has more bytes after the
+     * cap is spent, and a read of -1 means it ended exactly there.
+     */
+    private fun ZipInputStream.copyBounded(out: OutputStream, cap: Long, name: String) {
+        val buf = ByteArray(COPY_CHUNK)
+        var left = cap
+        while (left > 0) {
+            val n = read(buf, 0, minOf(buf.size.toLong(), left).toInt())
+            if (n < 0) break
+            out.write(buf, 0, n)
+            left -= n
+        }
+        if (read() != -1) {
+            throw IOException("archive entry '$name' is larger than the restore allows (cap $cap bytes)")
         }
     }
 
