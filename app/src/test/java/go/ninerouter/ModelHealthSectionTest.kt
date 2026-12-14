@@ -1,12 +1,21 @@
 package go.ninerouter.app
 
+import android.content.Context
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.view.ContextThemeWrapper
+import com.google.android.material.button.MaterialButton
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -104,6 +113,74 @@ class ModelHealthSectionTest {
         check(resetAll.visibility == View.GONE) { "no blocker, no global reset" }
         check(card.findViewById<TextView>(R.id.model_health_empty).visibility == View.VISIBLE) {
             "an all-healthy card must say so"
+        }
+    }
+
+    @Test
+    fun `a reset that throws still allows a second reset`() {
+        val view = android.view.LayoutInflater.from(themedContext())
+            .inflate(R.layout.fragment_home, null)
+        val card = view.findViewById<View>(R.id.model_health_card)
+        check(card != null) { "the model health card is missing from the home layout" }
+
+        val rows = ModelBreakerRow.listFrom(
+            JSONObject(
+                """
+                {
+                  "models": [
+                    {"provider":"claude","model":"claude-opus-4","state":"cooling","failures":2,"cooldowns":1,"retryAfterMs":4200}
+                  ]
+                }
+                """.trimIndent(),
+            ).optJSONArray("models"),
+        )
+        val health = ModelHealth.from(JSONObject("""{"config":{"enabled":true},"failures":{}}"""))
+
+        val api = ThrowingResetApi(themedContext())
+        // A SupervisorJob with a swallowing handler: the crash path under test,
+        // where the coroutine must complete (and clear busy) nonetheless.
+        val settled = CountDownLatch(1)
+        val scope = CoroutineScope(
+            SupervisorJob() + Dispatchers.Unconfined +
+                CoroutineExceptionHandler { _, _ -> settled.countDown() },
+        )
+        val section = ModelHealthSection(themedContext(), scope, card, api)
+        section.render(health, rows)
+
+        val first = card.findViewById<LinearLayout>(R.id.model_health_list)
+            .getChildAt(0) as LinearLayout
+        val resetButton = first.getChildAt(1) as MaterialButton
+        check(resetButton != null) { "a cooling row must offer the reset" }
+
+        resetButton.performClick()
+        assertTrue("the first reset must reach the api", api.first.await(2, TimeUnit.SECONDS))
+        assertTrue("the failed coroutine must settle", settled.await(2, TimeUnit.SECONDS))
+
+        // The busy flag cleared in a finally, so this click launches again;
+        // without it the row would silently swallow every later reset.
+        resetButton.performClick()
+        assertTrue(
+            "a throw must not leave the card busy: the second reset never reached the api",
+            api.second.await(2, TimeUnit.SECONDS),
+        )
+        assertEquals(2, api.resets.get())
+    }
+
+    /** A gateway whose reset throws — the crash path the busy flag survives. */
+    private class ThrowingResetApi(context: Context) : DashboardApi(context) {
+        val resets = AtomicInteger()
+        val first = CountDownLatch(1)
+        val second = CountDownLatch(1)
+
+        override suspend fun resetModelBreaker(
+            provider: String,
+            model: String,
+        ): ApiClient.Result {
+            when (resets.incrementAndGet()) {
+                1 -> first.countDown()
+                2 -> second.countDown()
+            }
+            throw IllegalStateException("reset exploded")
         }
     }
 }
