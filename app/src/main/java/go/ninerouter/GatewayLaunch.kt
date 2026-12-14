@@ -113,34 +113,43 @@ object GatewayLaunch {
      * so a binary there is found and then refused at `exec`. App-private
      * storage is the only place this app can execute a file it wrote.
      *
-     * Re-copied when the source is newer than the staged copy, not when its
-     * size differs: an APK update can ship a cloudflared of exactly the same
-     * length (a rebuilt binary with one changed constant does), and a size
-     * comparison would then keep the old bytes forever. The installer rewrites
-     * the extraction, so its mtime moves on every install; copying 25 MB on
-     * every launch would add that cost to every start for no change.
+     * Re-copied when the source's size or mtime differs from the staged
+     * copy's: an APK update can ship a cloudflared of exactly the same length
+     * (a rebuilt binary with one changed constant does), and a size comparison
+     * alone would then keep the old bytes forever. The mtime test is `!=`, not
+     * `<`: a reproducible rebuild carries the same length AND the same
+     * timestamp as the binary it replaces, which is exactly the equal-length,
+     * equal-mtime case a `<` test never re-copies. The installer rewrites the
+     * extraction, so its mtime moves on every install; copying 25 MB on every
+     * launch would add that cost to every start for no change.
      */
     private fun stageCloudflared(app: Context): String? {
         val source = File(app.applicationInfo.nativeLibraryDir, "libcloudflared.so")
         if (!source.isFile) return null
         val dir = File(app.filesDir, "bin")
         val target = File(dir, "cloudflared")
-        if (target.length() != source.length() || target.lastModified() < source.lastModified()) {
+        if (target.length() != source.length() || target.lastModified() != source.lastModified()) {
             if (!dir.isDirectory && !dir.mkdirs()) return null
             val temp = File(dir, "cloudflared.tmp")
             runCatching {
                 source.copyTo(temp, overwrite = true)
+                // Carry the source's mtime onto the staged copy: the != test
+                // above has to see a fresh copy as equal to the source it
+                // mirrors, or every start re-copies.
+                temp.setLastModified(source.lastModified())
                 // Remove the target first: `renameTo` does not replace an
                 // existing file on every filesystem this runs on.
                 if (target.exists()) target.delete()
                 if (!temp.renameTo(target)) error("rename failed")
+                // Only a fresh copy needs the +x bit; re-running chmod on
+                // every launch is a syscall for a change that already landed.
+                target.setExecutable(true, true)
             }.onFailure {
                 temp.delete()
                 AppLog.w("GatewayLaunch", "cloudflared staging failed: ${it.message}")
                 return null
             }
         }
-        target.setExecutable(true, true)
         return dir.absolutePath
     }
 }
