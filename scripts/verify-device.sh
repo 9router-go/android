@@ -81,6 +81,18 @@ probe_health() {
   "${ADB[@]}" shell "wget -q -O- http://127.0.0.1:$PORT/health" 2>/dev/null
 }
 
+# >>> health-ready
+# Readiness is the status field, not the whole body. The app's own probe
+# accepts a 200 (GatewayProbe.answersBlocking), so the gateway is free to add
+# a field to /health tomorrow and keep working - an exact body compare here
+# is stricter than the app, and the day a field appears this script waits 25s
+# and reports a gateway that never started while the device serves fine.
+# Read out of this script by scripts/test-verify-device.sh, not copied there.
+health_ready() { # health_ready BODY -> 0 when /health says status ok
+  printf '%s' "$1" | grep -q '"status":"ok"'
+}
+# <<< health-ready
+
 # The status line, not the body: `-S --spider` prints the response headers.
 # grep -q, never grep -c: -c prints 0 when nothing matches and "0" is a
 # non-empty string, so `[ -n "$(grep -c ...)" ]` answered ok on a gateway
@@ -126,7 +138,7 @@ say "== start =="
 # would either wait 4 s every run or fail on a cold boot.
 say "waiting for the gateway to listen on $PORT..."
 waited=0
-until [ "$(probe_health 2>/dev/null || true)" = '{"status":"ok"}' ]; do
+until health_ready "$(probe_health 2>/dev/null || true)"; do
   sleep 1; waited=$((waited + 1))
   if [ "$waited" -ge 25 ]; then
     say "gateway did not answer /health on port $PORT within ${waited}s" >&2
@@ -144,7 +156,7 @@ say "listening after ${waited}s"
 
 say "== checks =="
 check "health: 200"            probe_health_200
-check "health: json status ok" [ "$(probe_health)" = '{"status":"ok"}' ]
+check "health: json status ok" health_ready "$(probe_health)"
 check "gateway process"        [ -n "$("${ADB[@]}" shell "ps -A -o PID,PPID,NAME | grep -i 9router | grep -v grep")" ]
 check "foreground service"     [ -n "$("${ADB[@]}" shell dumpsys activity services "$PKG")" ]
 check "no crash"               [ -z "$("${ADB[@]}" logcat -d -b crash | grep "$PKG")" ]
