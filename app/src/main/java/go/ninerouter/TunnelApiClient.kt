@@ -145,7 +145,7 @@ open class TunnelApiClient(context: Context) {
      * Long timeout: the node's `Up()` is a control-plane round trip and the
      * Funnel listener is not available until it finishes.
      */
-    suspend fun tailscaleEnable(authKey: String): Result = call(
+    open suspend fun tailscaleEnable(authKey: String): Result = call(
         path = "api/tunnel/tailscale-enable",
         body = JSONObject().apply { if (authKey.isNotBlank()) put("authKey", authKey) },
         long = true,

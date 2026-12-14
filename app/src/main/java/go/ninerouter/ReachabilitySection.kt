@@ -489,7 +489,12 @@ class ReachabilitySection(
                 }
             } finally {
                 busy = false
-                tsEnableButton.isEnabled = true
+                // Re-enable only while nothing is running: showTailscaleUrl
+                // disables Start on purpose — re-running tailscale up tears the
+                // node down — and an unconditional re-enable here finished a
+                // successful start with a live Start button beside a running
+                // node, the exact wrong verb offered.
+                if (tailscaleUrl.isEmpty()) tsEnableButton.isEnabled = true
             }
         }
     }
