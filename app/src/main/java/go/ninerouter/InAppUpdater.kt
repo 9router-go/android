@@ -96,30 +96,13 @@ class InAppUpdater(private val context: Context) {
                         ?: apkless.firstOrNull()
                 else -> apkless.firstOrNull()
             }
-            val running = GatewayBinaryStage.stagedVersion(context) ?: currentVersion
-            val asset = binaryOnly
-                ?.takeIf { isNewer(it.tagName, running) }
-                ?.gatewayBinaryAsset(GatewayBinary.assetArch() ?: "")
-            when {
-                asset != null -> UpdateCheck.BinaryOnly(
-                    version = binaryOnly!!.tagName,
-                    downloadUrl = asset.url,
-                    sizeBytes = asset.size,
-                )
-                // A channel with nothing to install either way. `gatewayOnly`
-                // names the release that carried a binary, or is null when none
-                // did: the operator is told which of the two gaps this is rather
-                // than "no update", which is the opposite instruction.
-                binaryOnly != null -> UpdateCheck.NoApkOnThisChannel(
-                    channel = config.channel,
-                    newestOnChannel = binaryOnly.tagName,
-                    gatewayOnly = binaryOnly.tagName,
-                )
-                else -> UpdateCheck.NoApkOnThisChannel(
-                    channel = config.channel,
-                    newestOnChannel = onChannel.firstOrNull()?.tagName ?: "(none)",
-                )
-            }
+            return@withContext resolveBinaryOnly(
+                channel = config.channel,
+                binaryOnly = binaryOnly,
+                newestOnChannel = onChannel.firstOrNull()?.tagName ?: "(none)",
+                running = GatewayBinaryStage.stagedVersion(context) ?: currentVersion,
+                arch = GatewayBinary.assetArch() ?: "",
+            )
         }
 
         if (!isNewer(latest.tagName, stagedOrBundledVersion(context, currentVersion))) {
@@ -340,6 +323,53 @@ class InAppUpdater(private val context: Context) {
 
         /** The repository whose releases carry the APK. */
         const val REPO = "9router-go/android"
+
+        /**
+         * What a channel whose releases carry no APK has to offer this install.
+         *
+         * [binaryOnly] is the newest apkless release on [channel] that ships a
+         * gateway binary for any ABI, or null when none did. The decision is
+         * made on the comparison against [running] rather than on the presence
+         * of a binary, because the two answers are opposite instructions to an
+         * operator: a release that is not newer than what is already running is
+         * [UpdateCheck.UpToDate], while one with no binary for [arch] is a
+         * release-pipeline gap they can only wait out.
+         */
+        internal fun resolveBinaryOnly(
+            channel: String,
+            binaryOnly: Release?,
+            newestOnChannel: String,
+            running: String,
+            arch: String,
+        ): UpdateCheck = when (binaryOnly) {
+            // Nothing on this channel carries a gateway binary either, so the
+            // channel has nothing for this install at all.
+            null -> UpdateCheck.NoApkOnThisChannel(
+                channel = channel,
+                newestOnChannel = newestOnChannel,
+            )
+            // The install is already running what the channel published. Reading
+            // this as a channel gap - which it used to - told an operator the
+            // release pipeline was broken on a gateway that was up to date.
+            else -> if (!isNewer(binaryOnly.tagName, running)) {
+                UpdateCheck.UpToDate(running)
+            } else {
+                // A newer release, so the question is whether it carries a binary
+                // this device's ABI can run. No such binary is the one genuine
+                // gap: the release shipped one, just not for here.
+                binaryOnly.gatewayBinaryAsset(arch)?.let { asset ->
+                    UpdateCheck.BinaryOnly(
+                        version = binaryOnly.tagName,
+                        downloadUrl = asset.url,
+                        sizeBytes = asset.size,
+                    )
+                } ?: UpdateCheck.NoApkOnThisChannel(
+                    channel = channel,
+                    newestOnChannel = binaryOnly.tagName,
+                    gatewayOnly = binaryOnly.tagName,
+                )
+            }
+        }
 
         /**
          * True when [candidate] is strictly newer than [current].
