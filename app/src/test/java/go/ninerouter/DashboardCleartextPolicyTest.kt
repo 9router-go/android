@@ -4,6 +4,7 @@ import android.webkit.WebSettings
 import androidx.test.core.app.ApplicationProvider
 import go.ninerouter.app.R
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -56,6 +57,22 @@ class DashboardCleartextPolicyTest {
         // Both loopback spellings stay permitted: the dashboard is served from
         // 127.0.0.1 and the config would deny it with these gone.
         assertEquals(listOf("true", "true"), domains)
+    }
+
+    /**
+     * The stored dashboard password is app-private and backup-excluded, so
+     * the two exposure routes the store's KDoc rules out are pinned: the
+     * credential never rides cloud backup, and only a rooted device can
+     * read it.
+     */
+    @Test
+    fun `the stored password is excluded from cloud backup`() {
+        val app = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val info = app.packageManager.getApplicationInfo(app.packageName, 0)
+        assertFalse(
+            "allowBackup must stay false; the SharedPreferences hold the dashboard password",
+            info.flags and android.content.pm.ApplicationInfo.FLAG_ALLOW_BACKUP != 0,
+        )
     }
 
     /**
