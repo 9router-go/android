@@ -284,7 +284,7 @@ class ReachabilitySection(
                     // the gateway is still booting would otherwise show
                     // "did not answer" under the reason the enable actually
                     // gave, which reads as two unrelated faults.
-                    render(TunnelStatus(error = result.message))
+                    showError(result.message)
                     Toast.makeText(
                         host,
                         host.getString(R.string.tunnel_failed, result.message),
@@ -292,7 +292,7 @@ class ReachabilitySection(
                     ).show()
                 }
                 is TunnelApiClient.Result.NeedsAction -> {
-                    render(TunnelStatus(error = result.message))
+                    showError(result.message)
                     offerAction(result)
                 }
                 is TunnelApiClient.Result.Unauthorized -> {
@@ -303,7 +303,7 @@ class ReachabilitySection(
                     // without it the operator goes looking for a login screen
                     // this section does not have.
                     val message = host.getString(R.string.tunnel_unauthorized)
-                    render(TunnelStatus(error = message))
+                    showError(message)
                     Toast.makeText(host, message, Toast.LENGTH_LONG).show()
                     AppLog.w("Reachability", "quick tunnel: enable unauthorized")
                 }
@@ -313,7 +313,7 @@ class ReachabilitySection(
                     // stopped gateway publishes an address that serves a 502.
                     // Say which thing to start, because the operator came here
                     // to be reachable and this is the step in the way.
-                    render(TunnelStatus(error = host.getString(R.string.tunnel_unreachable)))
+                    showError(host.getString(R.string.tunnel_unreachable))
                     AppLog.w("Reachability", "quick tunnel: enable unreachable")
                 }
             }
@@ -560,20 +560,20 @@ class ReachabilitySection(
             }
             is TunnelApiClient.Result.Refused -> {
                 AppLog.w("Reachability", "tunnel: disable refused — ${result.message}")
-                render(TunnelStatus(error = result.message))
+                showError(result.message)
             }
             is TunnelApiClient.Result.NeedsAction -> {
                 AppLog.w("Reachability", "tunnel: disable action needed — ${result.message}")
-                render(TunnelStatus(error = result.message))
+                showError(result.message)
                 offerAction(result)
             }
             is TunnelApiClient.Result.Unauthorized -> {
                 AppLog.w("Reachability", "tunnel: disable unauthorized")
-                render(TunnelStatus(error = host.getString(R.string.tunnel_unauthorized)))
+                showError(host.getString(R.string.tunnel_unauthorized))
             }
             is TunnelApiClient.Result.Unreachable -> {
                 AppLog.w("Reachability", "tunnel: disable unreachable — ${result.reason}")
-                render(TunnelStatus(error = result.reason))
+                showError(result.reason)
             }
         }
         busy = false
@@ -658,7 +658,7 @@ class ReachabilitySection(
                     // the gateway is still booting would otherwise show
                     // "did not answer" under the reason the enable actually
                     // gave, which reads as two unrelated faults.
-                    render(TunnelStatus(error = result.message))
+                    showError(result.message)
                     Toast.makeText(
                         host,
                         host.getString(R.string.tunnel_failed, result.message),
@@ -667,7 +667,7 @@ class ReachabilitySection(
                     AppLog.w("Reachability", "tunnel: enable refused (mode=$mode) — ${result.message}")
                 }
                 is TunnelApiClient.Result.NeedsAction -> {
-                    render(TunnelStatus(error = result.message))
+                    showError(result.message)
                     offerAction(result)
                     AppLog.w("Reachability", "tunnel: action needed (mode=$mode) — ${result.message}")
                 }
@@ -679,12 +679,12 @@ class ReachabilitySection(
                     // without it the operator goes looking for a login screen
                     // this section does not have.
                     val message = host.getString(R.string.tunnel_unauthorized)
-                    render(TunnelStatus(error = message))
+                    showError(message)
                     Toast.makeText(host, message, Toast.LENGTH_LONG).show()
                     AppLog.w("Reachability", "tunnel: enable unauthorized (mode=$mode)")
                 }
                 is TunnelApiClient.Result.Unreachable -> {
-                    render(TunnelStatus(error = host.getString(R.string.tunnel_unreachable)))
+                    showError(host.getString(R.string.tunnel_unreachable))
                     AppLog.w("Reachability", "tunnel: enable unreachable (mode=$mode)")
                 }
             }
@@ -762,14 +762,14 @@ class ReachabilitySection(
             when (val r = api.repairOrigin()) {
                 is TunnelApiClient.Result.Ok ->
                     Toast.makeText(host, R.string.tunnel_repaired, Toast.LENGTH_SHORT).show()
-                is TunnelApiClient.Result.Refused -> render(TunnelStatus(error = r.message))
+                is TunnelApiClient.Result.Refused -> showError(r.message)
                 is TunnelApiClient.Result.NeedsAction -> {
-                    render(TunnelStatus(error = r.message))
+                    showError(r.message)
                     offerAction(r)
                 }
                 is TunnelApiClient.Result.Unauthorized ->
-                    render(TunnelStatus(error = host.getString(R.string.tunnel_unauthorized)))
-                is TunnelApiClient.Result.Unreachable -> render(TunnelStatus(error = r.reason))
+                    showError(host.getString(R.string.tunnel_unauthorized))
+                is TunnelApiClient.Result.Unreachable -> showError(r.reason)
             }
             busy = false
             refresh(autoStart = false)
@@ -953,14 +953,14 @@ class ReachabilitySection(
             )) {
                 is TunnelApiClient.Result.Ok ->
                     Toast.makeText(host, R.string.tunnel_import_done, Toast.LENGTH_SHORT).show()
-                is TunnelApiClient.Result.Refused -> render(TunnelStatus(error = result.message))
+                is TunnelApiClient.Result.Refused -> showError(result.message)
                 is TunnelApiClient.Result.NeedsAction -> {
-                    render(TunnelStatus(error = result.message))
+                    showError(result.message)
                     offerAction(result)
                 }
                 is TunnelApiClient.Result.Unauthorized ->
-                    render(TunnelStatus(error = host.getString(R.string.tunnel_unauthorized)))
-                is TunnelApiClient.Result.Unreachable -> render(TunnelStatus(error = result.reason))
+                    showError(host.getString(R.string.tunnel_unauthorized))
+                is TunnelApiClient.Result.Unreachable -> showError(result.reason)
             }
             busy = false
             refresh(autoStart = false)
@@ -999,6 +999,22 @@ class ReachabilitySection(
         override fun openImport(onResult: (Uri?) -> Unit) {}
     }
     // ---------------------------------------------------------------- render
+    /**
+     * Paints the gateway's own refusal, and nothing else.
+     *
+     * The failure branches used to hand [render] a status carrying only the
+     * error, which fabricated a whole fresh state: the live address went
+     * blank, the rotation notice hid, and the state line was repainted from
+     * a status the gateway never sent — an operator reading "Running" over
+     * an address that had just been erased. A refusal says one thing, why
+     * the request failed; every other part of the card is still what it was
+     * until the next status read repaints it.
+     */
+    internal fun showError(message: String) {
+        errorText.text = TunnelStatus(error = message).friendlyError
+        errorText.visibility = if (message.isBlank()) View.GONE else View.VISIBLE
+    }
+
     /**
      * Draws the connector from the one status read.
      *
