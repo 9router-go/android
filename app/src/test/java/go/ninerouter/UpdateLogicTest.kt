@@ -525,6 +525,72 @@ class UpdateLogicTest {
         assertEquals("café — 日本語 🚀 😀", release.body)
     }
 
+    // ---- binary-only staging digest ----
+    //
+    // downloadAndStageBinary refuses the stage when the release publishes no
+    // digest for the binary's URL, and the whole refusal hangs off a pure
+    // lookup: the name out of the URL, keyed into the checksums body.
+
+    @Test
+    fun `a binary-only update resolves the digest published for its download url`() {
+        val sums = listOf(
+            "aaa  9router-go-linux-amd64",
+            "bbb  *9router-go-android-arm64",
+        ).joinToString("\n")
+
+        assertEquals(
+            "bbb",
+            publishedDigestFor(
+                sums,
+                "https://github.com/9router-go/android/releases/download/v1.9.18/9router-go-android-arm64",
+            ),
+        )
+    }
+
+    @Test
+    fun `a checksums body that lacks the binary name yields no digest, so the stage is refused`() {
+        // The refusal this pins: a release whose SHA256SUMS.txt carries the
+        // desktop binaries only. The lookup finds no entry for the URL's
+        // name, so downloadAndStageBinary's elvis raises instead of staging
+        // unverified bytes.
+        val sums = listOf(
+            "aaa  9router-go-linux-amd64",
+            "bbb  *9router-go-darwin-arm64",
+        ).joinToString("\n")
+
+        assertNull(
+            publishedDigestFor(
+                sums,
+                "https://github.com/9router-go/android/releases/download/v1.9.18/9router-go-android-arm64",
+            ),
+        )
+    }
+
+    @Test
+    fun `a release that publishes no checksums yields no digest`() {
+        assertNull(
+            publishedDigestFor(
+                null,
+                "https://github.com/9router-go/android/releases/download/v1.9.18/9router-go-android-arm64",
+            ),
+        )
+    }
+
+    @Test
+    fun `a name the checksums body does not key on, from a query string, is a refusal`() {
+        // A URL carrying a query or a redirect path derives a name the sum
+        // file never keys on, and the answer is a loud refusal - never a
+        // stage of bytes nobody verified.
+        val sums = "bbb  *9router-go-android-arm64\n"
+
+        assertNull(
+            publishedDigestFor(
+                sums,
+                "https://github.com/9router-go/android/releases/download/v1.9.18/9router-go-android-arm64?raw=1",
+            ),
+        )
+    }
+
     @Test
     fun `a malformed feed fails the parse instead of salvaging a list`() {
         // The contract change this swap makes: a truncated or hand-edited feed

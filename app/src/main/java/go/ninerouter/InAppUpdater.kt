@@ -211,8 +211,7 @@ class InAppUpdater(private val context: Context) {
                 // The release feed gives a URL, not an asset record, so the
                 // digest lookup takes the name out of that URL - the same
                 // name SHA256SUMS.txt keys on.
-                val name = update.downloadUrl.substringAfterLast('/')
-                val expected = checksums?.let { parseChecksums(it)[name] }
+                val expected = publishedDigestFor(checksums, update.downloadUrl)
                     ?: error("release ${update.version} publishes no checksum; refusing to stage")
                 val binary = download(update.downloadUrl, expected)
                 GatewayBinaryStage.stage(context, binary, update.version)
@@ -641,6 +640,19 @@ internal fun parseChecksums(body: String): Map<String, String> =
             if (parts.size != 2) null else parts[1].removePrefix("*") to parts[0]
         }
         .toMap()
+
+/**
+ * The digest the release publishes for the asset whose download URL is
+ * [downloadUrl], or null when the release publishes none - which the
+ * binary-only path refuses rather than stages unverified.
+ *
+ * The release feed gives a URL, not an asset record, so the lookup takes the
+ * name out of that URL - the same name SHA256SUMS.txt keys on. A name the
+ * checksums body does not carry resolves to null, and the caller's refusal
+ * is loud: the stage never happens.
+ */
+internal fun publishedDigestFor(checksumsBody: String?, downloadUrl: String): String? =
+    checksumsBody?.let { parseChecksums(it)[downloadUrl.substringAfterLast('/')] }
 
 /**
  * Parses the GitHub Releases JSON into [Release] objects.
