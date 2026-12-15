@@ -40,8 +40,17 @@ URL="https://github.com/$REPO/releases/download/$TAG/9router-go-android-arm64"
 
 echo "gateway $VERSION from $REPO ($TAG)"
 if ! curl -fsSL -o "$DEST/lib9router.so" "$URL"; then
-  echo "no 9router-go-android-arm64 at $URL" >&2
-  echo "check that $TAG exists on $REPO and published the Android asset" >&2
+  # curl writes what arrived before the connection died (measured: 844 KB of
+  # 134 MB on an interrupted fetch), so the destination has to go: a later
+  # build would otherwise ship a truncated gateway binary, and on the device
+  # that reads as the W^X/EACCES problem rather than a failed download - the
+  # same reason the checksum branch below rm -f's its output.
+  rm -f "$DEST/lib9router.so"
+  # A dropped connection or a throttled request lands here too, not only a
+  # missing asset, so the message names both rather than calling a network
+  # failure a 404.
+  echo "no complete 9router-go-android-arm64 at $URL" >&2
+  echo "the transfer failed or the asset is missing: check that $TAG exists on $REPO and published the Android asset, then re-run" >&2
   exit 1
 fi
 chmod +x "$DEST/lib9router.so" 2>/dev/null || \
