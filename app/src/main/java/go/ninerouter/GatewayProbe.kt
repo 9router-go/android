@@ -46,15 +46,24 @@ internal object GatewayProbe {
      */
     fun answersBlocking(context: Context): Boolean {
         var conn: HttpURLConnection? = null
+        // Hoisted out of the try so the catch can name the URL it was dialling:
+        // a `val` declared inside the try is not in scope where the catch runs.
+        var base = ""
         return try {
-            val base = GatewayLaunch.baseUrl(context)
+            base = GatewayLaunch.baseUrl(context)
             conn = (URL(base + "health").openConnection() as HttpURLConnection).apply {
                 connectTimeout = CONNECT_TIMEOUT_MS
                 readTimeout = READ_TIMEOUT_MS
                 requestMethod = "GET"
             }
             conn.responseCode == 200
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            // The verdict is `false` either way — the throwable is the only
+            // thing that says which false it was. A dashboard waiter that
+            // burned its 20 s budget used to leave no line about this catch
+            // anywhere, which is the one diagnosis its log promised. No-op
+            // before AppLog.install: a probe runs early enough to precede it.
+            AppLog.w("GatewayProbe", "health probe of $base threw", e)
             false
         } finally {
             conn?.disconnect()
