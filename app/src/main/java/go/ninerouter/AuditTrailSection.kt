@@ -76,7 +76,15 @@ class AuditTrailSection(
      * [CacheSection.render] exists for.
      */
     internal fun render(page: AuditPage, status: AuditStatus?) {
-        summary.text = statusLine(status)
+        val line = statusLine(status)
+        // A cursor is the gateway saying the page was full and there is more:
+        // painting the 50 rows as the whole trail is the card claiming the
+        // gateway has no history past them.
+        summary.text = if (page.nextCursor != null) {
+            context.getString(R.string.audit_rows_truncated, line, page.entries.size)
+        } else {
+            line
+        }
         error.visibility = View.GONE
         list.removeAllViews()
         empty.visibility = if (page.entries.isEmpty()) View.VISIBLE else View.GONE
