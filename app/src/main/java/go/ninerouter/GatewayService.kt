@@ -146,7 +146,16 @@ class GatewayService : Service() {
                 submitCommand(ServiceCommand.RESTART)
                 return START_STICKY
             }
-            else -> startGateway()
+            // A start is a command like any other: it used to run straight
+            // from this branch on the main thread, with no planCommand
+            // decision, so it could land while a stop or a restart was in
+            // flight - beside a stop's own teardown it left a child running
+            // with the service already destroyed, and beside a restart it
+            // bound the port the restart's replacement was about to bind.
+            else -> {
+                submitCommand(ServiceCommand.START)
+                return START_STICKY
+            }
         }
         return START_STICKY
     }
@@ -254,6 +263,7 @@ class GatewayService : Service() {
      */
     private fun executeCommand(command: ServiceCommand) {
         when (command) {
+            ServiceCommand.START -> startGateway()
             ServiceCommand.RESTART -> {
                 updateNotification(getString(R.string.gateway_restarting))
                 restartGateway()
@@ -627,10 +637,17 @@ class GatewayService : Service() {
  * destroy is the service itself going away, so it wins against a restart that
  * is mid-flight, where a stop does not.
  *
- * START is deliberately absent. It is idempotent - `startGateway` returns when
- * a child is already running - and it keeps running on the main thread.
+ * START is on the same path for the reason the others are: a start that ran
+ * wherever it landed could land *during* an in-flight stop or restart. Behind
+ * a restart it is queued, so it applies to the child the restart produces
+ * rather than racing it; against a stop or a destroy it is dropped, because
+ * the child it would otherwise build is exactly the one that command is
+ * removing.
  */
 internal enum class ServiceCommand {
+    /** Starts the gateway, if it is not already running: the `else` branch of `onStartCommand`. */
+    START,
+
     /** Replaces the child with a fresh one: `ACTION_RESTART`. */
     RESTART,
 
@@ -690,6 +707,12 @@ internal data class CommandDecision(
  *   restart behind a running restart is dropped for the reason the old restart
  *   path dropped it - one Set issues two restarts on purpose, and the one in
  *   flight already reads the configuration as it stands.
+ * - A **start during a restart** is queued: it applies to the child the
+ *   restart produces, not the one it replaced, so two children never race for
+ *   the same port. A **start during a stop** is dropped for the reason a
+ *   restart is - the stop is removing the very child the start would build -
+ *   and a **start against an already-queued command** is dropped, because it
+ *   never replaces what is waiting.
  * - A **destroy** beats everything: it is queued behind a restart, and it
  *   replaces a queued stop, because the service is going away and nothing the
  *   restart produces survives it.
@@ -717,6 +740,9 @@ internal fun planCommand(state: CommandState, incoming: ServiceCommand): Command
 
         running == ServiceCommand.RESTART && incoming == ServiceCommand.STOP ->
             CommandDecision(CommandPlan.QUEUED, state.copy(queued = ServiceCommand.STOP))
+
+        running == ServiceCommand.RESTART && incoming == ServiceCommand.START ->
+            CommandDecision(CommandPlan.QUEUED, state.copy(queued = ServiceCommand.START))
 
         else -> CommandDecision(CommandPlan.DROPPED, state)
     }
