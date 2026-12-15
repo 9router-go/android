@@ -13,6 +13,9 @@ import androidx.fragment.app.Fragment
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import androidx.lifecycle.lifecycleScope
 import java.util.Locale
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 /**
@@ -1137,21 +1140,34 @@ class HomeFragment : Fragment() {
             if (view == null) return@launch
             // Absent means the budget read is still in flight, so the row
             // draws its loading line rather than a zero that reads as "no
-            // budget set". One read per key per load, on the same coroutine
-            // each list read already costs; each answer repaints, so the card
-            // fills in row by row rather than waiting on the slowest key.
+            // budget set". The reads go out together and the list is painted
+            // once when the slowest answers, rather than once per key.
             rowBudgets.clear()
             renderApiKeys(keys, usage)
-            keys.forEach { key ->
-                // A null here is a row the gateway would not answer for
-                // (404 unknown key, CLI token stale); the row says
-                // "unreadable" instead of showing a spend of zero.
-                val budget = api.apiKeyBudget(key.id)
+            if (keys.isNotEmpty()) {
+                val budgets = loadBudgets(keys.map { it.id }) { id -> api.apiKeyBudget(id) }
                 if (view == null) return@launch
-                rowBudgets[key.id] = budget
+                rowBudgets.putAll(budgets)
                 renderApiKeys(keys, usage)
             }
         }
+    }
+
+    /**
+     * Reads every key's budget concurrently and returns the id→budget map.
+     *
+     * One GET per key is genuinely required — the list row carries no
+     * spent/armed — but they were issued one at a time on the card's
+     * coroutine, so a stale token made each read wait out the refusal before
+     * the next started, and each answer repainted the whole list. The caller
+     * paints once from this map. An id whose read answers null stays null: the
+     * row draws "unreadable" rather than a zero.
+     */
+    internal suspend fun loadBudgets(
+        ids: List<String>,
+        read: suspend (String) -> ApiKeyBudget?,
+    ): Map<String, ApiKeyBudget?> = coroutineScope {
+        ids.map { id -> async { id to read(id) } }.awaitAll().toMap()
     }
     /**
      * Reads the gateway's proxy pools and draws the card.
