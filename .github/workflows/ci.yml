@@ -6,6 +6,15 @@ on:
   pull_request:
     branches: [main]
 
+# One build per ref: a push and an open pull request for the same branch carry
+# the same code, and two runners building it twice doubles the queue for no new
+# information. cancel-in-progress is true here because a superseded run's answer
+# is worthless, which is the opposite of the release workflow - there a
+# cancelled run is a release that never published.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     name: Build and test

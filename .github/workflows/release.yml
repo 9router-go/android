@@ -34,6 +34,20 @@ on:
   repository_dispatch:
     types: [gateway-release]
 
+# One release run at a time. The 05:00 UTC cron and a gateway-release
+# dispatch both resolve to the same channel tags, so an overlapping pair
+# publish the same release twice: both --clobber the same two assets and both
+# run the stale-asset deletion loop, and two concurrent identical --clobber
+# uploads to one release fail with an upload conflict - a healthy release
+# turns into a spurious red publish plus a duplicated build. The group is the
+# workflow, not the tag or the channel, because that is the unit that must not
+# overlap. cancel-in-progress is false: a run that is already publishing
+# finishes rather than losing the release mid-upload, and the next run then
+# finds the tag published and builds it for nothing.
+concurrency:
+  group: release-${{ github.workflow }}
+  cancel-in-progress: false
+
 # Only the publish job needs write. `contents: write` at workflow level is
 # inherited by resolve and build, and build clones and compiles a third-party
 # tree, downloads a gateway binary from another repository and runs a Gradle
