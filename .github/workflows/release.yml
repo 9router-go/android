@@ -348,6 +348,23 @@ jobs:
                exit 1 ;;
           esac
 
+      - name: Assert the release APK carries both executables
+        run: |
+          set -euo pipefail
+          DST="9router-go.apk"
+          test -s "$DST" || { echo "missing artifact $DST" >&2; exit 1; }
+          # nativeLibraryDir is the only directory an app may exec() from since
+          # API 29, so both executables have to be in the archive operators
+          # download. ci.yml asserts it on a *debug* build; the release path
+          # adds R8, resource shrinking and the legacy-jniLibs packaging, and
+          # nothing here looked at this artifact - a packaging regression
+          # publishes an APK that installs and dies on first start.
+          for lib in lib9router.so libcloudflared.so; do
+            unzip -l "$DST" | grep -q "lib/arm64-v8a/$lib" \
+              || { echo "$lib missing from the release APK" >&2; exit 1; }
+          done
+          echo "both executables are in $DST"
+
       - uses: actions/upload-artifact@v7
         with:
           name: apk-${{ matrix.channel }}
