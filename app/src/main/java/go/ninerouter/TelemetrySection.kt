@@ -107,10 +107,7 @@ class TelemetrySection(
      */
     private fun readRss(pid: Int): Long? {
         val statm = runCatching { File("/proc/$pid/statm").readText() }.getOrNull() ?: return null
-        val fields = statm.trim().split(WHITESPACE)
-        if (fields.size < 2) return null
-        val residentPages = fields[1].toLongOrNull() ?: return null
-        return residentPages * PAGE_SIZE
+        return statmRssBytes(statm, PAGE_SIZE)
     }
 
     /**
@@ -127,16 +124,7 @@ class TelemetrySection(
      */
     private fun readCpu(pid: Int): Double? {
         val stat = runCatching { File("/proc/$pid/stat").readText() }.getOrNull() ?: return null
-        // The comm field is parenthesised and may itself contain spaces, so
-        // the split is anchored after the closing paren rather than by index.
-        val afterComm = stat.substringAfter(')', "").trim()
-        if (afterComm.isEmpty()) return null
-        val fields = afterComm.split(WHITESPACE)
-        // After `comm`, the stat fields are state(3) ... utime(14) stime(15).
-        // fields[0] is state, so utime is index 11 and stime index 12.
-        if (fields.size < 13) return null
-        val utime = fields[11].toLongOrNull() ?: return null
-        val stime = fields[12].toLongOrNull() ?: return null
+        val (utime, stime) = statCpuTicks(stat) ?: return null
         val startTicks = InstanceRegistry.startedAt
         if (startTicks <= 0L) return null
         val elapsedMs = SystemClock.elapsedRealtime() - startTicks
@@ -240,22 +228,56 @@ class TelemetrySection(
      * lookup, regex compile or `sysconf` pair, and none of them is allowed to
      * vary, so they are resolved once.
      */
-    private companion object {
-        val WHITESPACE = Regex("""\s+""")
+    internal companion object {
+        private val WHITESPACE = Regex("""\s+""")
 
-        val PID_FIELD: java.lang.reflect.Field? = runCatching {
+        private val PID_FIELD: java.lang.reflect.Field? = runCatching {
             Class.forName("java.lang.ProcessImpl")
                 .getDeclaredField("pid")
                 .apply { isAccessible = true }
         }.getOrNull()
 
-        val PAGE_SIZE: Long = runCatching {
+        internal val PAGE_SIZE: Long = runCatching {
             android.system.Os.sysconf(android.system.OsConstants._SC_PAGESIZE)
         }.getOrDefault(4096L)
 
-        val CLK_TCK: Long = runCatching {
+        internal val CLK_TCK: Long = runCatching {
             android.system.Os.sysconf(android.system.OsConstants._SC_CLK_TCK)
         }.getOrDefault(100L)
+
+        /**
+         * Resident bytes for a `/proc/<pid>/statm` line.
+         *
+         * The second field is the resident set in pages; the page size is the
+         * kernel's, not 4096, so the multiply takes it rather than assuming
+         * it. A wrong field index draws an RSS off by the whole line, and a
+         * dropped multiply one off by four.
+         */
+        internal fun statmRssBytes(statm: String, pageSize: Long): Long? {
+            val fields = statm.trim().split(WHITESPACE)
+            if (fields.size < 2) return null
+            val residentPages = fields[1].toLongOrNull() ?: return null
+            return residentPages * pageSize
+        }
+
+        /**
+         * `utime` then `stime` for a `/proc/<pid>/stat` line, in clock ticks.
+         *
+         * The comm field is parenthesised and may itself contain spaces, so
+         * the split is anchored after the closing parenthesis rather than by
+         * index. After `comm` the fields are state(3) ... utime(14)
+         * stime(15), and the anchor makes state field 0 - so utime is 11
+         * and stime 12.
+         */
+        internal fun statCpuTicks(stat: String): Pair<Long, Long>? {
+            val afterComm = stat.substringAfter(')', "").trim()
+            if (afterComm.isEmpty()) return null
+            val fields = afterComm.split(WHITESPACE)
+            if (fields.size < 13) return null
+            val utime = fields[11].toLongOrNull() ?: return null
+            val stime = fields[12].toLongOrNull() ?: return null
+            return utime to stime
+        }
     }
 }
 
