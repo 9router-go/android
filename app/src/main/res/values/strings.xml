@@ -614,6 +614,7 @@
 <string name="request_details_loading">Reading the request log…</string>
 <string name="request_details_empty">No requests recorded in the last 24 hours.</string>
 <string name="request_details_error">The gateway did not answer.</string>
+<string name="request_details_error_reason">The gateway did not answer: %1$s</string>
 <string name="request_details_retry">Try again</string>
 <string name="request_details_count_page">%1$d of %2$d</string>
 <string name="request_details_count_all">%1$d requests</string>

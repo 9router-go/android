@@ -49,7 +49,11 @@ class RequestDetailsSection(
         retry.visibility = View.GONE
         scope.launch {
             val read = withContext(Dispatchers.IO) { api.usageRequestDetailsRead() }
-            render(read.page, answered = read.result is ApiClient.Result.Ok)
+            render(
+                read.page,
+                answered = read.result is ApiClient.Result.Ok,
+                reason = reasonOf(read.result),
+            )
         }
     }
 
@@ -61,9 +65,13 @@ class RequestDetailsSection(
      * [ModelHealthSection.render] and `HomeFragment.renderVaultRowsForTest`
      * exist for.
      */
-    internal fun render(page: RequestDetailsPage, answered: Boolean = true) {
+    internal fun render(page: RequestDetailsPage, answered: Boolean = true, reason: String = "") {
         loading.visibility = View.GONE
         error.visibility = if (answered) View.GONE else View.VISIBLE
+        if (!answered && reason.isNotEmpty()) {
+            error.text = context.getString(R.string.request_details_error_reason, reason)
+        }
+
         retry.visibility = if (answered) View.GONE else View.VISIBLE
         retry.setOnClickListener { start() }
         empty.visibility = if (answered && page.rows.isEmpty()) View.VISIBLE else View.GONE
