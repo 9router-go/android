@@ -247,6 +247,30 @@ jobs:
       - name: Build the bundled cloudflared
         run: bash scripts/build-cloudflared.sh
 
+      # The same Gradle work ci.yml does, with the guards it learned the same
+      # way: one 429 from repo.maven.apache.org in the configure phase
+      # (kotlin-gradle-plugin-1.9.24.pom, run #26) reddens this job before a
+      # single Kotlin line compiles, and Gradle has no retry for 429. The
+      # release suite also runs the Robolectric tests, and Robolectric fetches
+      # its android-all jar at test *runtime* from Maven Central - outside any
+      # Gradle repository - so the Gradle cache cannot cover it and every run
+      # re-downloads ~90 MB without the ~/.m2 step below. Both go in before
+      # "Compile and test", the first step that runs Gradle here.
+      - name: Cache the Robolectric Maven artifacts
+        uses: actions/cache@v6
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ runner.os }}-${{ hashFiles('app/build.gradle') }}
+          restore-keys: |
+            robolectric-${{ runner.os }}-
+
+      # Gradle runs every script in this directory for every build on the
+      # runner, so it has to be in place before the first Gradle step runs.
+      - name: Take what Gradle downloads from Maven Central from its mirror
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cp .github/gradle/maven_central_mirror.gradle ~/.gradle/init.d/
+
       - name: Compile and test
         run: ./gradlew :app:testDebugUnitTest --no-daemon
 
