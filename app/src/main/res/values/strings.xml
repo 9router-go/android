@@ -273,9 +273,9 @@
     <string name="log_clear_title">Clear the gateway log?</string>
     <string name="log_clear_message">The file is emptied. A log line that has not been exported or shared is gone for good — the gateway does not keep a copy.</string>
     <string name="log_clear_confirm">Clear</string>
-    <string name="log_export_title">Save gateway log</string>
+    <string name="log_export_title">Save the gateway and app logs</string>
     <string name="log_export_empty">The log is empty, so there is nothing to save.</string>
-    <string name="log_share_subject">9router-go gateway log</string>
+    <string name="log_share_subject">9router-go gateway and app logs</string>
     <string name="log_share_empty">The log is empty, so there is nothing to share.</string>
     <string name="log_export_failed">Could not write the file: %1$s</string>
     <!--
