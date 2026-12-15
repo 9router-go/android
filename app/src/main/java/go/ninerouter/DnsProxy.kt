@@ -20,11 +20,11 @@ import java.net.SocketTimeoutException
  * The fix is not to make Go read the right file. It is to give Go a nameserver
  * that *works*, on an address Go can reach: `127.0.0.1`, where this forwarder
  * listens, forwarding to the real nameservers the framework reports. The
- * binary is then given `--dns-resolver-addrs 127.0.0.1:<port>` and every
- * lookup goes through here instead of to a dead localhost:53.
- *
- * This is the same work the gateway itself gets through `DNS_SERVERS`, except
- * that `cloudflared` is not this repo's binary and reads no such variable.
+ * binary it serves is told to use it: cloudflared gets
+ * `--dns-resolver-addrs 127.0.0.1:<port>`, and every lookup goes through
+ * here instead of to a dead localhost:53. It is the only DNS steer the app
+ * has: the gateway reads no nameserver variable, and `cloudflared` is not
+ * this repo's binary and takes its resolver from that flag.
  */
 class DnsProxy(upstreams: List<InetSocketAddress>) {
 
