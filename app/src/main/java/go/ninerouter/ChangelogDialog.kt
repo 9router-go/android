@@ -159,6 +159,12 @@ class ChangelogDialog : DialogFragment() {
             errorView.visibility = View.GONE
             loading.visibility = View.VISIBLE
             markdown = null
+            // The find box and its counter name matches in the document that
+            // is about to be replaced. Clearing the box runs its own
+            // doAfterTextChanged, which resets the counter state - leaving
+            // the box would read "n of m" over a document with no highlight,
+            // and the search key would answer 0 from an empty marks array.
+            search.setText("")
             viewLifecycleOwner.lifecycleScope.launch {
                 val md = api.changelog()
                 if (!isAdded) return@launch
