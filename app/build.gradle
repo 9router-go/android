@@ -161,26 +161,27 @@ android {
     }
 
     lint {
-        // Deliberately NOT `abortOnError`. Three of lint's errors here are
-        // decisions this app made knowingly, and a fourth class was a real
-        // crash bug that is now fixed:
+        // abortOnError: a lint error here is a build failure, and CI runs
+        // `:app:lintDebug` so it fails a PR too. With the flag off, no lint
+        // result could fail anything - a real error (ExtraText, a comment
+        // missing its opening delimiter) shipped behind it.
         //
+        disable 'RestrictedApi'
+        //   - `RestrictedApi`: the account menu forces popup icons through
+        //     appcompat's own MenuPopupHelper by reflection, which is the only
+        //     route - the public API has no such switch. It degrades to an
+        //     iconless-but-working menu if reflection ever fails. Disabled by
+        //     id: the two sites are that one decision, and a blanket
+        //     `ignore` below would hide a third that is not.
         //   - `ExpiredTargetSdkVersion`: targetSdk is 28 on purpose. Raising it
         //     to 29+ makes the app's data directory write-xor-execute, and
         //     `exec()` of the gateway binary under filesDir then fails with
         //     EACCES. See the targetSdk comment in defaultConfig above.
-        //   - `RestrictedApi`: the account menu forces popup icons through
-        //     appcompat's own MenuPopupHelper by reflection, which is the only
-        //     route - the public API has no such switch. It degrades to an
-        //     iconless-but-working menu if reflection ever fails.
-        //   - `MissingDefaultResource`: fixed. `drawable-night/bg_pill_status.xml`
-        //     existed with no light counterpart while the base theme referenced
-        //     it, so light-mode devices failed to resolve the drawable at all.
         //
-        // The remaining 377 warnings are reported, not silenced: they include
+        // The remaining warnings are reported, not silenced: they include
         // `DefaultLocale` and `InlinedApi`, both of which are correct for this
         // app's minSdk and its locale-independent formatting.
-        abortOnError false
+        abortOnError true
     }
     buildTypes {
         release {
