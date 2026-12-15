@@ -133,6 +133,29 @@ class AppLogTest {
         )
     }
 
+    /**
+     * Export and share send both logs, so both strings name both logs.
+     *
+     * `LogExport.sources` returns the gateway log and the app log together,
+     * and a missing or empty one does not stop the other — the toast and the
+     * share subject rode over a two-file capture naming one file, so an
+     * operator looked at Downloads for a "gateway log" that was never going
+     * to appear by that name.
+     */
+    @Test
+    fun `export and share name both logs`() {
+        val res = RuntimeEnvironment.getApplication().resources
+
+        val export = res.getString(R.string.log_export_title).lowercase()
+        check(export.contains("gateway") && export.contains("app")) {
+            "the export toast must name both logs: $export"
+        }
+        val subject = res.getString(R.string.log_share_subject).lowercase()
+        check(subject.contains("gateway") && subject.contains("app")) {
+            "the share subject must name both logs: $subject"
+        }
+    }
+
     private companion object {
         const val TAG = "pad"
 
