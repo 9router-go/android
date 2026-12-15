@@ -91,6 +91,15 @@ class ApiClient private constructor(
     private val client = OkHttpClient.Builder()
         .callTimeout(DEFAULT_TIMEOUT_SECONDS, java.util.concurrent.TimeUnit.SECONDS)
         .readTimeout(DEFAULT_TIMEOUT_SECONDS, java.util.concurrent.TimeUnit.SECONDS)
+        // Redirects are not followed, either flavour. The gateway redirects
+        // page routes to /login and SSO routes to an external IdP: following
+        // a 302 reports the followed 200 HTML as an unparseable body - the
+        // wrong diagnosis of "login required" - and a cross-host redirect
+        // carries the x-9r-cli-token header every token-attaching method sets
+        // to the target, which for an IdP is a third party that never needed
+        // it. The 3xx is surfaced as a refusal naming the target instead.
+        .followRedirects(false)
+        .followSslRedirects(false)
         .build()
 
     /**
@@ -180,6 +189,14 @@ class ApiClient private constructor(
                         // operator can act on and the reason download reports
                         // Refused otherwise.
                         if (resp.code == 401) return@withContext Result.Unauthorized
+                        // A 3xx is a page-route or SSO redirect the app does
+                        // not follow: streaming the followed page into the
+                        // sink would be an export that answers with a login
+                        // form.
+                        if (resp.code in 300..399) return@withContext Result.Refused(
+                            resp.code,
+                            redirectReason(resp.header("Location")),
+                        )
                         return@withContext Result.Refused(
                             resp.code,
                             errorText(resp.body?.string().orEmpty(), resp.code),
@@ -218,6 +235,8 @@ class ApiClient private constructor(
                 when {
                     resp.isSuccessful -> parseArray(text, resp.code)
                     resp.code == 401 -> ArrayResult.Unauthorized
+                    resp.code in 300..399 ->
+                        ArrayResult.Refused(resp.code, redirectReason(resp.header("Location")))
                     else -> ArrayResult.Refused(resp.code, errorText(text, resp.code))
                 }
             }
@@ -281,6 +300,10 @@ class ApiClient private constructor(
                 when {
                     resp.isSuccessful -> parseBody(text, resp.code)
                     resp.code == 401 -> Result.Unauthorized
+                    // The app never follows a redirect, so a 3xx is a refusal
+                    // that names where it pointed.
+                    resp.code in 300..399 ->
+                        Result.Refused(resp.code, redirectReason(resp.header("Location")))
                     // 403 is not an expired token: it is the gateway refusing
                     // the operation itself (login required for this route,
                     // tunnel access disabled, SSO-only mode). Surfaced as
@@ -351,6 +374,16 @@ class ApiClient private constructor(
             plain ?: nested ?: body.optString("message").ifBlank { text }
         }.getOrDefault("HTTP $code")
     }
+
+    /**
+     * The reason a 3xx is answered with: the app never follows one.
+     *
+     * [location] is the redirect target off the `Location` header, blank when
+     * the gateway sent a 3xx with no target - which needs no destination to
+     * be reported as a redirect the app did not take.
+     */
+    private fun redirectReason(location: String?) =
+        "redirected to ${location.orEmpty()}; the app never follows a redirect"
 
     /** What a call came back with. Every failure names what the caller can do. */
     sealed class Result {
