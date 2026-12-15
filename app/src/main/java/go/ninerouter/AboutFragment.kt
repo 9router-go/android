@@ -45,13 +45,23 @@ class AboutFragment : Fragment() {
         view.findViewById<TextView>(R.id.about_gateway_version).text = gatewayVersion()
         // The docs row opens the published documentation in the browser.
         view.findViewById<TextView>(R.id.about_url_docs).setOnClickListener {
-            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(WIKI_URL)))
+            openUrl(WIKI_URL)
         }
         // The repo row opens the GitHub repository in the browser.
         view.findViewById<TextView>(R.id.about_url_repo).setOnClickListener {
-            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(REPO_URL)))
+            openUrl(REPO_URL)
         }
         return view
+    }
+
+    /**
+     * Opens a URL in the browser, guarded the way [DonateDialog] guards the
+     * same action: a device with nothing handling ACTION_VIEW — a
+     * browser-disabled work profile, a stripped ROM — must not take the app
+     * down with the tap.
+     */
+    private fun openUrl(url: String) {
+        runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
     }
 
     /**
