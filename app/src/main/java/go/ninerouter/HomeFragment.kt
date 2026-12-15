@@ -1187,6 +1187,24 @@ class HomeFragment : Fragment() {
     }
 
     /**
+     * The answer the gateway's own Test left on this pool, appended after the
+     * row's bound count: a passed pool reads its measured latency, a failed
+     * one reads the gateway's error, and an untested pool stays silent — a
+     * pool nobody tested must not read as one that failed.
+     */
+    private fun proxyPoolAnswer(pool: ProxyPool): String = when (pool.testStatus) {
+        "passed", "ok", "healthy" -> getString(R.string.proxy_pools_row_ok, pool.latencyMs)
+        "failed", "fail" -> getString(
+            R.string.proxy_pools_row_failed,
+            pool.lastError.ifEmpty { pool.testStatus },
+        )
+        else -> ""
+    }
+
+    /** Exposed for the row test: [renderProxyPools] against a fixture list. */
+    internal fun renderProxyPoolsForTest(pools: List<ProxyPool>) = renderProxyPools(pools)
+
+    /**
      * Draws one row per pool: its name, what kind of proxy it is, how many
      * connections are bound to it, and a Test button.
      *
@@ -1221,7 +1239,7 @@ class HomeFragment : Fragment() {
                 R.string.proxy_pools_row_bound,
                 if (pool.isActive) pool.type else getString(R.string.proxy_pools_inactive),
                 pool.boundConnectionCount,
-            )
+            ) + proxyPoolAnswer(pool)
             val value = TextView(requireContext()).apply {
                 text = state
                 setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodySmall)

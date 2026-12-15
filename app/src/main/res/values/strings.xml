@@ -545,6 +545,8 @@
 <string name="proxy_pools_inactive">inactive</string>
 <string name="proxy_pools_test">Test</string>
 <string name="proxy_pools_row_bound">%1$s · %2$d bound</string>
+    <string name="proxy_pools_row_ok"> · ok %1$d ms</string>
+    <string name="proxy_pools_row_failed"> · failed: %1$s</string>
     <string name="api_keys_row_inactive">Inactive</string>
     <string name="api_keys_copied">Key copied</string>
     <string name="api_keys_created">Key created</string>

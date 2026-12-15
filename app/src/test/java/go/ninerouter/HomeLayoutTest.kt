@@ -518,4 +518,61 @@ class HomeLayoutTest {
         check(view.findViewById<Button>(R.id.plan_edit_cancel) != null) { "the cancel button is missing" }
         check(view.findViewById<Button>(R.id.plan_edit_save) != null) { "the save button is missing" }
     }
+
+    /**
+     * A proxy pool's Test answer is painted, not thrown away.
+     *
+     * The click reads the gateway's answer and re-reads the list; before the
+     * row painted `testStatus`/`latencyMs`/`lastError`, a pool whose test
+     * failed read exactly like one that passed — the docstring promises the
+     * row shows the answer. The second line carries the bound count, then the
+     * gateway's own verdict: a failure names its error, a pass its latency.
+     */
+    @Test
+    fun `a proxy pool row paints the gateway's test answer`() {
+        withHome { root, fragment ->
+            fragment.renderProxyPoolsForTest(
+                listOf(
+                    ProxyPool(
+                        id = "p1",
+                        name = "homeres",
+                        type = "http",
+                        proxyUrl = "http://127.0.0.1:1080",
+                        isActive = true,
+                        testStatus = "fail",
+                        latencyMs = 0,
+                        lastError = "dial tcp 127.0.0.1:1080: connect: connection refused",
+                        boundConnectionCount = 3,
+                    ),
+                    ProxyPool(
+                        id = "p2",
+                        name = "backup",
+                        type = "socks5",
+                        proxyUrl = "socks5://127.0.0.1:1081",
+                        isActive = false,
+                        testStatus = "passed",
+                        latencyMs = 42,
+                        lastError = "",
+                        boundConnectionCount = 1,
+                    ),
+                ),
+            )
+
+            val list = root.findViewById<LinearLayout>(R.id.proxy_pools_list)
+            assertEquals(2, list.childCount)
+            // Row layout is label, second line, Test button — the second line
+            // is index 1, the same column rowValues reads for the config card.
+            fun state(index: Int): String =
+                ((list.getChildAt(index) as LinearLayout).getChildAt(1) as TextView)
+                    .text
+                    .toString()
+
+            check(state(0).contains("failed")) { "the failure must read as one: ${state(0)}" }
+            check(state(0).contains("connection refused")) {
+                "the gateway's error must reach the row: ${state(0)}"
+            }
+            check(state(0).contains("3 bound")) { "the bound count stays: ${state(0)}" }
+            check(state(1).contains("ok 42 ms")) { "the pass must read its latency: ${state(1)}" }
+        }
+    }
 }
