@@ -279,7 +279,13 @@ dependencies {
     // The updater's network path. OkHttp rather than HttpURLConnection because
     // the download is a large stream with a digest computed over it, and the
     // connection has to be closed on every failure branch.
-    implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+    // 4.12.1, not 4.12.0: the published changelog (2026_10_22) blocks 8
+    // compromised eMudhra intermediate certificates, which is the fix for
+    // devices whose Play Services CA update is absent - this app's floor is a
+    // Redmi 4 on Android 10 calling api.github.com and GitHub release
+    // downloads. Kotlin 1.9.24 is unaffected: 4.12.1's metadata is [1,8,0],
+    // identical to 4.12.0's.
+    implementation 'com.squareup.okhttp3:okhttp:4.12.1'
     // The update check runs off the main thread by construction — a network call
     // on a click handler is an ANR.
     implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1'
