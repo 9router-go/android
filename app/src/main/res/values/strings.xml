@@ -1091,4 +1091,5 @@
     <string name="data_dir_merging">Merging %1$s into the active location…</string>
     <string name="data_dir_merged">%1$s merged into %2$s</string>
     <string name="data_dir_merge_failed">Could not merge: %1$s. The entry was kept, and nothing that was already in the destination was deleted.</string>
+    <string name="link_open_failed">Could not open the link — no app on this phone handles it.</string>
 </resources>
