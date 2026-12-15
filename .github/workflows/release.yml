@@ -304,6 +304,29 @@ jobs:
           [ "$SUM" = "$(sha256sum "$DST" | awk '{print $1}')" ] || { echo "checksum digest mismatch" >&2; exit 1; }
           echo "checksum and name verified against $DST"
 
+      - name: Assert the APK's versionName matches the tag
+        env:
+          TAG: ${{ matrix.tag }}
+        run: |
+          set -euo pipefail
+          DST="9router-go.apk"
+          test -s "$DST" || { echo "missing artifact $DST" >&2; exit 1; }
+          # The in-app updater compares versionName against the release tag.
+          # BuildConfig derives versionName from the gateway tag, but a build
+          # whose fetch never landed (the gradle.properties fallback) reports a
+          # different number - and the updater re-offers that same update
+          # forever. Read the artifact's own badging, not the build's say-so.
+          WANT="${TAG#v}"
+          AAPT="$ANDROID_HOME/build-tools/34.0.0/aapt"
+          GOT="$("$AAPT" dump badging "$DST" \
+            | sed -n "s/^package: name=.* versionName='\([^']*\)'.*/\1/p" | head -1)"
+          [ -n "$GOT" ] || { echo "no versionName in $DST's badging" >&2; exit 1; }
+          [ "$GOT" = "$WANT" ] || {
+            echo "versionName '$GOT' does not match tag 'v$WANT'" >&2
+            exit 1
+          }
+          echo "versionName $GOT matches tag v$WANT"
+
       - uses: actions/upload-artifact@v7
         with:
           name: apk-${{ matrix.channel }}
