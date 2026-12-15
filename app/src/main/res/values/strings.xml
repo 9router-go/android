@@ -255,6 +255,9 @@
     <!-- Updates -->
     <string name="log_tab_gateway">Gateway</string>
     <string name="log_tab_app">App</string>
+    <string name="log_terminal_filename_gateway">gateway.log</string>
+    <string name="log_terminal_filename_app">app.log</string>
+    <string name="log_terminal_encoding">UTF-8 · LF</string>
     <string name="log_empty">No log yet. Start the gateway and it will write here.</string>
     <string name="log_app_empty">No app log yet. The app writes here as it runs.</string>
     <string name="log_app_clear_title">Clear the app log?</string>
