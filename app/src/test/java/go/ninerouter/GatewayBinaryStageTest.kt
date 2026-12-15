@@ -135,4 +135,50 @@ class GatewayBinaryStageTest {
             GatewayBinary.stagedDir(context()).listFiles()!!.any { it.name.endsWith(".tmp") },
         )
     }
+
+    /**
+     * The replace a second staging performs over the binary the next start
+     * will run.
+     *
+     * The order inside `atomicCopy` is the whole point: the temp copy is made
+     * executable *before* the rename, so the only moment the preferred path
+     * holds a file is the moment it holds a complete, executable one — and the
+     * second staging is the normal case, an update applied over a previous
+     * update. A chmod dropped by a refactor leaves the replaced binary inert
+     * at the path `resolve()` prefers, which reads as a gateway that cannot
+     * start after an update.
+     */
+    @Test
+    fun `staging over a live target replaces it with the new executable bytes`() {
+        stage().stage(
+            context(),
+            File.createTempFile("gateway", ".bin").apply { writeBytes(ByteArray(16) { 1 }) },
+            "v1.9.18-exp.7",
+        )
+        val target = File(GatewayBinary.stagedDir(context()), "lib9router.so")
+        assertTrue("the first staged binary is executable", target.canExecute())
+
+        val second = ByteArray(16) { 2 }
+        val replaced = stage().stage(
+            context(),
+            File.createTempFile("gateway", ".bin").apply { writeBytes(second) },
+            "v1.9.19",
+        )
+
+        assertEquals(target, replaced)
+        assertArrayEquals(
+            "the target must hold the new bytes, not the ones it replaced",
+            second,
+            target.readBytes(),
+        )
+        assertTrue(
+            "the replaced binary must still be executable at the preferred path",
+            target.canExecute(),
+        )
+        assertEquals("v1.9.19", stage().stagedVersion(context()))
+        assertFalse(
+            "no temp file may survive the replace",
+            GatewayBinary.stagedDir(context()).listFiles()!!.any { it.name.endsWith(".tmp") },
+        )
+    }
 }
