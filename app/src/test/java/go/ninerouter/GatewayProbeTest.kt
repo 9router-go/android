@@ -5,11 +5,15 @@ import androidx.test.core.app.ApplicationProvider
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CoroutineDispatcher
+import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.io.File
 import java.net.InetAddress
 import java.net.ServerSocket
 
@@ -80,4 +84,51 @@ class GatewayProbeTest {
                 dispatcher.dispatches.get(),
             )
         }
+
+    /**
+     * A probe that throws must leave a line about it.
+     *
+     * The catch answers `false`, and a refused connection and a thrown
+     * exception are the same `false`. A dashboard waiter that then burns its
+     * 20 s budget used to finish with nothing anywhere saying the probe threw,
+     * which is the one diagnosis its class doc promises. The warning names the
+     * URL dialled, so the line says *which* probe failed and on what port.
+     */
+    @Test
+    fun `a probe that throws writes the warning to app log`() {
+        // Same closed port as above: the probe dials a dead one rather than
+        // whatever listens on this machine's default (20130), which would make
+        // the throwable this test is for unreachable.
+        val closed = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))
+        val deadPort = closed.localPort
+        closed.close()
+        GatewayConfig(context).apply {
+            host = "127.0.0.1"
+            port = deadPort.toString()
+        }
+        val log = AppLog.logFile(context.filesDir).apply { delete() }
+        AppLog.install(context.filesDir)
+
+        val answers = GatewayProbe.answersBlocking(context)
+
+        assertFalse("a closed port answers no health probe", answers)
+        // A file that was never written is the defect's own shape: nothing
+        // anywhere named the throwable, so there is no file to read.
+        val lines = if (log.exists()) log.readLines() else emptyList()
+        assertTrue(
+            "app.log must name the URL the probe dialled when it threw: $lines",
+            lines.any { it.contains("GatewayProbe") && it.contains(":$deadPort") },
+        )
+        log.delete()
+    }
+
+    @After
+    fun leaveTheGatewayPortAsItWas() {
+        // The preferences are shared with every test class in this JVM, so the
+        // dead port this class pinned must not outlive it.
+        GatewayConfig(context).apply {
+            host = GatewayConfig.DEFAULT_HOST
+            port = GatewayConfig.DEFAULT_PORT.toString()
+        }
+    }
 }
