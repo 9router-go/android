@@ -41,6 +41,19 @@ class GatewayService : Service() {
         const val ACTION_RESTART = "go.ninerouter.app.action.RESTART"
 
         /**
+         * How long [stopGateway] waits for the child to exit once the shutdown
+         * was requested.
+         *
+         * The gateway's graceful stop is a 0.5s pre-delay plus a 20s budget
+         * (`server.Shutdown` 5s + pool close + usage flush 3s), so the wait
+         * has to outlast that budget: a wait under it reaches destroy() -
+         * SIGKILL - while the child is still draining, which is the cut SQLite
+         * write the shutdown request exists to prevent. The old 10s made the
+         * app's own teardown fire at ~11s on any drain slower than ~9s.
+         */
+        private const val CHILD_EXIT_BUDGET_SECONDS = 25L
+
+        /**
          * Starts the gateway.
          *
          * The service is a foreground service, so it has to be started through
@@ -488,7 +501,7 @@ class GatewayService : Service() {
         }
 
         try {
-            if (!current.waitFor(10, TimeUnit.SECONDS)) {
+            if (!current.waitFor(CHILD_EXIT_BUDGET_SECONDS, TimeUnit.SECONDS)) {
                 current.destroy()
                 current.waitFor(2, TimeUnit.SECONDS)
             }
