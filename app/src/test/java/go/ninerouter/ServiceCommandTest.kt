@@ -154,6 +154,18 @@ class ServiceCommandTest {
     }
 
     @Test
+    fun `a stop replaces a queued start`() {
+        // A start is already waiting for the running restart; the stop must
+        // take its slot, because the stop removes the child the restart
+        // produces and a queued start would only re-arm it behind that stop.
+        val state = planCommand(running(ServiceCommand.RESTART), ServiceCommand.START).state
+        val decision = planCommand(state, ServiceCommand.STOP)
+        assertEquals(CommandPlan.QUEUED, decision.plan)
+        assertEquals(ServiceCommand.STOP, decision.state.queued)
+        assertEquals(ServiceCommand.RESTART, decision.state.running)
+    }
+
+    @Test
     fun `a start behind a queued destroy is dropped`() {
         val state = planCommand(running(ServiceCommand.RESTART), ServiceCommand.DESTROY).state
         assertEquals(
