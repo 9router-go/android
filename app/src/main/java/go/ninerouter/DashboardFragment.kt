@@ -101,6 +101,11 @@ class DashboardFragment : Fragment() {
             android.webkit.WebView.setWebContentsDebuggingEnabled(true)
         }
         webView.webViewClient = object : WebViewClient() {
+            // The gateway origin the dashboard was set up with, captured once:
+            // dashboardUrl reads the context, and this client outlives the view
+            // it was installed on, so a navigation callback must not need one.
+            val gatewayUrl = dashboardUrl
+
             // The client outlives the view it was installed on: once the
             // fragment is detached the fragment context is gone and the
             // save-url write in onPageFinished throws. A pause still saves
@@ -109,6 +114,22 @@ class DashboardFragment : Fragment() {
                 if (!isAdded || getView() == null) return
                 progress.visibility = View.VISIBLE
                 errorView.visibility = View.GONE
+            }
+
+            // AGENTS.md §4.6 from the page side: the bar checks what the
+            // operator types, but a link, an SSO/consent redirect or any
+            // in-page navigation navigates the WebView with no bar involved,
+            // and the app's chrome still presents it as the dashboard. The
+            // gateway really does redirect its dashboard pages to external
+            // IdPs, so a dashboard page can carry a foreign origin inside it.
+            // A navigation that is not the gateway's own origin is refused and
+            // the WebView stays where it was: the foreign page never renders,
+            // and onPageFinished never persists its address as lastUrl.
+            override fun shouldOverrideUrlLoading(view: WebView?, url: String?): Boolean {
+                if (url == null) return false
+                if (allowsNavigation(url, gatewayUrl)) return false
+                AppLog.w(TAG, "blocked a navigation off the gateway origin: $url")
+                return true
             }
 
             override fun onPageFinished(view: WebView?, url: String?) {
@@ -358,6 +379,34 @@ private val LOOPBACK_HOSTS = setOf("127.0.0.1", "localhost", "::1")
 
 /** `scheme:` at the start, or nothing at all for a bare path. */
 private val SCHEME_PREFIX = Regex("^([a-zA-Z][a-zA-Z0-9+.-]*):")
+
+/**
+ * Whether a WebView-initiated navigation to [url] may stay in the dashboard.
+ *
+ * [navigableTarget] decides what the address bar may load, and it is looser
+ * than this on purpose: a developer runs the gateway on a loopback port of
+ * their own choosing, so a *typed* loopback address loads. A navigation the
+ * page starts is not the operator typing - it is a link, an SSO/consent
+ * redirect, or in-page routing - and the app's chrome still presents whatever
+ * renders as the dashboard. The origin it must keep to is therefore the one
+ * exact origin the dashboard was opened on: the host and port of
+ * [dashboardUrl], http or https, no `user@`. A second loopback address is a
+ * different listener on the device, not this gateway, and is refused like any
+ * other foreign host.
+ *
+ * This is the decision half only: the fragment still owns the load and the
+ * prefs, because those need a device. The pure function is what lets a JVM
+ * test pin the refused cases.
+ */
+internal fun allowsNavigation(url: String, dashboardUrl: String): Boolean {
+    val target = runCatching { java.net.URI(url.trim()) }.getOrNull() ?: return false
+    if (target.userInfo != null) return false
+    val scheme = target.scheme?.lowercase()
+    if (scheme != "http" && scheme != "https") return false
+    val host = target.host?.lowercase() ?: return false
+    val base = runCatching { java.net.URI(dashboardUrl) }.getOrNull() ?: return false
+    return host == base.host?.lowercase() && target.port == base.port
+}
 
 /**
  * The one URL [DashboardFragment.navigateFromInput] may load for what the
