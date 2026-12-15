@@ -1,10 +1,15 @@
 package go.ninerouter.app
 
 import java.io.File
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 
 /**
  * Covers reading the gateway's log for display.
@@ -13,9 +18,15 @@ import org.junit.Test
  * a large file, a tail rather than a head, and the fragment produced by cutting
  * mid-line being dropped rather than shown as a corrupt entry.
  *
- * No Android types are involved, so this runs as a plain JVM test.
+ * Reads through `File` alone; it runs under Robolectric only so its fixtures
+ * can live in the app's own cache instead of the host's temp directory.
  */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
 class LogReaderTest {
+
+    /** Every fresh files dir this class made, deleted in [tearDown]. */
+    private val made = mutableListOf<File>()
 
     /**
      * A fresh files dir, with the `data/` child [LogReader.logFile] writes into.
@@ -27,10 +38,51 @@ class LogReaderTest {
      * that writes a log failed there with a FileNotFoundException instead of
      * testing the reader.
      */
+    /**
+     * A fresh files dir, with the `data/` child [LogReader.logFile] writes into
+     * — under the app's own cache, not the host's `java.io.tmpdir`.
+     *
+     * The extra mkdirs is not defensive: `logFile` resolves the gateway's log
+     * under `data/` because that is where the gateway's own `DATA_DIR` points on
+     * Android (see its doc comment), and a `filesDir` without that child leaves
+     * `writeText` writing to a path whose parent does not exist - every test
+     * that writes a log failed there with a FileNotFoundException instead of
+     * testing the reader.
+     */
     private fun dir(tag: String): File =
-        File(System.getProperty("java.io.tmpdir"), "logreader-$tag-${System.nanoTime()}").apply {
-            File(this, "data").mkdirs()
-        }
+        File(RuntimeEnvironment.getApplication().cacheDir, "logreader-$tag-${System.nanoTime()}")
+            .apply { File(this, "data").mkdirs() }
+            .also { made += it }
+
+    /**
+     * The fixtures live under the app's own cache, not in the bare host temp
+     * directory.
+     *
+     * Asserted rather than trusted: the trees are gone at the end of every run
+     * only while the helper keeps pointing at the app's cache, and nothing else
+     * in this class would notice it sliding back to the host tmpdir root - the
+     * nanoTime suffix means no run ever overwrites another's, so nothing ever
+     * fails. The cut is the tmpdir *root* and not the whole temp tree: the
+     * app cache Robolectric hands out is itself rooted under java.io.tmpdir,
+     * and a test like this one that ran on a phone-shaped host has to write
+     * where that host's cacheDir points.
+     */
+    @Test
+    fun `a fixture directory lives under the app cache, not the host tmpdir`() {
+        val tmp = System.getProperty("java.io.tmpdir")
+        val fixture = dir("where")
+        assertTrue(
+            "fixture was created outside the app cache: ${fixture.absolutePath}",
+            fixture.absolutePath.startsWith(
+                RuntimeEnvironment.getApplication().cacheDir.absolutePath,
+            ),
+        )
+        assertFalse(
+            "fixtures are being written straight into $tmp, where no run ever " +
+                "overwrites one and nothing cleans them up",
+            fixture.parentFile!!.absolutePath == java.io.File(tmp).absolutePath,
+        )
+    }
 
     @Test
     fun `a missing log reads as empty rather than failing`() {
@@ -129,5 +181,11 @@ class LogReaderTest {
 
         assertEquals("a [config] line has no level field", "", formatted[0].level)
         assertTrue(formatted[0].message.contains("[config]"))
+    }
+
+    @After
+    fun tearDown() {
+        made.forEach { it.deleteRecursively() }
+        made.clear()
     }
 }

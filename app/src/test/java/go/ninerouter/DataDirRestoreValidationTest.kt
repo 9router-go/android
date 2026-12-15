@@ -5,9 +5,15 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 
 /**
  * What [DataDirBackup.restore] accepts as a database backup.
@@ -25,9 +31,16 @@ import org.junit.Test
  * magic, and restored over the live database all the same. The fixtures here
  * carry real headers so the check is proven from both sides.
  *
- * No Android types are involved, so this runs as a plain JVM test.
+ * Reads and writes `File` alone; it runs under Robolectric only so its
+ * fixtures can live in the app's own cache instead of the host's temp
+ * directory, where every run would otherwise leave a permanent tree.
  */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
 class DataDirRestoreValidationTest {
+
+    /** Every unique directory this class made, deleted in [tearDown]. */
+    private val made = mutableListOf<File>()
 
     /** The 16 bytes a real SQLite database opens with. */
     private val magic = "SQLite format 3\u0000"
@@ -56,8 +69,48 @@ class DataDirRestoreValidationTest {
         return String(head, Charsets.ISO_8859_1)
     }
 
+    /**
+     * A directory unique to this test method, under the app's own cache.
+     *
+     * It used to live in `java.io.tmpdir`: the name is unique per run by
+     * nanoTime, so nothing ever overwrote one and every run left its trees
+     * behind for good. It also failed outright on a host whose tmp is
+     * read-only, noexec or bounded, which is what a hardened CI runner is.
+     */
     private fun uniqueDir(tag: String): File =
-        File(System.getProperty("java.io.tmpdir"), "drv-$tag-${System.nanoTime()}").apply { mkdirs() }
+        File(RuntimeEnvironment.getApplication().cacheDir, "drv-$tag-${System.nanoTime()}")
+            .apply { mkdirs() }
+            .also { made += it }
+
+    /**
+     * The fixtures live under the app's own cache, not in the bare host temp
+     * directory.
+     *
+     * Asserted rather than trusted: the trees are gone at the end of every run
+     * only while the helper keeps pointing at the app's cache, and nothing else
+     * in this class would notice it sliding back to the host tmpdir root - the
+     * nanoTime suffix means no run ever overwrites another's, so nothing ever
+     * fails. The cut is the tmpdir *root* and not the whole temp tree: the
+     * app cache Robolectric hands out is itself rooted under java.io.tmpdir,
+     * and a test like this one that ran on a phone-shaped host has to write
+     * where that host's cacheDir points.
+     */
+    @Test
+    fun `a fixture directory lives under the app cache, not the host tmpdir`() {
+        val tmp = System.getProperty("java.io.tmpdir")
+        val fixture = uniqueDir("where")
+        assertTrue(
+            "fixture was created outside the app cache: ${fixture.absolutePath}",
+            fixture.absolutePath.startsWith(
+                RuntimeEnvironment.getApplication().cacheDir.absolutePath,
+            ),
+        )
+        assertFalse(
+            "fixtures are being written straight into $tmp, where no run ever " +
+                "overwrites one and nothing cleans them up",
+            fixture.parentFile!!.absolutePath == java.io.File(tmp).absolutePath,
+        )
+    }
 
     /** A live database directory whose content a failed restore must keep. */
     private fun liveDb(dir: File): File {
@@ -146,5 +199,11 @@ class DataDirRestoreValidationTest {
         assertEquals(original, target.listFiles()!!.associate { it.name to it.readText() })
         // Nothing of the staging copy survives a refusal.
         assertEquals(listOf("db"), target.parentFile!!.listFiles()!!.map { it.name }.sorted())
+    }
+
+    @After
+    fun tearDown() {
+        made.forEach { it.deleteRecursively() }
+        made.clear()
     }
 }

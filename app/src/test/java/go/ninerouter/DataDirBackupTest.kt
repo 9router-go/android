@@ -6,11 +6,16 @@ import java.io.File
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 
 /**
  * Covers exporting and restoring a gateway database.
@@ -21,10 +26,16 @@ import org.junit.Test
  * live database alone), and a WAL left behind after a restore (which would apply
  * yesterday's pages on top of the restored database).
  *
- * No Android types are involved, so this runs as a plain JVM test: the class
- * under test takes `File` and streams, which is what makes it testable at all.
+ * The class under test takes `File` and streams, which is what makes it
+ * testable at all; it runs under Robolectric only so its fixtures can live in
+ * the app's own cache instead of the host's temp directory.
  */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
 class DataDirBackupTest {
+
+    /** Every unique directory this class made, deleted in [tearDown]. */
+    private val made = mutableListOf<File>()
 
     /** The 16 bytes a real SQLite database opens with. */
     private val SQLITE_MAGIC = "SQLite format 3\u0000"
@@ -38,8 +49,49 @@ class DataDirBackupTest {
      * assertions passed or failed depending on execution order. The name comes
      * from the test, which makes an ordering bug visible instead of invisible.
      */
+    /**
+     * A directory unique to this test method, under the app's own cache.
+     *
+     * It used to live in `java.io.tmpdir`. That made every run leave a
+     * permanent tree behind (the name is unique per run by nanoTime, so
+     * nothing ever overwrote one) and it made the class fail outright on a
+     * host whose tmp is read-only, noexec or bounded - a phone-shaped device,
+     * or a hardened CI runner, is exactly that.
+     */
     private fun uniqueDir(tag: String): File =
-        File(System.getProperty("java.io.tmpdir"), "ddb-$tag-${System.nanoTime()}").apply { mkdirs() }
+        File(RuntimeEnvironment.getApplication().cacheDir, "ddb-$tag-${System.nanoTime()}")
+            .apply { mkdirs() }
+            .also { made += it }
+
+    /**
+     * The fixtures live under the app's own cache, not in the bare host temp
+     * directory.
+     *
+     * Asserted rather than trusted: the trees are gone at the end of every run
+     * only while the helper keeps pointing at the app's cache, and nothing else
+     * in this class would notice it sliding back to the host tmpdir root - the
+     * nanoTime suffix means no run ever overwrites another's, so nothing ever
+     * fails. The cut is the tmpdir *root* and not the whole temp tree: the
+     * app cache Robolectric hands out is itself rooted under java.io.tmpdir,
+     * and a test like this one that ran on a phone-shaped host has to write
+     * where that host's cacheDir points.
+     */
+    @Test
+    fun `a fixture directory lives under the app cache, not the host tmpdir`() {
+        val tmp = System.getProperty("java.io.tmpdir")
+        val fixture = uniqueDir("where")
+        assertTrue(
+            "fixture was created outside the app cache: ${fixture.absolutePath}",
+            fixture.absolutePath.startsWith(
+                RuntimeEnvironment.getApplication().cacheDir.absolutePath,
+            ),
+        )
+        assertFalse(
+            "fixtures are being written straight into $tmp, where no run ever " +
+                "overwrites one and nothing cleans them up",
+            fixture.parentFile!!.absolutePath == java.io.File(tmp).absolutePath,
+        )
+    }
 
     /** A database directory with all three SQLite files present. */
     private fun dbDir(dir: File): File {
@@ -324,5 +376,11 @@ class DataDirBackupTest {
         assertEquals(db("database-bytes"), File(target, "data.sqlite").readText())
         assertEquals("wal-bytes", File(target, "data.sqlite-wal").readText())
         assertEquals("shm-bytes", File(target, "data.sqlite-shm").readText())
+    }
+
+    @After
+    fun tearDown() {
+        made.forEach { it.deleteRecursively() }
+        made.clear()
     }
 }
