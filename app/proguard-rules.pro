@@ -1,6 +1,3 @@
-# Keep the embedded gateway binary untouched.
--keep class go.ninerouter.app.** { *; }
-
 # The account menu forces item icons through appcompat's MenuPopupHelper by
 # reflection (AppHostActivity.showAccountMenu): it reads PopupMenu's private
 # mPopup field and calls setForceShowIcon before inflate. R8 would rename the
