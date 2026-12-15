@@ -637,10 +637,15 @@ internal fun commitOrAbandon(sink: SessionSink, apk: File) {
 internal fun parseChecksums(body: String): Map<String, String> =
     body.lineSequence()
         .mapNotNull { line ->
-            val parts = line.trim().split(Regex("\\s+"), limit = 2)
+            // Compiled once, not per line: a check that reads a whole
+            // SHA256SUMS.txt paid a Pattern per entry.
+            val parts = line.trim().split(CHECKSUM_LINE_SPLIT, limit = 2)
             if (parts.size != 2) null else parts[1].removePrefix("*") to parts[0]
         }
         .toMap()
+
+/** One whitespace pattern for the whole file. */
+private val CHECKSUM_LINE_SPLIT = Regex("\\s+")
 
 /**
  * Parses the GitHub Releases JSON into [Release] objects.

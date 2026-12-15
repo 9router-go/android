@@ -50,6 +50,16 @@ data class TunnelModel(
         const val WORKER_BASE_URL = "https://abc-tunnel.us"
 
         /**
+         * The scheme prefix, compiled once.
+         *
+         * [workerHost] is reached from [publicUrlFor], the default of
+         * `TunnelModel.publicUrl`, so it ran on every TunnelModel
+         * construction — and a per-call `Regex(...)` compiles the same
+         * pattern every time.
+         */
+        private val SCHEME_PREFIX = Regex("^[a-zA-Z][a-zA-Z0-9+.-]*://")
+
+        /**
          * The characters a shortId is drawn from.
          *
          * The four that read ambiguously when someone retypes a URL from a
@@ -79,7 +89,7 @@ data class TunnelModel(
             val raw = workerUrl.trim().ifEmpty { WORKER_BASE_URL }
             val withScheme = if (raw.contains("://")) raw else "https://$raw"
             val host = withScheme
-                .replace(Regex("^[a-zA-Z][a-zA-Z0-9+.-]*://"), "")
+                .replace(SCHEME_PREFIX, "")
                 .trimEnd('/')
                 .substringBefore('/')
             return host.ifEmpty { "abc-tunnel.us" }
