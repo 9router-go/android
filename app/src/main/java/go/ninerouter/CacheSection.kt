@@ -101,6 +101,11 @@ class CacheSection(
         summary.text = ""
         list.removeAllViews()
         empty.visibility = View.GONE
+        progress.visibility = View.GONE
+        // A failed re-read after a write must not take the card's only verb
+        // with it: the write is done, and the next read is offered again by
+        // the same button the operator just used.
+        invalidate.isEnabled = !busy
     }
 
     /**
