@@ -15,6 +15,7 @@ import android.webkit.WebViewClient
 import android.widget.Button
 import android.widget.EditText
 import android.widget.TextView
+import android.widget.Toast
 import androidx.core.widget.doAfterTextChanged
 import androidx.fragment.app.DialogFragment
 import androidx.lifecycle.lifecycleScope
@@ -258,8 +259,20 @@ class ChangelogDialog : DialogFragment() {
                     android.net.Uri.parse(url),
                 ),
             )
+        }.onFailure {
+            // The same guarded shape CopyRow's rows use: a link the phone has
+            // no browser for, or a malformed href, must say so. A row that
+            // looks actionable but does nothing is worse.
+            Toast.makeText(
+                requireContext(),
+                R.string.link_open_failed,
+                Toast.LENGTH_LONG,
+            ).show()
         }
     }
+
+    /** [openLink] driven from a test with a link the phone has no app for. */
+    internal fun openLinkForTest(url: String) = openLink(url)
 
     /**
      * Builds the page: the dashboard's `marked.js` inlined, the changelog

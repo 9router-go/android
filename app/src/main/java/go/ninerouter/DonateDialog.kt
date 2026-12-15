@@ -8,6 +8,7 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
+import android.widget.Toast
 import androidx.fragment.app.DialogFragment
 
 /**
@@ -63,6 +64,14 @@ class DonateDialog : DialogFragment() {
                     android.net.Uri.parse(url),
                 ),
             )
+        }.onFailure {
+            // The same guarded shape the other links use: a row that looks
+            // actionable but does nothing is worse.
+            Toast.makeText(
+                requireContext(),
+                R.string.link_open_failed,
+                Toast.LENGTH_LONG,
+            ).show()
         }
     }
 }
