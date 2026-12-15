@@ -54,7 +54,7 @@ printf '%s\n' "$VERSION" > "$ROOT/gateway-version.txt"
 SUMS="$(mktemp)"
 trap 'rm -f "$SUMS"' EXIT
 if curl -fsSL -o "$SUMS" "https://github.com/$REPO/releases/download/$TAG/SHA256SUMS.txt"; then
-  WANT="$(grep ' 9router-go-android-arm64$' "$SUMS" | awk '{print $1}' | head -1)"
+  WANT="$(grep ' 9router-go-android-arm64$' "$SUMS" | awk '{print $1}' | head -1 || true)"
   if [ -n "$WANT" ]; then
     # sha256sum is coreutils, shasum is perl; a machine has one or the other.
     # Both are stripped to hex because MSYS prefixes the digest with a backslash
@@ -69,6 +69,8 @@ if curl -fsSL -o "$SUMS" "https://github.com/$REPO/releases/download/$TAG/SHA256
       exit 1
     fi
     echo "sha256 verified"
+  else
+    echo "warning: no 9router-go-android-arm64 line in SHA256SUMS.txt; the binary is unverified" >&2
   fi
 else
   echo "warning: $TAG published no SHA256SUMS.txt; the binary is unverified" >&2
