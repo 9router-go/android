@@ -77,7 +77,16 @@ class CacheSection(
      * [ModelHealthSection.render] exists for.
      */
     internal fun render(page: CacheEntriesPage) {
-        summary.text = context.getString(R.string.cache_summary, page.entries.size, page.tokensSaved)
+        summary.text = if (page.total > page.entries.size) {
+            context.getString(
+                R.string.cache_summary_page,
+                page.entries.size,
+                page.total,
+                page.tokensSaved,
+            )
+        } else {
+            context.getString(R.string.cache_summary, page.entries.size, page.tokensSaved)
+        }
         error.visibility = View.GONE
         list.removeAllViews()
         empty.visibility = if (page.entries.isEmpty()) View.VISIBLE else View.GONE
