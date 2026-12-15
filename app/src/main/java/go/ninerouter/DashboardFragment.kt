@@ -263,7 +263,12 @@ class DashboardFragment : Fragment() {
     private fun loadDashboardWhenReady() {
         progress.visibility = View.VISIBLE
         errorView.visibility = View.GONE
-        val target = lastUrl ?: dashboardUrl
+        // The remembered address survives only for the origin it was read
+        // from: a port change in Settings restarts the gateway on a new
+        // listener, and the old address would load the dead port for the
+        // life of the process - the error view, and a Retry that re-reads
+        // the same stale URL every tap.
+        val target = rememberedTarget(lastUrl, dashboardUrl)
         // The waiter outlives the view it was started for: rotating or
         // navigating away mid-wait detaches the fragment, and requireContext()
         // from this thread then threw IllegalStateException on a daemon thread
@@ -448,6 +453,21 @@ internal fun allowsNavigation(url: String, dashboardUrl: String): Boolean {
     val base = runCatching { java.net.URI(dashboardUrl) }.getOrNull() ?: return false
     return host == base.host?.lowercase() && target.port == base.port
 }
+
+/**
+ * The address a dashboard open may reuse from the app's memory, or
+ * [baseUrl] when the memory does not fit this gateway.
+ *
+ * SettingsFragment writes a new port and restarts the gateway on it, while
+ * [DashboardFragment]'s remembered address still carries the old one: the
+ * next open would load it, paint the error view, and hand Retry the same
+ * dead URL for the life of the process. The memory survives only for the
+ * origin it was read from, which is the rule [allowsNavigation] already
+ * spells for navigations the page starts - the remembered address loads
+ * when it is on the current origin, and the base loads otherwise.
+ */
+internal fun rememberedTarget(lastUrl: String?, baseUrl: String): String =
+    if (lastUrl != null && allowsNavigation(lastUrl, baseUrl)) lastUrl else baseUrl
 
 /**
  * The one URL [DashboardFragment.navigateFromInput] may load for what the
