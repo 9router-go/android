@@ -754,7 +754,8 @@ internal data class CommandDecision(
  * in the order they are checked:
  *
  * - A **stop during a restart** is queued, not dropped: it must apply to the
- *   child the restart starts, not the one it replaced.
+ *   child the restart starts, not the one it replaced, and it takes the queue
+ *   slot from a start that would only re-arm that child.
  * - A **restart during a stop** is dropped: the stop is draining the child the
  *   operator asked to remove, and a restart would resurrect exactly that. A
  *   restart behind a running restart is dropped for the reason the old restart
@@ -774,9 +775,13 @@ internal fun planCommand(state: CommandState, incoming: ServiceCommand): Command
     val queued = state.queued
     if (queued != null) {
         // Something is already waiting for the running command, and it already
-        // answers a stop or a restart. Only a destroy takes its place.
+        // answers a stop or a restart. Only a destroy, or a stop behind a
+        // queued start, takes its place - the start would just re-arm the
+        // child the stop removes.
         val next = if (incoming == ServiceCommand.DESTROY && queued != ServiceCommand.DESTROY) {
             ServiceCommand.DESTROY
+        } else if (incoming == ServiceCommand.STOP && queued == ServiceCommand.START) {
+            ServiceCommand.STOP
         } else {
             queued
         }
