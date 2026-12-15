@@ -61,8 +61,12 @@ class GatewayService : Service() {
             }
             try {
                 context.startService(intent)
-            } catch (_: IllegalStateException) {
-                // The service is already gone; nothing to stop.
+            } catch (e: IllegalStateException) {
+                // Not only "the service is already gone": the API-26 background
+                // start restriction refuses a startService from the background the
+                // same way, and a stop dropped with no log line leaves the
+                // gateway running under a UI that reports it stopped.
+                AppLog.w(TAG, "stop not delivered", e)
             }
         }
 
