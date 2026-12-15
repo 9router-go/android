@@ -2405,10 +2405,11 @@ class HomeFragment : Fragment() {
         lastAddressHosts = hosts
         val edge = alive && lastAlive != true
         val nowMs = SystemClock.elapsedRealtime()
-        // The stopped→running edge is the force the gate's own comment
-        // promised, rather than the duplicate call the edge branch used to
-        // make: one read per edge, not two.
-        if (alive && shouldReadAddresses(nowMs, lastAddressReadAt, configChanged || edge)) {
+        // The stopped→running edge is the gate's own parameter, not the
+        // interval: a gateway that has just come up has never been read, and
+        // it is not the same input as a config change - the rows move for
+        // both, and only one of them is about the operator editing something.
+        if (alive && shouldReadAddresses(nowMs, lastAddressReadAt, configChanged, edge)) {
             lastAddressReadAt = nowMs
             renderAddresses(GatewayConfig(requireContext()))
         }
@@ -2426,8 +2427,8 @@ class HomeFragment : Fragment() {
             // gateway listens, and the configuration card would render its
             // unreadable line for a gateway that is, a moment later, answering.
             loadActiveConfig()
-            // The tunnel rows are read above, behind the gate this edge now
-            // forces; the duplicate call that used to sit here spent the two
+            // The address rows are read above, behind the gate this edge
+            // forces: the duplicate call that used to sit here spent the two
             // publisher reads a second time on the same tick.
         } else if (lastAlive == true) {
             // The running→stopped edge: the connector addresses painted a
@@ -2439,6 +2440,7 @@ class HomeFragment : Fragment() {
             lastAddressSignature = null
             renderAddresses(GatewayConfig(requireContext()))
         }
+
         lastAlive = alive
         statusDot.setBackgroundResource(
             if (alive) R.drawable.status_dot_running else R.drawable.status_dot_stopped,
@@ -2653,11 +2655,23 @@ class HomeFragment : Fragment() {
  * gateway requests per second for values that are almost always identical —
  * measured ~120 requests a minute on a phone with Home open. The file's own
  * 15 s comment documented the intent; the unconditional call at the end of
- * applyStatus made it dead. `force` covers the stopped→running edge and a
- * config change (the rows show the configured host and port).
+ * applyStatus made it dead. `edge` covers the stopped→running edge and `force`
+ * a config change (the rows show the configured host and port).
+ *
+ * The edge is its own parameter, not folded into `force` and not something the
+ * interval can stand in for: a gateway that has just come up has never been
+ * read, `lastReadMs` is still 0 and the 15 s window has not elapsed, so without
+ * it the rows a cold start left behind survive until the first interval
+ * expires. Folding the two into one input also leaves the running→stopped edge
+ * — the same rows, cleared rather than read — with nothing to be told apart
+ * from an operator's edit.
  */
-internal fun shouldReadAddresses(nowMs: Long, lastReadMs: Long, force: Boolean): Boolean =
-    force || nowMs - lastReadMs >= ADDRESS_READ_INTERVAL_MS
+internal fun shouldReadAddresses(
+    nowMs: Long,
+    lastReadMs: Long,
+    force: Boolean = false,
+    edge: Boolean = false,
+): Boolean = force || edge || nowMs - lastReadMs >= ADDRESS_READ_INTERVAL_MS
 
 internal const val ADDRESS_READ_INTERVAL_MS = 15_000L
 

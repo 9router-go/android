@@ -38,8 +38,38 @@ class HomeAddressReadGateTest {
         assertTrue(shouldReadAddresses(nowMs = 600, lastReadMs = 500, force = true))
     }
 
+    /**
+     * The stopped→running edge, asserted as a transition rather than as the
+     * force flag: the same `nowMs`/`lastReadMs` that sit inside the interval,
+     * with only the running state differing. The gate used to take three
+     * inputs, so the only way to express "the gateway just came up" was
+     * `force = true` — the test for this edge read as a copy of the config
+     * change above it and a regression in edge detection passed.
+     *
+     * Both halves are asserted: a gateway that never came up reads nothing
+     * inside the interval, and one that just did reads at once. The first
+     * half is what keeps a gate that always answers true from passing here.
+     */
     @Test
     fun `the stopped-to-running edge forces a read`() {
-        assertTrue(shouldReadAddresses(nowMs = 600, lastReadMs = 500, force = true))
+        assertFalse(
+            "a gateway that is still stopped must not spend the publisher reads",
+            shouldReadAddresses(
+                nowMs = 600,
+                lastReadMs = 500,
+                force = false,
+                edge = false,
+            ),
+        )
+        assertTrue(
+            "a gateway that has just come up has never been read, and the " +
+                "15 s window has not elapsed",
+            shouldReadAddresses(
+                nowMs = 600,
+                lastReadMs = 500,
+                force = false,
+                edge = true,
+            ),
+        )
     }
 }
