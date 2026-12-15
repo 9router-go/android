@@ -588,11 +588,21 @@ open class DashboardApi(
      * `totals`, because a row whose key was deleted after it spent still
      * carries spend the operator has to see — and the web sums those rows the
      * same way.
+     *
+     * **Null is not "no spend".** An unanswered question is not an answer of
+     * "nothing": a stale CLI token (the data directory moved), a refusal or an
+     * unreadable body all used to map to [UsageByKey.empty], which painted a
+     * card of zeroes over a gateway that had refused the read. Empty is kept
+     * for a 404 alone — a gateway older than the route reports it absent, and
+     * that genuinely means no per-key spend to draw. The sibling
+     * [compressionAnalytics] read already answers this way, and its caller
+     * draws the error line; this one now lets the caller do the same.
      */
-    suspend fun usageByApiKey(period: String): UsageByKey =
+    suspend fun usageByApiKey(period: String): UsageByKey? =
         when (val r = api.get("/api/usage/api-keys?period=${urlEnc(period)}")) {
             is ApiClient.Result.Ok -> UsageByKey.from(r.body)
-            else -> UsageByKey.empty(period)
+            is ApiClient.Result.Refused -> if (r.code == 404) UsageByKey.empty(period) else null
+            else -> null
         }
 
     /**
