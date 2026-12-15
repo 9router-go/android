@@ -879,7 +879,7 @@ class SettingsFragment : Fragment() {
         updateStatus.text = getString(R.string.update_downloading, update.version)
         viewLifecycleOwner.lifecycleScope.launch {
             val outcome = InAppUpdater(requireContext())
-                .downloadAndInstall(update.downloadUrl, update.sha256)
+                .downloadAndInstall(update.downloadUrl, update.sha256, update.checksumFailure)
             if (view == null) return@launch
             updateStatus.text = outcome.fold(
                 onSuccess = { "Installer opened. Confirm it to finish." },

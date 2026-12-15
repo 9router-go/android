@@ -37,6 +37,16 @@ class InAppUpdater(private val context: Context) {
         .build()
 
     /**
+     * Where `SHA256SUMS.txt` is fetched from, without its `/releases/download/
+     * <tag>/SHA256SUMS.txt` tail.
+     *
+     * The TelegramClient seam: the digest file's origin is a variable so a
+     * test can point it at a loopback listener and assert the failure paths
+     * without reaching GitHub.
+     */
+    var checksumsBaseUrl: String = "https://github.com/$REPO"
+
+    /**
      * Looks for a newer APK than the one installed.
      *
      * [currentVersion] is the version the app was built with, passed in rather
@@ -121,7 +131,20 @@ class InAppUpdater(private val context: Context) {
         val asset = latest.androidAsset ?: return@withContext UpdateCheck.Failed(
             "Release ${latest.tagName} reports no android-arm64 asset.",
         )
-        val checksums = runCatching { fetchChecksums(latest) }.getOrNull()
+        // The digest file is a separate download, fetched only now that a real
+        // update is on offer. Doing it during the feed parse would spend a
+        // request on every release the operator is not going to take.
+        // A fetch that fails is not a release that publishes nothing, and the
+        // refusal the operator eventually reads has to name which of the two
+        // it was - so the reason travels with the offer.
+        var checksumFailure: String? = null
+        val checksums = try {
+            fetchChecksums(latest)
+        } catch (e: Exception) {
+            AppLog.w(TAG, "SHA256SUMS.txt fetch failed for ${latest.tagName}", e)
+            checksumFailure = e.message ?: "fetch failed"
+            null
+        }
         val sha256 = latest.copy(checksumsBody = checksums).sha256For(asset.name)
 
         UpdateCheck.Available(
@@ -130,6 +153,7 @@ class InAppUpdater(private val context: Context) {
             downloadUrl = asset.url,
             sizeBytes = asset.size,
             sha256 = sha256,
+            checksumFailure = checksumFailure,
         )
     }
 
@@ -153,14 +177,25 @@ class InAppUpdater(private val context: Context) {
      */
     private fun fetchChecksums(tag: String): String? {
         val request = Request.Builder()
-            .url("https://github.com/$REPO/releases/download/$tag/SHA256SUMS.txt")
+            .url("$checksumsBaseUrl/releases/download/$tag/SHA256SUMS.txt")
             .build()
-        return runCatching {
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return null
-                response.body?.string()
+        val response = try {
+            client.newCall(request).execute()
+        } catch (e: Exception) {
+            error("SHA256SUMS.txt fetch failed: ${e.message ?: e.javaClass.simpleName}")
+        }
+        response.use {
+            // A 404 is the one answer that means the release publishes no
+            // checksum file. A 5xx, a redirect that did not answer or a
+            // network failure is the fetch failing, which reads to the
+            // operator as a release-pipeline defect when it is reported as
+            // if the file were absent - so it is surfaced with its reason.
+            return when {
+                it.code == 404 -> null
+                !it.isSuccessful -> error("SHA256SUMS.txt fetch failed: HTTP ${it.code}")
+                else -> it.body?.string()
             }
-        }.getOrNull()
+        }
     }
     /**
      * Downloads the APK and hands it to the system installer.
@@ -175,11 +210,18 @@ class InAppUpdater(private val context: Context) {
      * confirmation — so this function returns once the session is committed and
      * the confirmation is the operator's to give.
      */
-    suspend fun downloadAndInstall(url: String, expectedSha256: String?): Result<Unit> =
+    suspend fun downloadAndInstall(
+        url: String,
+        expectedSha256: String?,
+        checksumFailure: String? = null,
+    ): Result<Unit> =
         withContext(Dispatchers.IO) {
             runCatching {
                 if (expectedSha256.isNullOrBlank()) {
-                    error("release carries no checksum; refusing to install")
+                    // The reason the digest is absent travels from the check:
+                    // a fetch that failed is not a release that publishes
+                    // nothing, and the operator reads the difference.
+                    error(checksumFailure ?: "release carries no checksum; refusing to install")
                 }
                 val apk = download(url, expectedSha256)
                 installApk(apk)
@@ -207,7 +249,11 @@ class InAppUpdater(private val context: Context) {
     suspend fun downloadAndStageBinary(update: UpdateCheck.BinaryOnly): Result<File> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val checksums = fetchChecksums(update.version)
+                val checksums = try {
+                    fetchChecksums(update.version)
+                } catch (e: Exception) {
+                    error("${e.message ?: "fetch failed"}; refusing to stage")
+                }
                 // The release feed gives a URL, not an asset record, so the
                 // digest lookup takes the name out of that URL - the same
                 // name SHA256SUMS.txt keys on.
@@ -462,6 +508,15 @@ sealed class UpdateCheck {
         val downloadUrl: String,
         val sizeBytes: Long,
         val sha256: String?,
+        /**
+         * Why the checksum is absent when it is: the fetch's failure, or null
+         * when the release simply publishes no digest.
+         *
+         * The refusal the operator eventually gets has to name which of the
+         * two happened, or a network failure reads as a release-pipeline
+         * defect. Null when [sha256] is present.
+         */
+        val checksumFailure: String? = null,
     ) : UpdateCheck()
 
     data class UpToDate(val current: String) : UpdateCheck()
