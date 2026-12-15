@@ -2,6 +2,7 @@ package go.ninerouter.app
 
 import android.view.View
 import android.os.Looper
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.view.ContextThemeWrapper
@@ -469,6 +470,40 @@ class CacheEntriesTest {
         val invalidate = card.findViewById<MaterialButton>(R.id.cache_invalidate)
         check(invalidate.isEnabled) {
             "a failed re-read must leave the invalidate verb enabled"
+        }
+    }
+
+    /**
+     * A tap of Invalidate with an empty model box is answered, not ignored.
+     *
+     * The gateway itself refuses a blank invalidate with
+     * `Refused(400, "model or prefix is required")`
+     * (`cache.go` HandleInvalidateSemanticCache), but the card used to return
+     * before the call with no toast, hint or error line: an operator tapped a
+     * live button and nothing happened. The modelled refusal is now said out
+     * loud from the app's own string.
+     */
+    @Test
+    fun `an empty model box says why the invalidate did nothing`() {
+        val view = android.view.LayoutInflater.from(themedContext())
+            .inflate(R.layout.fragment_home, null)
+        val card = view.findViewById<View>(R.id.cache_card)
+        check(card != null) { "the cache card is missing from the home layout" }
+        val section = CacheSection(
+            themedContext(),
+            CoroutineScope(Dispatchers.Unconfined),
+            card,
+            DashboardApi(themedContext()),
+        )
+        check(card.findViewById<EditText>(R.id.cache_model).text.toString().isEmpty()) {
+            "the fixture box must start empty"
+        }
+
+        card.findViewById<MaterialButton>(R.id.cache_invalidate).performClick()
+
+        val toast = org.robolectric.shadows.ShadowToast.getTextOfLatestToast()
+        check(toast?.toString() == str(R.string.cache_invalidate_needs_model)) {
+            "the empty tap must name the missing model: $toast"
         }
     }
 

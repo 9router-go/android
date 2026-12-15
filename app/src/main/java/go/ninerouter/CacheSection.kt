@@ -187,7 +187,19 @@ class CacheSection(
     /** Invalidates every entry of one model, then re-reads. */
     private fun invalidateModel() {
         val model = modelInput.text.toString().trim()
-        if (model.isEmpty() || busy) return
+        if (busy) return
+        if (model.isEmpty()) {
+            // The gateway would answer Refused(400, "model or prefix is
+            // required") (cache.go HandleInvalidateSemanticCache); a tap that
+            // produces neither a write nor a word is a dead button, so the
+            // refusal is said here rather than swallowed.
+            report(
+                false,
+                R.string.cache_invalidate_done,
+                R.string.cache_invalidate_needs_model,
+            )
+            return
+        }
         busy = true
         invalidate.isEnabled = false
         scope.launch {
