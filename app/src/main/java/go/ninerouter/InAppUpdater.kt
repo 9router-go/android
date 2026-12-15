@@ -239,6 +239,10 @@ class InAppUpdater(private val context: Context) {
         }
     }
 
+    /** [download] driven from a test with the release's bytes on loopback. */
+    internal fun downloadForTest(url: String, expectedSha256: String): File =
+        download(url, expectedSha256)
+
     /**
      * Commits the APK through the package installer.
      *
