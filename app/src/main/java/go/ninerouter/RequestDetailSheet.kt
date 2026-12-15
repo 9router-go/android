@@ -61,8 +61,17 @@ class RequestDetailSheet : DialogFragment() {
         val scroll = view.findViewById<View>(R.id.request_detail_scroll)
 
         lifecycleScope.launch {
+            // The fragment's context is read on the main thread, before the
+            // IO block, and isAdded is checked before any dereference: a
+            // rotation that lands in the window between the launch and the
+            // read detaches the fragment, and requireContext() inside the IO
+            // block then threw IllegalStateException — the exact crash the
+            // guard below claims to prevent.
+            if (!isAdded) return@launch
+            val appContext = requireContext()
+            val requestId = requireArguments().getString(ARG_ID).orEmpty()
             val detail = withContext(Dispatchers.IO) {
-                DashboardApi(requireContext()).usageRequestDetail(requireArguments().getString(ARG_ID).orEmpty())
+                DashboardApi(appContext).usageRequestDetail(requestId)
             }
             // Same guard as ChangelogDialog: the read can outlive the view, and
             // `isAdded` is what says this fragment still has a context.
