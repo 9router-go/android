@@ -219,6 +219,20 @@ class RequestDetailsSectionTest {
         }
     }
 
+    /**
+     * The sheet reads the ID through its own row parser, which accepts the
+     * `requestId` fallback the list rows are keyed by: a body keyed
+     * `requestId` still paints the Request ID row.
+     */
+    @Test
+    fun `a detail body keyed requestId still paints the ID row`() {
+        val detail = JSONObject("""{"requestId":"req-9","model":"gpt-5.5","status":"success"}""")
+        val fields = RequestDetailSheet.detailFields(detail).toMap()
+        check(fields[R.string.request_detail_id] == "req-9") {
+            "the id row must fall back to requestId: ${fields[R.string.request_detail_id]}"
+        }
+    }
+
     /** A body with nothing optional paints no row for it rather than a guess. */
     @Test
     fun `a sparse detail body paints only what it carries`() {

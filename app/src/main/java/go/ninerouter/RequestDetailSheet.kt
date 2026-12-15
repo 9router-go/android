@@ -130,7 +130,7 @@ class RequestDetailSheet : DialogFragment() {
             fun add(label: Int, value: String) {
                 if (value.isNotEmpty()) fields.add(label to value)
             }
-            add(R.string.request_detail_id, detail.optString("id", ""))
+            add(R.string.request_detail_id, row.id)
             // The model the client asked for, which is not always the one that
             // served it: the gateway stores both and the dashboard leads with
             // the requested one.
