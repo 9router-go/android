@@ -397,6 +397,48 @@ class ApiKeyCardTest {
     }
 
     /**
+     * A usage read that answered null is stated, not drawn as a spend of zero.
+     *
+     * [DashboardApi.usageByApiKey] used to map every failure — a stale CLI
+     * token, a refusal, an unreadable body — to `UsageByKey.empty`, and the
+     * row then drew no spend line, which reads as "nothing was spent" over a
+     * gateway that refused the question. Null now reaches the renderer, and
+     * each row says the spend is unreadable. A 404 (a gateway older than the
+     * route) still answers empty and draws no line: only that case means
+     * "no per-key spend to report".
+     */
+    @Test
+    fun `an unanswered usage read states unreadable rather than a spend of zero`() {
+        val spendLine = withHome { root, fragment ->
+            fragment.renderApiKeysForTest(
+                listOf(aKey("k1", "reseller-a")),
+                usage = null,
+            )
+            // The spend line is the label column's second line: the name
+            // TextView is the first, this is the second. The column is the
+            // head row's first child.
+            val row = root.findViewById<LinearLayout>(R.id.api_keys_list).getChildAt(0) as LinearLayout
+            (row.getChildAt(0) as LinearLayout).let { head ->
+                (head.getChildAt(0) as LinearLayout).getChildAt(1) as TextView
+            }.text.toString()
+        }
+        assertEquals("Spend unreadable", spendLine)
+
+        // And the 404 shape still draws nothing to state.
+        val none = withHome { root, fragment ->
+            fragment.renderApiKeysForTest(
+                listOf(aKey("k1", "reseller-a")),
+                UsageByKey.empty("24h"),
+            )
+            val row = root.findViewById<LinearLayout>(R.id.api_keys_list).getChildAt(0) as LinearLayout
+            (row.getChildAt(0) as LinearLayout).getChildAt(0).let { label ->
+                (label as LinearLayout).childCount
+            }
+        }
+        assertEquals("a 404 draws no spend line at all", 1, none)
+    }
+
+    /**
      * Revoke asks first. A tap on the row's revoke opens a confirmation that
      * names the key, and the delete has not been sent by the time the dialog
      * is on screen — the dialog's own positive button is what performs it.

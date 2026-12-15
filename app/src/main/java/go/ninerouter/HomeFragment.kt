@@ -1064,7 +1064,7 @@ class HomeFragment : Fragment() {
      */
     internal fun renderApiKeysForTest(
         keys: List<ApiKeyEntry>,
-        usage: UsageByKey,
+        usage: UsageByKey?,
         budgets: Map<String, ApiKeyBudget?> = emptyMap(),
     ) {
         rowBudgets.clear()
@@ -1135,13 +1135,21 @@ class HomeFragment : Fragment() {
             // has. The read is the API method the Usage page's panel defined
             // with nothing rendering it; a gateway without the route (it
             // arrives with v1.9.18-exp.8) answers 404, which resolves to
-            // UsageByKey.empty and draws the card exactly as it was.
-            val usage = runCatching { api.usageByApiKey("24h") }.getOrNull() ?: UsageByKey.empty("24h")
+            // UsageByKey.empty and draws the card exactly as it was — and any
+            // other failure answers null, which the rows state as unreadable.
             if (view == null) return@launch
             // Absent means the budget read is still in flight, so the row
             // draws its loading line rather than a zero that reads as "no
             // budget set". The reads go out together and the list is painted
             // once when the slowest answers, rather than once per key.
+            //
+            // The usage read is nullable: null is an unanswered question, and
+            // [renderApiKeys] states it under every row rather than drawing a
+            // spend of zero over a gateway that refused. A 404 (a gateway
+            // without the route) still answers UsageByKey.empty and draws the
+            // card exactly as it was.
+            val usage = runCatching { api.usageByApiKey("24h") }.getOrNull()
+            if (view == null) return@launch
             rowBudgets.clear()
             renderApiKeys(keys, usage)
             if (keys.isNotEmpty()) {
@@ -1414,7 +1422,7 @@ class HomeFragment : Fragment() {
      * with a monospace secret is a mis-tap that copies a key the operator
      * meant to revoke.
      */
-    private fun renderApiKeys(keys: List<ApiKeyEntry>, usage: UsageByKey = UsageByKey.empty("")) {
+    private fun renderApiKeys(keys: List<ApiKeyEntry>, usage: UsageByKey? = null) {
         val list = requireView().findViewById<LinearLayout>(R.id.api_keys_list)
         val empty = requireView().findViewById<TextView>(R.id.api_keys_empty)
         val count = requireView().findViewById<TextView>(R.id.api_keys_count)
@@ -1426,7 +1434,7 @@ class HomeFragment : Fragment() {
         // because their spend is real; here they match no live key, and a
         // number the operator cannot act on is not drawn under a stranger's
         // name — the row simply has no counterpart on this card.
-        val spendById = usage.rows.filter { !it.deleted }.associateBy { it.id }
+        val spendById = usage?.rows?.filter { !it.deleted }?.associateBy { it.id }.orEmpty()
         val pad = (12 * resources.displayMetrics.density).toInt()
         keys.forEach { key ->
             val row = LinearLayout(requireContext()).apply {
@@ -1452,19 +1460,14 @@ class HomeFragment : Fragment() {
                     setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodyMedium)
                 },
             )
-            spendById[key.id]?.takeIf { it.totals.requests > 0 }?.let { spend ->
-                label.addView(
-                    TextView(requireContext()).apply {
-                        text = spendLine(spend)
-                        setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodySmall)
-                        setTextColor(
-                            com.google.android.material.color.MaterialColors.getColor(
-                                this,
-                                com.google.android.material.R.attr.colorOnSurfaceVariant,
-                            ),
-                        )
-                    },
-                )
+            // The read answered null: state it, rather than drawing a spend of
+            // zero over a gateway that refused. A 404 still answers
+            // [UsageByKey.empty] and falls through to the rows below, because
+            // only a 404 means the gateway has no per-key spend to report.
+            if (usage == null) {
+                addSpendLine(label, getString(R.string.api_key_usage_unreadable))
+            } else spendById[key.id]?.takeIf { it.totals.requests > 0 }?.let { spend ->
+                addSpendLine(label, spendLine(spend))
             }
             head.addView(label)
             // A key the gateway can no longer show is drawn as its mask,
@@ -1532,6 +1535,27 @@ class HomeFragment : Fragment() {
         )
         val pad = (4 * resources.displayMetrics.density).toInt()
         setPadding(0, pad, 0, pad)
+    }
+
+    /**
+     * The spend line under a key's name, in the row's own second-line shape.
+     *
+     * One place that builds it, so the unreadable line and the spend line are
+     * the same TextView rather than two renderings that can drift.
+     */
+    private fun addSpendLine(label: LinearLayout, text: String) {
+        label.addView(
+            TextView(requireContext()).apply {
+                this.text = text
+                setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodySmall)
+                setTextColor(
+                    com.google.android.material.color.MaterialColors.getColor(
+                        this,
+                        com.google.android.material.R.attr.colorOnSurfaceVariant,
+                    ),
+                )
+            },
+        )
     }
 
     /** The budget sentence of one row, for the state its read is in. */

@@ -559,6 +559,10 @@
          the read is still in flight, or it failed. -->
     <string name="api_key_budget_loading">Checking budget…</string>
     <string name="api_key_budget_unreadable">Budget unreadable</string>
+    <!-- The per-key spend line when the usage read itself failed. A 404 (a
+         gateway older than the route) is the only failure that reads as "no
+         spend", so this names an unanswered question rather than a zero. -->
+    <string name="api_key_usage_unreadable">Spend unreadable</string>
     <string name="api_key_budget_none">No budget limits</string>
     <string name="api_key_budget_hashed">Secret hashed; period spend not measured</string>
     <string name="api_key_budget_exhausted">Budget exhausted; requests refused until the %1$s window resets</string>
