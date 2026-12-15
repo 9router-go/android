@@ -198,4 +198,55 @@ if grep -nF 'Bearer ***' "$WORKFLOW"; then
 fi
 echo "release workflow probe carries a real token"
 
+# --- maven mirror gate -------------------------------------------------------
+#
+# ci.yml's 429 fix (run #26: kotlin-gradle-plugin-1.9.24.pom refused in the
+# configure phase) is the init.d mirror plus the robolectric ~/.m2 cache, and
+# a job that runs ./gradlew without them re-buys the same failure. release.yml
+# runs the same suite in its build job - the daily cron and every dispatch
+# build - so the assertion below is what keeps a workflow edit from dropping
+# the mirror back out of a job that compiles.
+mirror_bad=0
+python3 - "$ROOT" <<'PY' || mirror_bad=1
+import glob, os, re, sys
+
+root = sys.argv[1]
+
+def jobs_of(path):
+    """{job name: its raw YAML body lines} for every job under jobs:."""
+    out, current, in_jobs = {}, None, False
+    for line in open(path).read().split("\n"):
+        if re.match(r"^jobs:\s*$", line):
+            in_jobs = True
+            continue
+        # The next top-level key ends the jobs section.
+        if in_jobs and line and not line.startswith(" "):
+            in_jobs = False
+        m = re.match(r"^  ([A-Za-z0-9_-]+):\s*$", line) if in_jobs else None
+        if m:
+            current = m.group(1)
+            out.setdefault(current, [])
+        elif current is not None:
+            out[current].append(line)
+    return out
+
+bad = 0
+for path in sorted(glob.glob(os.path.join(root, ".github", "workflows", "*.yml"))):
+    rel = os.path.relpath(path, root)
+    for name, body in sorted(jobs_of(path).items()):
+        text = "\n".join(body)
+        if "./gradlew" not in text:
+            continue
+        if "cp .github/gradle/maven_central_mirror.gradle" not in text \
+                or "~/.gradle/init.d" not in text:
+            print("%s job '%s' runs ./gradlew without installing the Maven Central mirror; a configure-phase 429 reddens it with no code change under it" % (rel, name))
+            bad = 1
+sys.exit(bad)
+PY
+if [ "$mirror_bad" != 0 ]; then
+  echo "a workflow job invoking ./gradlew lacks the Maven Central mirror" >&2
+  exit 1
+fi
+echo "every ./gradlew job installs the mirror"
+
 echo "every workflow and every script parses"
