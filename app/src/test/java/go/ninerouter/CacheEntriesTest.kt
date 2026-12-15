@@ -344,6 +344,50 @@ class CacheEntriesTest {
         }
     }
 
+    /**
+     * The header names the page it is showing and the cache it came from.
+     *
+     * The card reads one page (CACHE_ENTRIES_LIMIT); the gateway's
+     * `pagination.total` is the whole-cache count and was parsed and never
+     * read, so a 240-entry cache reported through a 20-row page read as a
+     * 20-entry cache. The Request Details card solves the same with its
+     * "N of total" line; this is the cache card's.
+     */
+    @Test
+    fun `the cache header names the page and the whole cache`() {
+        val view = android.view.LayoutInflater.from(themedContext())
+            .inflate(R.layout.fragment_home, null)
+        val card = view.findViewById<View>(R.id.cache_card)
+        check(card != null) { "the cache card is missing from the home layout" }
+
+        val page = CacheEntriesPage.from(
+            JSONObject(
+                """
+                {
+                  "entries": [
+                    {"id": "e1", "signature": "sig-1", "model": "claude-sonnet-4",
+                     "hit_count": 7, "tokens_saved": 4200,
+                     "created_at": "2026-12-01T10:00:00Z", "expires_at": "2026-12-02T10:00:00Z"}
+                  ],
+                  "pagination": {"page": 1, "limit": 20, "total": 240, "totalPages": 12}
+                }
+                """.trimIndent(),
+            ),
+        )
+
+        val section = CacheSection(
+            themedContext(),
+            CoroutineScope(Dispatchers.Unconfined),
+            card,
+            DashboardApi(themedContext()),
+        )
+        section.render(page)
+
+        val summary = card.findViewById<TextView>(R.id.cache_summary)
+        check(summary.text.toString().contains("240")) { "summary must name the cache: ${summary.text}" }
+        check(summary.text.toString().contains("1 of 240")) { "summary page-of-total: ${summary.text}" }
+    }
+
     private fun themedContext() = ContextThemeWrapper(
         RuntimeEnvironment.getApplication(),
         R.style.AppTheme,

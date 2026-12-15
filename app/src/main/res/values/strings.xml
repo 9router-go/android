@@ -492,6 +492,7 @@
          hit_count/tokens_saved are snake_case on that route alone. -->
     <string name="cache_heading">Cache Entries</string>
     <string name="cache_summary">%1$d entries · %2$d tokens saved</string>
+    <string name="cache_summary_page">%1$d of %2$d entries · %3$d tokens saved</string>
     <string name="cache_empty">No cached prompts. The semantic cache is empty or not wired.</string>
     <string name="cache_error">Could not read the cache entries: %1$s</string>
     <string name="cache_row_format">%1$s (%2$s) — %3$d hits · %4$d tokens saved</string>
