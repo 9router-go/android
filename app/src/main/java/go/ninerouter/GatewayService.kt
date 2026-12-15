@@ -605,12 +605,12 @@ class GatewayService : Service() {
         }
     }
 
-/** True when [file] holds exactly [length] lowercase hex characters. */
+    /** True when [file] holds exactly [length] lowercase hex characters. */
     private fun File.isHexFile(length: Int): Boolean =
         isFile && readText().trim().let { it.length == length && it.all { c -> c in '0'..'9' || c in 'a'..'f' } }
 
     /**
-     * Writes [bytes] hex characters to [file] with no partial state a reader
+     * Writes [hexChars] hex characters to [file] with no partial state a reader
      * can see, and reads back to prove the write landed.
      *
      * The temp file and the rename are what keep a truncated write invisible;
