@@ -4,6 +4,7 @@ import android.content.Context
 import org.json.JSONObject
 import java.io.File
 import java.security.SecureRandom
+import java.util.Locale
 
 /**
  * One gateway's public identity.
@@ -129,9 +130,15 @@ data class TunnelModel(
          * to `rbuyer.abc-tunnel.us` — a different tunnel, silently.
          */
         fun resolveShortId(custom: String): String {
-            val lower = custom.lowercase().trim()
-            val trimmed =
-                if (lower.length > 3 && lower.startsWith("r")) lower.substring(1) else lower
+            // Locale.ROOT, not the default locale: the fold is a charset
+            // operation, not a human one. On a Turkish (or Azerbaijani) phone
+            // `lowercase()` maps I to the dotless ı, which [isValid] rejects —
+            // so a fresh random id was minted over a typed one and the buyer's
+            // stable public URL silently moved.
+            val trimmed = custom.trim().lowercase(Locale.ROOT)
+                .let { lower ->
+                    if (lower.length > 3 && lower.startsWith("r")) lower.substring(1) else lower
+                }
             return if (isValid(trimmed)) trimmed else generateShortId()
         }
 
