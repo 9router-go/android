@@ -34,12 +34,17 @@ on:
   repository_dispatch:
     types: [gateway-release]
 
-# `GITHUB_TOKEN` is scoped no wider than read-only by default, and creating a
-# release is a write. Without this the publish step answers
-# "HTTP 403: Resource not accessible by integration" - which looks like a broken
-# checkout or a missing tag, and is neither.
+# Only the publish job needs write. `contents: write` at workflow level is
+# inherited by resolve and build, and build clones and compiles a third-party
+# tree, downloads a gateway binary from another repository and runs a Gradle
+# build of fetched dependencies - none of which should hold the token that
+# creates a release. With this scoped to the publish job, a compromised build
+# step cannot publish. The write is not gone: publish's own
+# `permissions:` block carries it, and without it the publish step answers
+# "HTTP 403: Resource not accessible by integration" - which looks like a
+# broken checkout or a missing tag, and is neither.
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   resolve:
@@ -309,6 +314,11 @@ jobs:
     name: Publish ${{ matrix.tag }}
     needs: [resolve, build]
     runs-on: ubuntu-latest
+    # The write lives here and nowhere else: create/edit releases and delete
+    # stale assets are this job's whole purpose. resolve and build stay
+    # read-only (see the workflow-level block).
+    permissions:
+      contents: write
     strategy:
       fail-fast: false
       matrix:
