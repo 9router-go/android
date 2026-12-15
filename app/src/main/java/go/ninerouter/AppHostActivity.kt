@@ -129,9 +129,9 @@ class AppHostActivity : AppCompatActivity() {
         })
 
         if (savedInstanceState != null) {
-            currentScreen = AppScreen.entries[
-                savedInstanceState.getInt(STATE_SCREEN, AppScreen.HOME.ordinal)
-            ]
+            currentScreen = screenFromSavedOrdinal(
+                savedInstanceState.getInt(STATE_SCREEN, AppScreen.HOME.ordinal),
+            )
             if (savedInstanceState.getBoolean(STATE_DASHBOARD, false)) {
                 showDashboard()
             } else {
@@ -581,7 +581,20 @@ class AppHostActivity : AppCompatActivity() {
         ExitDialog().show(supportFragmentManager, TAG_EXIT_DIALOG)
     }
 
-    private companion object {
+    internal companion object {
+        /**
+         * The screen a saved ordinal names, or [AppScreen.HOME] when it names none.
+         *
+         * `entries[ordinal]` throws `ArrayIndexOutOfBoundsException` on a bundle
+         * written by a build that had more entries: a downgrade, or state
+         * surviving a process death across an update. The bundle is not this
+         * build's, so the trusted response to an ordinal it cannot honour is
+         * the default screen, not a crash in `onCreate` — the one callback
+         * that cannot recover from one.
+         */
+        internal fun screenFromSavedOrdinal(ordinal: Int): AppScreen =
+            AppScreen.entries.getOrNull(ordinal) ?: AppScreen.HOME
+
         const val TAG_APP = "app"
         const val TAG_DASHBOARD = "dashboard"
         const val TAG_CHANGELOG_DIALOG = "dialog_changelog"
