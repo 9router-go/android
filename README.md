@@ -390,14 +390,15 @@ gateway update silently breaks that path.
 The `FOREGROUND_SERVICE_DATA_SYNC` permission in the manifest is declared for the
 API 34 case and costs nothing on the API 29 device this was developed against.
 
-`./gradlew lintDebug` reports **2 errors and 377 warnings**, measured. Both errors
-are `RestrictedApi`, from `MenuPopupHelper` — appcompat reaches popup icons only
-through its own internal helper, which this app gets at by reflection and which
-degrades to an iconless-but-working menu if it ever fails. `lint { abortOnError
-false }` records that decision and the two others it sits beside; the CI
-workflow does not run lint at all. The warnings are real and reported rather than
-silenced — `DefaultLocale` and `InlinedApi` are both correct for this app's
-minSdk and its locale-independent formatting.
+`./gradlew lintDebug` reports **0 errors and 236 warnings**, measured. A lint
+error is a build failure here — `lint { abortOnError true }` in
+app/build.gradle, and the CI workflow runs the same `:app:lintDebug` task on
+every pull request. `RestrictedApi` is disabled by id in that block: the
+account menu forces popup icons through appcompat's own MenuPopupHelper by
+reflection, which is the only route, and it degrades to an iconless-but-working
+menu if reflection ever fails. The remaining warnings are reported, not
+silenced — `InlinedApi` and `ObsoleteSdkInt` are correct for this app's
+minSdk, and the rest are the debt the report itself lists.
 
 ## Install and verify
 
