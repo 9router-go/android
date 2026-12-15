@@ -121,6 +121,9 @@ class TelemetrySection(
      * would need two reads a fixed interval apart, and the number the
      * reference screen shows ("0.4% CPU") is a steady-state figure that a
      * lifetime average answers without a second sample.
+     *
+     * The arithmetic lives in [cpuPercent] so the scale rule is pinned by a
+     * test that needs no /proc.
      */
     private fun readCpu(pid: Int): Double? {
         val stat = runCatching { File("/proc/$pid/stat").readText() }.getOrNull() ?: return null
@@ -139,8 +142,7 @@ class TelemetrySection(
         val elapsedMs = SystemClock.elapsedRealtime() - startTicks
         if (elapsedMs <= 0L) return null
         val totalTicks = utime + stime
-        val cpuMs = totalTicks * (1000L / CLK_TCK)
-        return (cpuMs.toDouble() / elapsedMs.toDouble()) * 100.0
+        return cpuPercent(totalTicks, CLK_TCK, elapsedMs)
     }
 
     /**
@@ -256,3 +258,17 @@ class TelemetrySection(
         }.getOrDefault(100L)
     }
 }
+
+/**
+ * [totalTicks] of CPU as a percentage of one core, over [elapsedMs] of wall
+ * time, on a kernel whose clock ticks [clkTck] times a second.
+ *
+ * The scale division happens last, in floating point: the percentage is
+ * `ticks / clkTck` seconds of CPU per `elapsedMs / 1000` seconds of wall.
+ * `ticks * (1000 / clkTck)` instead divides in Long first — exact at
+ * CLK_TCK 100, 10% low at 300, and 0 on any kernel reporting CLK_TCK above
+ * 1000, which paints the telemetry card at 0.0% for a busy gateway and hides
+ * the one number an operator watches that row for.
+ */
+internal fun cpuPercent(totalTicks: Long, clkTck: Long, elapsedMs: Long): Double =
+    totalTicks.toDouble() / clkTck / elapsedMs * 100_000.0
