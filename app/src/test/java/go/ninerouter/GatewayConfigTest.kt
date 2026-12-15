@@ -16,12 +16,16 @@ import org.robolectric.annotation.Config
  * The URL [GatewayConfig.dashboardUrl] builds for every client and for the
  * dashboard WebView's first load.
  *
- * `java.net.URI` is the reader that decides whether the URL can be used at
- * all: `URI("http://::1:20130/").getHost()` is `null`, so an unbracketed IPv6
- * literal — or a whitespace host, or a bare `*` — produces a URL every
- * `URI`-based caller draws a blank host from. The gateway binds whatever the
- * operator typed, and `::1` and `*` are both spellings a device legitimately
- * reports, so the URL has to carry a destination for them.
+ * The app always dials its own gateway, and the network security config
+ * permits cleartext for `127.0.0.1` and `localhost` only
+ * (`res/xml/network_security_config.xml`): any other spelling in the URL -
+ * a configured LAN address, an IPv6 literal, a wildcard - is a URL every
+ * native call and the WebView's first load fails on with "cleartext traffic
+ * not permitted". The gateway binds whatever the operator typed, and both a
+ * LAN address and `::1` are spellings a device legitimately reports, so every
+ * host that is not a loopback spelling has to be rewritten here rather than
+ * at the call sites. The address shown to other devices is
+ * [GatewayConfig.reachableFromNetwork]'s job, not this one.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -88,18 +92,23 @@ class GatewayConfigTest {
     /**
      * A host the operator typed with room around it is the same host, and the
      * port is the one that was set rather than the default.
+     *
+     * The host itself is rewritten: the app only ever dials its own gateway
+     * over loopback, and the cleartext policy refuses any other spelling.
+     * What this pins is that the trim and the configured port survive that
+     * rewrite.
      */
     @Test
     fun `a real host is trimmed and keeps the configured port`() {
         val url = urlFor("  192.168.1.9  ", "20131")
-        assertEquals("http://192.168.1.9:20131/", url)
-        assertEquals("192.168.1.9", URI(url).host)
+        assertEquals("http://127.0.0.1:20131/", url)
+        assertEquals("127.0.0.1", URI(url).host)
     }
 
     /**
-     * `localhost` is a destination, so it is left alone: rewriting it would
-     * put a different spelling in front of the operator than the one the
-     * settings screen shows.
+     * `localhost` is a destination the cleartext policy permits, so it is left
+     * alone: rewriting it would put a different spelling in front of the
+     * operator than the one the settings screen shows.
      */
     @Test
     fun `localhost is kept as typed`() {
@@ -107,13 +116,28 @@ class GatewayConfigTest {
     }
 
     /**
-     * The remaining IPv6 literals are bracketed, which is the only spelling
-     * `URI` accepts for one.
+     * The defect: a host that is not a loopback spelling stayed in the URL,
+     * and the policy then refused the cleartext call - every app-to-gateway
+     * read and the WebView's first load failed over a gateway that was up and
+     * listening on the port.
      */
     @Test
-    fun `an ipv6 literal is bracketed`() {
+    fun `a lan host is rewritten to loopback`() {
+        assertEquals(
+            "http://127.0.0.1:20130/",
+            urlFor("192.168.1.5"),
+        )
+    }
+
+    /**
+     * The same rewrite for the IPv6 spellings a device reports, bracketed
+     * only ever solved the `URI` parse - which the platform's cleartext
+     * refusal never asked about.
+     */
+    @Test
+    fun `an ipv6 literal is rewritten to loopback`() {
         val url = urlFor("fe80::1")
-        assertEquals("http://[fe80::1]:20130/", url)
-        assertEquals("[fe80::1]", URI(url).host)
+        assertEquals("http://127.0.0.1:20130/", url)
+        assertEquals("127.0.0.1", URI(url).host)
     }
 }
