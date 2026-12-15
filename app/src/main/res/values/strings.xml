@@ -687,6 +687,7 @@
     <string name="audit_status_no_retention">No retention set · %1$d rows written</string>
     <string name="audit_status_off">Auditing is off on this gateway</string>
     <string name="audit_status_unknown">Recorder status unknown</string>
+    <string name="audit_rows_truncated">%1$s · newest %2$d rows of a longer trail</string>
     <string name="audit_row">%1$s · %2$s · %3$s</string>
     <string name="audit_row_detail">%1$s · %2$s · %3$s %4$s → %5$d</string>
     <string name="audit_verify">Verify chain</string>

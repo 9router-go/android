@@ -368,6 +368,52 @@ class AuditTrailTest {
         ) { "the off line: ${summary.text}" }
     }
 
+    /**
+     * A full page is not the whole trail, and says so.
+     *
+     * The card asks for AUDIT_LIMIT rows and the gateway answers
+     * `next_cursor` exactly when the page filled — the gateway saying there
+     * is more. Rendering the 50 rows bare reads as a 50-row trail, so the
+     * summary now names the shown count as the newest slice of a longer one.
+     * The fixture is a full 50-row page with the cursor riding on it.
+     */
+    @Test
+    fun `a page with a cursor names the shown rows as partial`() {
+        val view = android.view.LayoutInflater.from(themedContext())
+            .inflate(go.ninerouter.app.R.layout.fragment_home, null)
+        val card = view.findViewById<View>(go.ninerouter.app.R.id.audit_trail_card)
+        check(card != null) { "the audit trail card is missing from the home layout" }
+
+        val rows = org.json.JSONArray()
+        repeat(50) { i ->
+            rows.put(
+                JSONObject(
+                    """{"id":"aud_$i","action":"key.create","outcome":"success",
+                        "method":"POST","route":"/api/keys","status_code":201}""",
+                ),
+            )
+        }
+        val page = AuditPage.from(
+            JSONObject()
+                .put("entries", rows)
+                .put("next_cursor", "2026-12-05T09:14:00.123456Z|aud_01HQ8Z"),
+        )
+        check(page.nextCursor != null) { "the fixture page must carry a cursor" }
+
+        val section = AuditTrailSection(
+            themedContext(),
+            CoroutineScope(Dispatchers.Unconfined),
+            card,
+            DashboardApi(themedContext()),
+        )
+        section.render(page, null)
+
+        val summary = card.findViewById<TextView>(go.ninerouter.app.R.id.audit_trail_summary)
+        check(summary.text.toString().contains("newest 50")) {
+            "the summary must name the shown rows and say more exist: ${summary.text}"
+        }
+    }
+
     /** The verify line reads the report's own answer: ok, broken, or 503. */
     @Test
     fun `the verify line reports the gateway's own answer`() {
