@@ -34,6 +34,16 @@ class SystemStatsRowsTest {
 
     /** Attaches [HomeFragment] to a host activity the way the app does. */
     private fun <T> withHome(body: (LinearLayout, HomeFragment) -> T): T {
+        // HomeFragment.onViewCreated fires the whole load stack through
+        // ApiClient, whose base URL comes from GatewayConfig: unpinned that is
+        // 127.0.0.1:20130, the developer's live gateway. Pin it, and prove the
+        // pin landed, before the attach.
+        val deadPort = pinGatewayToDeadLoopbackPort()
+        assertEquals(
+            "GatewayConfig must hold the dead port before the fragment attaches",
+            deadPort,
+            pinnedGatewayPort(),
+        )
         val controller: ActivityController<androidx.fragment.app.FragmentActivity> =
             Robolectric.buildActivity(androidx.fragment.app.FragmentActivity::class.java).setup()
         val fragment = HomeFragment()
