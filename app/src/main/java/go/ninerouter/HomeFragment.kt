@@ -912,7 +912,7 @@ class HomeFragment : Fragment() {
         addConfigRow(
             configList,
             getString(R.string.active_config_retention),
-            if (retention != null) getString(R.string.active_config_retention_days, retention) else getString(R.string.active_config_unset),
+            if (retention != null) resources.getQuantityString(R.plurals.active_config_retention_days, retention, retention) else getString(R.string.active_config_unset),
         )
         settings.semanticCacheEnabled?.let {
             addConfigRow(configList, getString(R.string.active_config_semantic_cache), it)
@@ -978,7 +978,7 @@ class HomeFragment : Fragment() {
                 configList,
                 getString(R.string.active_config_tenant_expiry),
                 if (expiry <= 0L) getString(R.string.active_config_tenant_no_expiry)
-                else getString(R.string.active_config_tenant_expiry_days, expiry),
+                else resources.getQuantityString(R.plurals.active_config_tenant_expiry_days, expiry.toInt(), expiry.toInt()),
             )
         }
         // --- Second tier: network ------------------------------------------
@@ -1228,7 +1228,7 @@ class HomeFragment : Fragment() {
         val empty = requireView().findViewById<TextView>(R.id.proxy_pools_empty)
         val count = requireView().findViewById<TextView>(R.id.proxy_pools_count)
         list.removeAllViews()
-        count.text = getString(R.string.proxy_pools_count, pools.size)
+        count.text = resources.getQuantityString(R.plurals.proxy_pools_count, pools.size, pools.size)
         empty.visibility = if (pools.isEmpty()) View.VISIBLE else View.GONE
         val pad = (12 * resources.displayMetrics.density).toInt()
         pools.forEach { pool ->
@@ -1427,7 +1427,7 @@ class HomeFragment : Fragment() {
         val empty = requireView().findViewById<TextView>(R.id.api_keys_empty)
         val count = requireView().findViewById<TextView>(R.id.api_keys_count)
         list.removeAllViews()
-        count.text = getString(R.string.api_keys_count, keys.size)
+        count.text = resources.getQuantityString(R.plurals.api_keys_count, keys.size, keys.size)
         empty.visibility = if (keys.isEmpty()) View.VISIBLE else View.GONE
         // Keyed by the apiKeys row id, which is how the usage route names the
         // spend. The parser keeps rows whose key was deleted after it spent,
@@ -1670,7 +1670,7 @@ class HomeFragment : Fragment() {
         val empty = requireView().findViewById<TextView>(R.id.plans_empty)
         val count = requireView().findViewById<TextView>(R.id.plans_count)
         list.removeAllViews()
-        count.text = getString(R.string.plans_count, plans.size)
+        count.text = resources.getQuantityString(R.plurals.plans_count, plans.size, plans.size)
         empty.visibility = if (plans.isEmpty()) View.VISIBLE else View.GONE
         val pad = (12 * resources.displayMetrics.density).toInt()
         plans.forEach { plan ->
@@ -1695,7 +1695,7 @@ class HomeFragment : Fragment() {
             // and the gateway writes the same 0, so the row states it rather
             // than hiding the number.
             val value = TextView(requireContext()).apply {
-                text = getString(R.string.plans_row_value, plan.limitTokens, plan.rpmLimit)
+                text = resources.getQuantityString(R.plurals.plans_row_value, plan.limitTokens.toInt(), plan.limitTokens.toInt(), plan.rpmLimit)
                 setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodySmall)
                 setTextColor(
                     com.google.android.material.color.MaterialColors.getColor(
@@ -1765,7 +1765,7 @@ class HomeFragment : Fragment() {
      */
     private fun renderGuardrailPolicies(policies: List<GuardrailPolicy>) {
         guardrailPoliciesList.removeAllViews()
-        guardrailPoliciesCount.text = getString(R.string.guardrails_policies_count, policies.size)
+        guardrailPoliciesCount.text = resources.getQuantityString(R.plurals.guardrails_policies_count, policies.size, policies.size)
         guardrailPoliciesEmpty.visibility = if (policies.isEmpty()) View.VISIBLE else View.GONE
         policies.groupBy { it.scope }.forEach { (scope, rows) ->
             addGuardrailScopeHeader(guardrailPoliciesList, scope)
@@ -2122,7 +2122,7 @@ class HomeFragment : Fragment() {
         val empty = requireView().findViewById<TextView>(R.id.combos_empty)
         val count = requireView().findViewById<TextView>(R.id.combos_count)
         list.removeAllViews()
-        count.text = getString(R.string.combos_count, combos.size)
+        count.text = resources.getQuantityString(R.plurals.combos_count, combos.size, combos.size)
         empty.visibility = if (combos.isEmpty()) View.VISIBLE else View.GONE
         val pad = (12 * resources.displayMetrics.density).toInt()
         combos.forEach { combo ->
@@ -2146,8 +2146,9 @@ class HomeFragment : Fragment() {
                 text = if (saving) {
                     getString(R.string.combos_row_saving)
                 } else {
-                    getString(
-                        R.string.combos_row_format,
+                    resources.getQuantityString(
+                        R.plurals.combos_row_format,
+                        combo.modelCount,
                         combo.strategy.ifBlank { TELEMETRY_DASH },
                         combo.modelCount,
                     )

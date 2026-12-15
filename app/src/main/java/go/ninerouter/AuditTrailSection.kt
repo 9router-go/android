@@ -111,7 +111,7 @@ class AuditTrailSection(
         !status.enabled -> context.getString(R.string.audit_status_off)
         status.retentionDays > 0 ->
             context.getString(R.string.audit_status_on, status.retentionDays, status.written)
-        else -> context.getString(R.string.audit_status_no_retention, status.written)
+        else -> context.resources.getQuantityString(R.plurals.audit_status_no_retention, status.written.toInt(), status.written.toInt())
     }
 
     /** One row: what it did and who to, then when, how, and with what result. */
@@ -189,9 +189,9 @@ class AuditTrailSection(
                 // as the total states a tampered chain as exactly as broken as
                 // the cap allows.
                 if (body.optBoolean("truncated", false)) {
-                    context.getString(R.string.audit_verify_broken_truncated, count, reason)
+                    context.resources.getQuantityString(R.plurals.audit_verify_broken_truncated, count, count, reason)
                 } else {
-                    context.getString(R.string.audit_verify_broken, count, reason)
+                    context.resources.getQuantityString(R.plurals.audit_verify_broken, count, count, reason)
                 }
             }
         }

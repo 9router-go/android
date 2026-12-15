@@ -1374,14 +1374,16 @@ class SettingsFragment : Fragment() {
         val minutes = elapsed / 60_000L
         val text = when {
             minutes < 1L -> getString(R.string.data_dir_used_just_now)
-            minutes < 60L -> getString(R.string.data_dir_used_minutes, minutes.toInt())
-            minutes < 60L * 24L -> getString(R.string.data_dir_used_hours, (minutes / 60L).toInt())
-            minutes < 60L * 24L * 365L -> getString(
-                R.string.data_dir_used_days,
+            minutes < 60L -> resources.getQuantityString(R.plurals.data_dir_used_minutes, minutes.toInt(), minutes.toInt())
+            minutes < 60L * 24L -> resources.getQuantityString(R.plurals.data_dir_used_hours, (minutes / 60L).toInt(), (minutes / 60L).toInt())
+            minutes < 60L * 24L * 365L -> resources.getQuantityString(
+                R.plurals.data_dir_used_days,
+                (minutes / (60L * 24L)).toInt(),
                 (minutes / (60L * 24L)).toInt(),
             )
-            else -> getString(
-                R.string.data_dir_used_years,
+            else -> resources.getQuantityString(
+                R.plurals.data_dir_used_years,
+                (minutes / (60L * 24L * 365L)).toInt(),
                 (minutes / (60L * 24L * 365L)).toInt(),
             )
         }

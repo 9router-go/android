@@ -81,7 +81,7 @@ class RequestDetailsSection(
                 if (page.hasMore) {
                     context.getString(R.string.request_details_count_page, page.rows.size, page.total)
                 } else {
-                    context.getString(R.string.request_details_count_all, page.rows.size)
+                    context.resources.getQuantityString(R.plurals.request_details_count_all, page.rows.size, page.rows.size)
                 }
         }
         list.removeAllViews()

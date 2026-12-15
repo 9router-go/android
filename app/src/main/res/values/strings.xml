@@ -396,7 +396,10 @@
     <string name="active_config_tunnel">Tunnel</string>
     <string name="active_config_tunnel_dashboard">Dashboard on tunnel</string>
     <string name="active_config_retention">History retention</string>
-    <string name="active_config_retention_days">%1$d days</string>
+    <plurals name="active_config_retention_days">
+        <item quantity="one">%1$d day</item>
+        <item quantity="other">%1$d days</item>
+    </plurals>
     <string name="active_config_semantic_cache">Semantic cache</string>
     <string name="active_config_start_on_boot">Start on boot</string>
     <string name="active_config_start_on_open">Start when app opens</string>
@@ -415,7 +418,10 @@
     <string name="active_config_sticky_limit">Sticky round-robin limit</string>
     <string name="active_config_tenant_quota">Next sale token quota</string>
     <string name="active_config_tenant_expiry">Next sale access</string>
-    <string name="active_config_tenant_expiry_days">%1$d days</string>
+    <plurals name="active_config_tenant_expiry_days">
+        <item quantity="one">%1$d day</item>
+        <item quantity="other">%1$d days</item>
+    </plurals>
     <string name="active_config_tenant_unmetered">Unmetered</string>
     <string name="active_config_tenant_no_expiry">No expiry</string>
     <string name="active_config_outbound_proxy">Outbound proxy</string>
@@ -476,7 +482,10 @@
     <string name="model_health_loop_on">Model health loop: on</string>
     <string name="model_health_loop_off">Model health loop: off</string>
     <string name="model_health_row_format">%1$s — %2$s</string>
-    <string name="model_health_failures">%1$d failures</string>
+    <plurals name="model_health_failures">
+        <item quantity="one">%1$d failure</item>
+        <item quantity="other">%1$d failures</item>
+    </plurals>
     <string name="model_health_retry_in">retry in %1$ds</string>
     <string name="model_health_empty">No breaker has tripped. Every model is serving.</string>
     <string name="model_health_reset">Close breaker</string>
@@ -488,11 +497,17 @@
          aggregate /api/cache, which cannot say which cached prompt is stale.
          hit_count/tokens_saved are snake_case on that route alone. -->
     <string name="cache_heading">Cache Entries</string>
-    <string name="cache_summary">%1$d entries · %2$d tokens saved</string>
     <string name="cache_summary_page">%1$d of %2$d entries · %3$d tokens saved</string>
+    <plurals name="cache_summary">
+        <item quantity="one">%1$d entry · %2$d tokens saved</item>
+        <item quantity="other">%1$d entries · %2$d tokens saved</item>
+    </plurals>
     <string name="cache_empty">No cached prompts. The semantic cache is empty or not wired.</string>
     <string name="cache_error">Could not read the cache entries: %1$s</string>
-    <string name="cache_row_format">%1$s (%2$s) — %3$d hits · %4$d tokens saved</string>
+    <plurals name="cache_row_format">
+        <item quantity="one">%1$s (%2$s) — %3$d hit · %4$d tokens saved</item>
+        <item quantity="other">%1$s (%2$s) — %3$d hits · %4$d tokens saved</item>
+    </plurals>
     <string name="cache_row_no_model">unknown model</string>
     <string name="cache_delete">Delete</string>
     <string name="cache_delete_title">Delete this cached prompt?</string>
@@ -510,7 +525,10 @@
          because "model and alias required" is its answer, not this app\'s
          judgement of one. -->
     <string name="model_alias_heading">Model Aliases</string>
-    <string name="model_alias_summary">%1$d aliases</string>
+    <plurals name="model_alias_summary">
+        <item quantity="one">%1$d alias</item>
+        <item quantity="other">%1$d aliases</item>
+    </plurals>
     <string name="model_alias_loading">Reading the alias map…</string>
     <string name="model_alias_empty">No alias is set. Every model is reached by its own name.</string>
     <string name="model_alias_error">Could not read the alias map: %1$s</string>
@@ -536,9 +554,15 @@
     <string name="api_keys_hint">A key\'s secret is shown once, when it is created. Copy it before you leave the screen.</string>
     <string name="api_keys_empty">No keys yet. Create one to let a caller reach this gateway.</string>
     <string name="api_keys_create">Create key</string>
-    <string name="api_keys_count">%1$d keys</string>
+    <plurals name="api_keys_count">
+        <item quantity="one">%1$d key</item>
+        <item quantity="other">%1$d keys</item>
+    </plurals>
 <string name="proxy_pools_heading">Proxy pools</string>
-<string name="proxy_pools_count">%1$d pools</string>
+<plurals name="proxy_pools_count">
+    <item quantity="one">%1$d pool</item>
+    <item quantity="other">%1$d pools</item>
+</plurals>
 <string name="proxy_pools_empty">No proxy pools. Outbound traffic goes direct until one exists.</string>
 <string name="proxy_pools_inactive">inactive</string>
 <string name="proxy_pools_test">Test</string>
@@ -619,7 +643,10 @@
 <string name="request_details_error_reason">The gateway did not answer: %1$s</string>
 <string name="request_details_retry">Try again</string>
 <string name="request_details_count_page">%1$d of %2$d</string>
-<string name="request_details_count_all">%1$d requests</string>
+<plurals name="request_details_count_all">
+    <item quantity="one">%1$d request</item>
+    <item quantity="other">%1$d requests</item>
+</plurals>
 <string name="request_details_ms">%1$s ms</string>
 <string name="request_details_tokens">%1$s in · %2$s out</string>
 <string name="request_details_cost">$%1$s</string>
@@ -673,7 +700,10 @@
          translated. -->
     <string name="guardrails_heading">Guardrails</string>
     <string name="guardrails_hint">The policies this gateway applies, and the decisions the detector engine has made. Read-only — edit them in the dashboard.</string>
-    <string name="guardrails_policies_count">%1$d policies</string>
+    <plurals name="guardrails_policies_count">
+        <item quantity="one">%1$d policy</item>
+        <item quantity="other">%1$d policies</item>
+    </plurals>
     <string name="guardrails_policies_empty">No policies configured on this gateway.</string>
     <string name="guardrails_logs_heading">Audit log</string>
     <string name="guardrails_logs_empty">No decisions logged yet.</string>
@@ -690,7 +720,10 @@
     <string name="audit_empty">No entries recorded on this gateway yet.</string>
     <string name="audit_error">Audit trail unavailable: %1$s</string>
     <string name="audit_status_on">Retention %1$d days · %2$d rows written</string>
-    <string name="audit_status_no_retention">No retention set · %1$d rows written</string>
+    <plurals name="audit_status_no_retention">
+        <item quantity="one">No retention set · %1$d row written</item>
+        <item quantity="other">No retention set · %1$d rows written</item>
+    </plurals>
     <string name="audit_status_off">Auditing is off on this gateway</string>
     <string name="audit_status_unknown">Recorder status unknown</string>
     <string name="audit_rows_truncated">%1$s · newest %2$d rows of a longer trail</string>
@@ -699,8 +732,14 @@
     <string name="audit_verify">Verify chain</string>
     <string name="audit_verify_running">Verifying…</string>
     <string name="audit_verify_ok">Chain verified: %1$d entries across %2$d chains</string>
-    <string name="audit_verify_broken">Chain broken: %1$d break(s) — %2$s</string>
-    <string name="audit_verify_broken_truncated">Chain broken: at least %1$d break(s) — %2$s (verification stopped at the cap)</string>
+    <plurals name="audit_verify_broken">
+        <item quantity="one">Chain broken: %1$d break — %2$s</item>
+        <item quantity="other">Chain broken: %1$d breaks — %2$s</item>
+    </plurals>
+    <plurals name="audit_verify_broken_truncated">
+        <item quantity="one">Chain broken: at least %1$d break — %2$s (verification stopped at the cap)</item>
+        <item quantity="other">Chain broken: at least %1$d breaks — %2$s (verification stopped at the cap)</item>
+    </plurals>
     <string name="audit_verify_unavailable">Chain verify unavailable: %1$s</string>
     <!-- Combos card, read from /api/combos. A combo is a named model group
          the gateway routes through; the dashboard owns its rules editor, so
@@ -709,8 +748,14 @@
     <string name="combos_hint">A combo is a named group of models the gateway routes through. Create, rename and delete here; edit its rules in the dashboard.</string>
     <string name="combos_empty">No combos yet. Create one to group models under a single name.</string>
     <string name="combos_create">Create combo</string>
-    <string name="combos_count">%1$d combos</string>
-    <string name="combos_row_format">%1$s · %2$d models</string>
+    <plurals name="combos_count">
+        <item quantity="one">%1$d combo</item>
+        <item quantity="other">%1$d combos</item>
+    </plurals>
+    <plurals name="combos_row_format">
+        <item quantity="one">%1$s · %2$d model</item>
+        <item quantity="other">%1$s · %2$d models</item>
+    </plurals>
     <string name="combos_edit">Rename combo</string>
     <string name="combos_rename">Rename</string>
     <string name="combos_row_saving">Renaming…</string>
@@ -731,8 +776,14 @@
     <string name="plans_heading">Plans</string>
     <string name="plans_hint">Policy templates keys are bound to. Tap a row to edit its name and limits; the dashboard\'s Plans page holds the rest.</string>
     <string name="plans_empty">No plans on this gateway.</string>
-    <string name="plans_count">%1$d plans</string>
-    <string name="plans_row_value">%1$d tokens · %2$d rpm</string>
+    <plurals name="plans_count">
+        <item quantity="one">%1$d plan</item>
+        <item quantity="other">%1$d plans</item>
+    </plurals>
+    <plurals name="plans_row_value">
+        <item quantity="one">%1$d token · %2$d rpm</item>
+        <item quantity="other">%1$d tokens · %2$d rpm</item>
+    </plurals>
     <string name="plans_row_edit">Edit %1$s</string>
     <!-- Plan edit sheet. The gateway\'s PUT is partial, so a blank field is
          "leave the stored value alone" and an explicit 0 is the unlimited
@@ -746,7 +797,10 @@
     <string name="plan_edit_tokens_hint">0 means unlimited. Blank leaves the stored limit.</string>
     <string name="plan_edit_rpm">Requests per minute</string>
     <string name="plan_edit_rpm_hint">0 means unlimited. Blank leaves the stored limit.</string>
-    <string name="plan_edit_keys">%1$d keys inherit this plan</string>
+    <plurals name="plan_edit_keys">
+        <item quantity="one">%1$d key inherits this plan</item>
+        <item quantity="other">%1$d keys inherit this plan</item>
+    </plurals>
     <string name="plan_edit_save">Save</string>
     <string name="plan_edit_saved">Plan saved</string>
     <string name="plan_edit_save_failed">The gateway did not save the plan</string>
@@ -793,7 +847,10 @@
     <string name="ds_require_api_key">Require API key</string>
     <string name="ds_hint_require_api_key">Clients must send a Bearer token</string>
     <string name="ds_action_discard">Discard changes</string>
-    <string name="ds_discard_message">Every field edited since the last save goes back to what the dashboard has now. %1$d field(s) will be lost.</string>
+    <plurals name="ds_discard_message">
+        <item quantity="one">Every field edited since the last save goes back to what the dashboard has now. %1$d field will be lost.</item>
+        <item quantity="other">Every field edited since the last save goes back to what the dashboard has now. %1$d fields will be lost.</item>
+    </plurals>
     <string name="ds_load_failed">Could not read dashboard settings. Check the gateway is running.</string>
     <string name="ds_save_nothing">Nothing to save.</string>
     <string name="ds_save_done">Settings saved to dashboard.</string>
@@ -1006,10 +1063,22 @@
          the durations below stay plain nouns in every language. -->
     <string name="data_dir_used_prefix">Last used %1$s</string>
     <string name="data_dir_used_just_now">just now</string>
-    <string name="data_dir_used_minutes">%1$d min ago</string>
-    <string name="data_dir_used_hours">%1$d h ago</string>
-    <string name="data_dir_used_days">%1$d d ago</string>
-    <string name="data_dir_used_years">%1$d y ago</string>
+    <plurals name="data_dir_used_minutes">
+        <item quantity="one">%1$d minute</item>
+        <item quantity="other">%1$d minutes</item>
+    </plurals>
+    <plurals name="data_dir_used_hours">
+        <item quantity="one">%1$d hour</item>
+        <item quantity="other">%1$d hours</item>
+    </plurals>
+    <plurals name="data_dir_used_days">
+        <item quantity="one">%1$d day</item>
+        <item quantity="other">%1$d days</item>
+    </plurals>
+    <plurals name="data_dir_used_years">
+        <item quantity="one">%1$d year</item>
+        <item quantity="other">%1$d years</item>
+    </plurals>
     <string name="settings_backup_db">Export database</string>
     <string name="settings_restore_db">Import database</string>
     <!-- Database maintenance: the gateway\'s own measurement of its SQLite

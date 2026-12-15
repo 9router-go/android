@@ -100,7 +100,7 @@ class ModelHealthSection(
             append(row.state.ifEmpty { "-" })
             if (failures > 0) {
                 append(" · ")
-                append(context.getString(R.string.model_health_failures, failures))
+                append(context.resources.getQuantityString(R.plurals.model_health_failures, failures, failures))
             }
             // A cooling pair says how long until the gateway retries it; a
             // disabled one has no timer, so printed here it would read as

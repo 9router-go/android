@@ -517,7 +517,7 @@ class DashboardSettingsSection(
         val count = dirtyCount()
         if (count == 0) return
         AlertDialog.Builder(activity)
-            .setMessage(activity.getString(R.string.ds_discard_message, count))
+            .setMessage(activity.resources.getQuantityString(R.plurals.ds_discard_message, count, count))
             .setNegativeButton(android.R.string.cancel, null)
             .setPositiveButton(R.string.ds_action_discard) { _, _ -> discard() }
             .show()
