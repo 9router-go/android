@@ -255,14 +255,6 @@
          variant. Tone is applied in code (see ProxyPoolsFragment.applyBadge)
          because the tone comes from the pool's own state, not from the
          layout. -->
-    <style name="ProxyBadge" parent="TextAppearance.Material3.LabelSmall">
-        <item name="android:background">@drawable/bg_chip_mono</item>
-        <item name="android:fontFamily">@font/plus_jakarta_sans_medium</item>
-        <item name="android:paddingHorizontal">6dp</item>
-        <item name="android:paddingVertical">1dp</item>
-        <item name="android:textColor">?attr/colorOnSurfaceVariant</item>
-        <item name="android:textSize">11sp</item>
-    </style>
     <!-- headline-sm: 24/32, weight 600, tracking -0.01em. -->
     <style name="TextAppearance.App.HeadlineSmall" parent="TextAppearance.Material3.HeadlineSmall">
         <item name="android:fontFamily">@font/plus_jakarta_sans_semibold</item>
@@ -283,11 +275,6 @@
         <item name="android:textSize">14sp</item>
     </style>
     <!-- body-lg: 16/24, weight 400. -->
-    <style name="TextAppearance.App.BodyLarge" parent="TextAppearance.Material3.BodyLarge">
-        <item name="android:fontFamily">@font/plus_jakarta_sans_regular</item>
-        <item name="android:textColor">#1C1512</item>
-        <item name="android:textSize">16sp</item>
-    </style>
     <!-- body-md: 14/20, weight 400. -->
     <style name="TextAppearance.App.BodyMedium" parent="TextAppearance.Material3.BodyMedium">
         <item name="android:fontFamily">@font/plus_jakarta_sans_regular</item>
@@ -478,74 +465,11 @@
         <item name="cornerRadius">24dp</item>
         <item name="android:stateListAnimator">@null</item>
     </style>
-    <style name="Widget.App.Button.Secondary" parent="Widget.Material3.Button">
-        <!--
-          `backgroundTint` has to be cleared explicitly. Material's own
-          `Widget.Material3.Button` resolves `backgroundTint` from the theme's
-          `colorPrimary`, and `AppCompatDelegate`/`MaterialButton` applies that
-          tint *over* the background drawable - so an outlined button whose
-          `android:background` is a transparent 1.5dp border still renders as a
-          solid terracotta block, which is what the screenshot showed. Setting
-          it to a transparent tint lets the drawable's own stroke and fill
-          reach the screen.
-        -->
-        <item name="backgroundTint">?attr/colorPrimaryContainer</item>
-        <!--
-          `colorButtonNormal` too. A plain `<Button>` (AppCompatButton) tints
-          its background with the theme's `colorButtonNormal` - which this
-          theme leaves unset, so it inherits Material's own `colorPrimary`. Pin
-          both to the tonal container so the soft-accent fill reaches the
-          screen on every widget and stays theme-aware.
-        -->
-        <item name="colorButtonNormal">?attr/colorPrimaryContainer</item>
-        <item name="android:background">@drawable/bg_button_tonal</item>
-        <!--
-          `?attr/colorOnPrimaryContainer`, not a literal: the tonal pair is
-          theme-aware and clears 4.5:1 on both sides - light #3C0800 on
-          #FFDBD2 is 13.30:1, night #FFDBD2 on #A53B1F is 5.03:1. The earlier
-          outlined style's `#E56A4A` label measured 3.23:1 on white and failed
-          SC 1.4.3 for this 16sp bold label.
-        -->
-        <item name="android:textColor">?attr/colorOnPrimaryContainer</item>
-        <item name="android:drawableTint">?attr/colorOnPrimaryContainer</item>
-        <item name="android:textSize">16sp</item>
-        <!--
-          The real 600 face rather than `regular` + `textStyle="bold"`, for the
-          reason the compact buttons carry: synthetic bold reads heavier than a
-          face cut at that weight, and this button's label sits beside
-          semibold headings. One face at 600 for emphasis everywhere.
-        -->
-        <item name="android:letterSpacing">0.01</item>
-        <item name="android:fontFamily">@font/plus_jakarta_sans_semibold</item>
-        <item name="android:minHeight">56dp</item>
-        <item name="android:paddingHorizontal">20dp</item>
-        <!--
-          Fully rounded, matching the compact secondary and the Create-key
-          button's original shape. Half the 56dp height reads as the same pill.
-        -->
-        <item name="cornerRadius">28dp</item>
-        <item name="android:stateListAnimator">@null</item>
-    </style>
     <!-- Cards: 14dp radius, the design system's `rounded-lg`. -->
-    <style name="Widget.App.Card" parent="">
-        <item name="android:background">@drawable/bg_card</item>
-        <item name="android:padding">16dp</item>
-    </style>
     <!--
       Usage period selector chips: a pill-shaped radio button for the
       24h / 7d / 30d / All period filter on the Usage page.
     -->
-    <style name="UsagePeriodChip" parent="Widget.Material3.CompoundButton.RadioButton">
-        <item name="android:layout_width">wrap_content</item>
-        <item name="android:layout_height">wrap_content</item>
-        <item name="android:layout_marginEnd">8dp</item>
-        <item name="android:minHeight">0dp</item>
-        <item name="android:paddingHorizontal">14dp</item>
-        <item name="android:paddingVertical">8dp</item>
-        <item name="android:background">@drawable/bg_pill_status</item>
-        <item name="android:textSize">13sp</item>
-        <item name="android:fontFamily">@font/plus_jakarta_sans_semibold</item>
-    </style>
     <!--
       The API-key row's verbs, which are built in code and so cannot carry an
       XML `style=` the way the card's own buttons do. A MaterialButton takes
