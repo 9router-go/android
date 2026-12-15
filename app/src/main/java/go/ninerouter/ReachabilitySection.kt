@@ -16,7 +16,9 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 /**
  * The reachability surface of Home: two connectors, their credentials, and the
@@ -864,8 +866,16 @@ class ReachabilitySection(
     fun onExportPicked(uri: Uri?) {
         if (uri == null) return
         scope.launch {
+            // The resolver is a binder round-trip to whatever document
+            // provider the picker chose: on an SD card or a network share it
+            // blocks for seconds inside openOutputStream. This scope is the
+            // view's (Dispatchers.Main), so the call moves to IO like every
+            // other stream in the app.
             val ok = runCatching {
-                host.contentResolver.openOutputStream(uri)?.use { it.write(exportText.toByteArray(Charsets.UTF_8)) }
+                withContext(Dispatchers.IO) {
+                    host.contentResolver.openOutputStream(uri)
+                        ?.use { it.write(exportText.toByteArray(Charsets.UTF_8)) }
+                }
             }.getOrNull()
             Toast.makeText(
                 host,
@@ -904,8 +914,15 @@ class ReachabilitySection(
     fun onImportPicked(uri: Uri?) {
         if (uri == null) return
         scope.launch {
-            val stream = host.contentResolver.openInputStream(uri)
-            val text = runCatching { stream?.use { it.readBytes().toString(Charsets.UTF_8) } }.getOrNull()
+            // The read is a binder round-trip to the document provider, worst
+            // on an SD card or a network share; this scope is the view's
+            // (Dispatchers.Main), so it moves to IO. See onExportPicked.
+            val text = runCatching {
+                withContext(Dispatchers.IO) {
+                    host.contentResolver.openInputStream(uri)
+                        ?.use { it.readBytes().toString(Charsets.UTF_8) }
+                }
+            }.getOrNull()
             applyImport(text?.let(TunnelBackup::parse))
         }
     }
