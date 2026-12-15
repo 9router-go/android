@@ -286,4 +286,31 @@ class CompressionAnalyticsTest {
             "a read in flight is not an error"
         }
     }
+
+    @Test
+    fun `start paints no stale cost or window under the loading line`() {
+        // The previous window's answer: a cost line with a dollar figure and
+        // the echoed period label. start() must clear both, or a resume shows
+        // last window's money under 'Loading…' until this read lands.
+        val context = themedContext()
+        val view = android.view.LayoutInflater.from(context)
+            .inflate(R.layout.fragment_home, null)
+        val card = view.findViewById<View>(R.id.compression_card)
+        val section = CompressionSection(
+            context,
+            CoroutineScope(Dispatchers.Unconfined),
+            card,
+            DashboardApi(context),
+        )
+        val cost = card.findViewById<TextView>(R.id.compression_cost)
+        val window = card.findViewById<TextView>(R.id.compression_window)
+
+        section.render(CompressionAnalytics.from(answer()))
+        assertEquals(View.VISIBLE, cost.visibility)
+        check(window.text.toString().contains("24h")) { "window label: ${window.text}" }
+
+        section.start()
+        assertEquals(View.GONE, cost.visibility)
+        assertEquals("", window.text.toString())
+    }
 }

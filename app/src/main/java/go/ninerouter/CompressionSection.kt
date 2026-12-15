@@ -50,6 +50,11 @@ class CompressionSection(
         // zeroes a not-yet-arrived answer would leave behind.
         error.visibility = View.GONE
         empty.visibility = View.GONE
+        // The previous window's money figure and period label are not this
+        // read's answer: leaving either visible under 'Loading…' is a stale
+        // number the operator reads as the one in flight.
+        cost.visibility = View.GONE
+        window.text = ""
         list.removeAllViews()
         summary.visibility = View.VISIBLE
         summary.setText(R.string.compression_loading)
