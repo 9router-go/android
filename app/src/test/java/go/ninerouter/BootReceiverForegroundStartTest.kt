@@ -4,11 +4,13 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
 import androidx.test.core.app.ApplicationProvider
+import org.junit.After
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import java.io.File
 
@@ -30,9 +32,14 @@ class BootReceiverForegroundStartTest {
 
     @Before
     fun pointTheLogAtATempFile() {
-        filesDir = File(System.getProperty("java.io.tmpdir"), "bootlog-${System.nanoTime()}")
+        filesDir = File(RuntimeEnvironment.getApplication().cacheDir, "bootlog-${System.nanoTime()}")
             .apply { mkdirs() }
         AppLog.install(filesDir)
+    }
+
+    @After
+    fun tearDown() {
+        filesDir.deleteRecursively()
     }
 
     @Test

@@ -4,11 +4,14 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
 import androidx.test.core.app.ApplicationProvider
+import org.junit.After
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import java.io.File
 
@@ -29,9 +32,42 @@ class GatewayServiceStopLogTest {
 
     @Before
     fun pointTheLogAtATempFile() {
-        filesDir = File(System.getProperty("java.io.tmpdir"), "gwstoplog-${System.nanoTime()}")
+        filesDir = File(RuntimeEnvironment.getApplication().cacheDir, "gwstoplog-${System.nanoTime()}")
             .apply { mkdirs() }
         AppLog.install(filesDir)
+    }
+
+    @After
+    fun tearDown() {
+        filesDir.deleteRecursively()
+    }
+
+    /**
+     * The fixture lives under the app's own cache, not in the bare host temp
+     * directory.
+     *
+     * Asserted rather than trusted: the trees are gone at the end of every run
+     * only while [pointTheLogAtATempFile] keeps pointing at the app's cache,
+     * and nothing else in this class would notice it sliding back to the host
+     * tmpdir root - the nanoTime suffix means no run ever overwrites another's,
+     * so nothing ever fails. The cut is the tmpdir *root* and not the whole
+     * temp tree: the app cache Robolectric hands out is itself rooted under
+     * java.io.tmpdir.
+     */
+    @Test
+    fun `the log fixture lives under the app cache, not the host tmpdir`() {
+        val tmp = System.getProperty("java.io.tmpdir")
+        assertTrue(
+            "fixture was created outside the app cache: ${filesDir.absolutePath}",
+            filesDir.absolutePath.startsWith(
+                RuntimeEnvironment.getApplication().cacheDir.absolutePath,
+            ),
+        )
+        assertFalse(
+            "fixtures are being written straight into $tmp, where no run ever " +
+                "overwrites one and nothing cleans them up",
+            filesDir.parentFile!!.absolutePath == java.io.File(tmp).absolutePath,
+        )
     }
 
     @Test

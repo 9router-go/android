@@ -1,10 +1,12 @@
 package go.ninerouter.app
 
+import org.junit.After
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import java.io.File
 import java.net.InetAddress
@@ -31,18 +33,31 @@ import java.util.concurrent.Executors
 @Config(sdk = [34])
 class GatewayStopRequestTest {
 
+    /** Every unique directory this class made, deleted in [tearDown]. */
+    private val made = mutableListOf<File>()
+
     /**
      * The two token files the gateway writes on its first boot, so the request
      * derives a real token rather than returning early on an empty one.
      */
     private fun dataDir(): File {
-        val dir = File(System.getProperty("java.io.tmpdir"), "gwstop-${System.nanoTime()}")
+        val dir = File(
+            RuntimeEnvironment.getApplication().cacheDir,
+            "gwstop-${System.nanoTime()}",
+        )
         File(dir, "auth").mkdirs()
         File(dir, "machine-id").writeText("0123456789abcdef")
         File(dir, "auth/cli-secret").writeText(
             "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210",
         )
+        made += dir
         return dir
+    }
+
+    @After
+    fun tearDown() {
+        made.forEach { it.deleteRecursively() }
+        made.clear()
     }
 
     @Test
