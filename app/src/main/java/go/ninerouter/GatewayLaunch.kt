@@ -13,6 +13,17 @@ import java.io.File
  * the autostart switches, and [DataDirStore] for the data directory.
  */
 object GatewayLaunch {
+    /**
+     * The cloudflared staging step, replaceable so a test can drive [env]
+     * without a 25 MB copy.
+     *
+     * The seam is the function itself, not its outcome: a replacement
+     * answers what [stageCloudflared] answers — the staged directory, or
+     * null — and every other part of [env] stays the production code the
+     * operator runs.
+     */
+    internal var staging: (Context) -> String? = ::stageCloudflared
+
     /** The directory the gateway runs in: its SQLite file, log and token files. */
     fun dataDir(context: Context): File =
         DataDirStore(context.applicationContext).effectiveDir(context.applicationContext)
@@ -67,7 +78,7 @@ object GatewayLaunch {
         // operator-chosen folder on external storage, which is mounted
         // `noexec`. So it is staged into app-private storage and that directory
         // is put on PATH, which is the lookup the gateway tries first.
-        val tunnelBin = stageCloudflared(app)
+        val tunnelBin = staging(app)
         if (tunnelBin != null) {
             val inherited = System.getenv("PATH").orEmpty()
             env["PATH"] = if (inherited.isEmpty()) tunnelBin else "$tunnelBin:$inherited"
