@@ -15,8 +15,19 @@ import os, re, sys
 
 root = os.getcwd()
 used = set()
-pat_code = re.compile(r'\bR\.(?:string|plurals)\.([A-Za-z_][A-Za-z0-9_]*)')
+# android.R.string.ok is the framework's string, not the app's: \b matches
+# between '.' and 'R', so a framework reference counted the framework's name
+# as a used app string - the next developer who uses the framework trio
+# yes/no/ok gets 'referenced but not declared' and a red build on correct
+# code, and a genuinely orphaned app string the same name never gets reported.
+# The lookbehind keeps the R. anchored to a Kotlin name boundary.
+pat_code = re.compile(r'(?<![\w.])R\.(?:string|plurals)\.([A-Za-z_][A-Za-z0-9_]*)')
 pat_xml  = re.compile(r'@(?:string|plurals)/([A-Za-z_][A-Za-z0-9_]*)')
+
+# The self-check the pattern needs: an app string matches, a framework one
+# does not. Both cases are the ones the app already writes.
+assert pat_code.findall('getString(R.string.log_refresh)') == ['log_refresh'], pat_code
+assert pat_code.findall('setNegativeButton(android.R.string.yes, null)') == [], pat_code
 
 scan = [os.path.join(root, 'app/src/main'), os.path.join(root, 'app/src/test')]
 for d in scan:
