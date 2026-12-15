@@ -295,10 +295,10 @@ object DataDirBackup {
         }
     }
 
-    private fun be16(bytes: ByteArray, offset: Int): Int =
+    internal fun be16(bytes: ByteArray, offset: Int): Int =
         ((bytes[offset].toInt() and 0xFF) shl 8) or (bytes[offset + 1].toInt() and 0xFF)
 
-    private fun be32(bytes: ByteArray, offset: Int): Long =
+    internal fun be32(bytes: ByteArray, offset: Int): Long =
         ((bytes[offset].toInt() and 0xFF).toLong() shl 24) or
             ((bytes[offset + 1].toInt() and 0xFF).toLong() shl 16) or
             ((bytes[offset + 2].toInt() and 0xFF).toLong() shl 8) or
