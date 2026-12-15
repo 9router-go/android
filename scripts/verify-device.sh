@@ -38,11 +38,20 @@ while [ $# -gt 0 ]; do
   esac
 done
 
+# >>> apk-select
 # The default APK path is derived, not hardcoded: an assembleRelease run has to
 # be pointed at by hand rather than silently testing a debug build.
 if [ -z "$APK" ]; then
-  APK="$(find "$ROOT/app/build/outputs/apk" -name '*.apk' -print -quit 2>/dev/null || true)"
+  # `find -print -quit` answers in directory order, which is unsorted: with a
+  # debug and a release APK both present the stale debug one can be picked -
+  # the exact wrong-artifact case this derivation exists to prevent, and a
+  # run that proves nothing about the build under test. The release path is
+  # named first, so a tree that has one installs the release; only a tree
+  # with no release build falls back to any APK.
+  APK="$(find "$ROOT/app/build/outputs/apk/release" -name '*.apk' -print -quit 2>/dev/null || true)"
+  [ -n "$APK" ] || APK="$(find "$ROOT/app/build/outputs/apk" -name '*.apk' -print -quit 2>/dev/null || true)"
 fi
+# <<< apk-select
 if [ ! -f "$APK" ]; then
   echo "no APK at $APK; run ./gradlew :app:assembleDebug (or pass --apk)" >&2
   exit 1
