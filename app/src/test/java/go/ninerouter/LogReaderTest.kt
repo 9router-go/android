@@ -170,6 +170,18 @@ class LogReaderTest {
     }
 
     @Test
+    fun `a line whose first word is a method is not a level`() {
+        val files = dir("method")
+        LogReader.logFile(files).writeText("2026/11/02 18:00:13 GET /api/v1/models 200\n")
+
+        val formatted = LogReader.formatted(LogReader.logFile(files))
+
+        assertEquals("a method word is not a level token", "", formatted[0].level)
+        assertTrue("the line keeps its whole message", formatted[0].message.contains("GET /api/v1/models 200"))
+        assertFalse("no bracket prefix is fabricated", formatted[0].rendered.startsWith("["))
+    }
+
+    @Test
     fun `a line without a level still renders its message`() {
         val files = dir("nolevel")
         // The gateway's own shape for a line that carries no level: date, time,

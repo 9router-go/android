@@ -22,6 +22,14 @@ object LogReader {
     internal const val TAIL_BYTES = 128 * 1024
 
     /**
+     * The level tokens the gateway's own log writer emits
+     * (`internal/log/log.go` `levelPrefix`: DBG, INF, WRN, ERR), taken from
+     * [LogLevel] so the reader and the filter chips cannot drift apart.
+     */
+    private val LEVEL_TOKENS: Set<String> =
+        LogLevel.entries.mapTo(mutableSetOf()) { it.token }
+
+    /**
      * The file the gateway appends to.
      *
      * Under `data/`, not beside `app.log`: the gateway resolves its log and its
@@ -85,10 +93,13 @@ object LogReader {
         tail(file).map { line ->
             val afterDate = line.substringAfter(' ', "")
             val afterTime = afterDate.substringAfter(' ', "")
-            // A level is a short uppercase token; anything else is already the
-            // message, and this line simply has no level.
+            // The gateway's own vocabulary (`internal/log/log.go` levelPrefix:
+            // DBG, INF, WRN, ERR) and nothing else: a leading token outside it
+            // — "GET", "POST", "2026" — is already the message, and labelling
+            // it a level fabricates a "[GET]" prefix on every access line and
+            // drops the line out of every specific filter chip.
             val candidate = afterTime.takeWhile { it != ' ' }
-            val (level, message) = if (candidate.isNotEmpty() && candidate.all { it.isUpperCase() || it.isDigit() }) {
+            val (level, message) = if (candidate.isNotEmpty() && candidate in LEVEL_TOKENS) {
                 candidate to afterTime.removePrefix("$candidate ").trim()
             } else {
                 "" to afterTime.trim()
