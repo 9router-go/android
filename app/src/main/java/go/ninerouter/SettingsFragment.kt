@@ -628,12 +628,16 @@ class SettingsFragment : Fragment() {
      */
     private fun validate(): String? {
         val port = portInput.text.toString().trim()
-        if (port.isNotEmpty()) {
-            val parsed = port.toIntOrNull()
-                ?: return "Port must be a number."
-            if (parsed !in 1024..65535) {
-                return "Port must be between 1024 and 65535 — lower ports need root, which an app cannot have."
-            }
+        // An empty value is an invalid port, not an absent edit: writing it
+        // would store '' and the pill and the next launch would fall back to
+        // the default while the toast reported the address as set.
+        if (port.isEmpty()) {
+            return "Port must be a number."
+        }
+        val parsed = port.toIntOrNull()
+            ?: return "Port must be a number."
+        if (parsed !in 1024..65535) {
+            return "Port must be between 1024 and 65535 — lower ports need root, which an app cannot have."
         }
         // No host check: the host is not written here any more, so there is nothing
         // on this screen to validate. The port range is the whole rule.
