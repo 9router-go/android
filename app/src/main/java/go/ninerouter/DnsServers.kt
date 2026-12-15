@@ -14,9 +14,13 @@ import android.net.NetworkCapabilities
  * a catalog sync, a provider request, a tunnel enable — and each one reports
  * itself as an unreachable upstream rather than as a missing nameserver.
  *
- * The app can ask the framework for the real servers; the gateway cannot. So
- * the app reads them and passes them in DNS_SERVERS, which the gateway's
- * internal/netx package installs as the process resolver.
+ * The app can ask the framework for the real servers; nothing else on the
+ * device can hand the gateway's Go runtime an address it may dial. So the
+ * app reads them and runs its own forwarder at them: [DnsProxy] listens on
+ * 127.0.0.1 and the tunneller is told to use it with
+ * `--dns-resolver-addrs 127.0.0.1:<port>`. Nothing exports these to the
+ * gateway as an environment variable — grep over the gateway tree finds no
+ * DNS_SERVERS reader, so the variable never worked as a resolver seam.
  *
  * Returns an empty string when there is no active network or the framework
  * reports no servers, which leaves the gateway on its stdlib default rather
@@ -35,11 +39,11 @@ fun activeDnsServers(context: Context): String {
 }
 
 /**
- * Formats resolved host addresses as the gateway's DNS_SERVERS value.
+ * Formats resolved host addresses as the forwarder's upstream list.
  *
  * An IPv6 literal is bracketed (`[addr]:53`): its own colons would otherwise
- * read as the port separator, and the value the gateway receives would parse
- * as `[fd00:53` or nothing at all.
+ * read as the port separator, and the value the forwarder receives would
+ * parse as `[fd00:53` or nothing at all.
  *
  * A host that reports no address is skipped — an empty token parses as a
  * resolver listening on "", which dials nowhere.

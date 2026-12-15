@@ -58,11 +58,11 @@ object GatewayLaunch {
         if (config.debugLog) {
             env["LOG_LEVEL"] = "debug"
         }
-        // The gateway has no /etc/resolv.conf on Android, so without an explicit
-        // nameserver it dials [::1]:53 and every outbound call fails as a
-        // connection refusal. The framework knows the real servers; the gateway
-        // cannot ask.
-        activeDnsServers(app).takeIf { it.isNotEmpty() }?.let { env["DNS_SERVERS"] = it }
+        // No DNS_SERVERS export: grep over the gateway tree finds no reader
+        // for the variable, so it was never a resolver seam. The DNS this app
+        // does steer is the tunneller's: DnsProxy forwards on 127.0.0.1 to
+        // the framework's own nameservers, and cloudflared is started with
+        // `--dns-resolver-addrs 127.0.0.1:<port>`.
         // The vault warning at boot is noise on a phone; the master key is
         // either configured or the credentials are stored in the private DB.
         env["ROUTER_MASTER_KEY"] = ""
