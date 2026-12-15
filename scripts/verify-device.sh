@@ -201,11 +201,35 @@ until health_ready "$(probe_health 2>/dev/null || true)"; do
 done
 say "listening after ${waited}s"
 
-say "== checks =="
+# >>> foreground-service
+# A ServiceRecord in `dumpsys activity services` proves the ActivityManager
+# holds one, not that the service ever went foreground: a service registered
+# and never started passes the old non-empty dump, which is the one assertion
+# that distinguishes a running gateway from a killed one. startForeground must
+# post the ongoing notification - the system removes it when the service stops
+# and stops the service when the notification is cancelled - so a record in
+# the notification dump naming this package is the artifact a foreground
+# service cannot be without. The services dump stays as the second assertion:
+# it still catches a service record whose notification belongs to something
+# else.
+# shortcut: any notification naming the package counts. The app posts exactly
+# one (GatewayNotification.kt, the gateway's foreground notification - there is
+# no other .notify site), and the ongoing flag's dump format moves between
+# Android releases, so this is the shape that measures the same thing on every
+# device. Read out of this script by scripts/test-verify-device.sh, not
+# copied there.
+fgs_running() { # fgs_running SERVICES_NOTIF -> 0 when both name a foreground service
+  [ -n "$1" ] && printf '%s' "$2" | grep -q "$PKG"
+}
+# <<< foreground-service
+
+say "== checks ="
 check "health: 200"            probe_health_200
 check "health: json status ok" health_ready "$(probe_health)"
 check "gateway process"        [ -n "$("${ADB[@]}" shell "ps -A -o PID,PPID,NAME | grep -i 9router | grep -v grep")" ]
-check "foreground service"     [ -n "$("${ADB[@]}" shell dumpsys activity services "$PKG")" ]
+check "foreground service"     fgs_running \
+  "$("${ADB[@]}" shell dumpsys activity services "$PKG")" \
+  "$("${ADB[@]}" shell dumpsys notification --noredact)"
 check "no crash"               [ -z "$("${ADB[@]}" logcat -d -b crash | grep "$PKG")" ]
 
 if [ "$KEEP" = 0 ]; then

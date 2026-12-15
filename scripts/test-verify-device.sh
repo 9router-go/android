@@ -118,3 +118,113 @@ if [ "$select_fail" != 0 ]; then
   exit 1
 fi
 echo "the derived APK is the release one, with the debug as the fallback"
+
+# --- the foreground-service check names the ongoing notification --------------
+# A ServiceRecord alone proves the ActivityManager holds a service, not that it
+# went foreground: the old check was one non-empty `dumpsys activity services`,
+# and a service registered and never started passed it. The predicate is read
+# out of the script the way the health and apk-select ones are, so this cannot
+# pass after the script's own check was edited back to the dump alone.
+FGS="$(awk '/^[[:space:]]*# >>> foreground-service$/ {seen=1; next}
+                /^[[:space:]]*# <<< foreground-service$/ {seen=0}
+                seen' "$VERIFY")"
+if [ -z "$FGS" ]; then
+  echo "no # >>> foreground-service block in $VERIFY" >&2
+  exit 1
+fi
+PKG="go.ninerouter.app"
+eval "$FGS"
+
+fgs_fail=0
+expect_fgs() { # expect_fgs SERVICES NOTIF WANT -> the predicate's answer
+  local services="$1" notif="$2" want="$3" got
+  if fgs_running "$services" "$notif"; then got=running; else got=stopped; fi
+  if [ "$got" != "$want" ]; then
+    echo "services '$services' + notif '$notif': answered $got, expected $want" >&2
+    fgs_fail=1
+  else
+    echo "services '$services' + notif '$notif': $got"
+  fi
+}
+
+NOTIF='NotificationRecord(...)
+    pkg=go.ninerouter.app'
+
+# Both assertions name the service: the answer is running.
+expect_fgs "ServiceRecord{... go.ninerouter.app}" "$NOTIF" running
+# The dump alone is the old check's hole: registered, never foreground.
+expect_fgs "ServiceRecord{... go.ninerouter.app}" "" stopped
+expect_fgs "ServiceRecord{... go.ninerouter.app}" "Quota: none" stopped
+# A notification with no service record is not a foreground service either.
+expect_fgs "" "$NOTIF" stopped
+
+# The whole script against a stub adb, which is the only substitute for the
+# Redmi 4 run this host cannot do: the stub answers the way the device did, and
+# the summary line is the evidence. STUB_FGS=0 deletes the notification the
+# foreground service must hold - the old check passed that run, this one fails
+# it.
+stub_adb() { # stub_adb -> a directory holding a fake adb on PATH
+  local dir; dir="$(mktemp -d "${TMPDIR:-/tmp}/stub-adb.XXXXXX")"
+  cat > "$dir/adb" <<'STUB'
+#!/usr/bin/env bash
+case "$*" in
+  "get-state") echo device ;;
+  "shell getprop ro.product.device") echo rolex ;;
+  "shell getprop ro.build.version.release") echo 10 ;;
+  install*) exit 0 ;;
+  "shell am start"*) exit 0 ;;
+  *"wget -q -O-"*) echo '{"status":"ok"}' ;;
+  *wget*) exit 0 ;;
+  *"ps -A"*) echo "u0_a123  1234  987 9router-go" ;;
+  *"dumpsys activity services"*) echo "ServiceRecord{... go.ninerouter.app}" ;;
+  *"dumpsys notification"*)
+    if [ "${STUB_FGS:-1}" = 1 ]; then
+      printf 'NotificationRecord(...)\n    pkg=go.ninerouter.app\n'
+    else
+      echo "No notifications"
+    fi ;;
+  *logcat*) exit 0 ;;
+  "shell am force-stop"*) exit 0 ;;
+  *) exit 0 ;;
+esac
+STUB
+  chmod +x "$dir/adb"
+  printf '%s' "$dir"
+}
+
+stub_run() { # stub_run DIR APK FGS -> the script's stdout+stderr and exit status
+  STUB_FGS="$3" PATH="$1:$PATH" bash "$VERIFY" --apk "$2" 2>&1
+  echo "rc=$?"
+}
+
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/fgs-e2e.XXXXXX")"
+printf 'not an apk\n' > "$WORK/dummy.apk"
+STUB_DIR="$(stub_adb)"
+
+UP_OUT="$(stub_run "$STUB_DIR" "$WORK/dummy.apk" 1)"
+case "$UP_OUT" in
+  *"ok   foreground service"*rc=0)
+    echo "stub device with the ongoing notification: foreground service ok" ;;
+  *)
+    echo "stub run with the notification held an unexpected result:" >&2
+    printf '%s\n' "$UP_OUT" >&2
+    fgs_fail=1 ;;
+esac
+
+DOWN_OUT="$(stub_run "$STUB_DIR" "$WORK/dummy.apk" 0)"
+case "$DOWN_OUT" in
+  *"FAIL foreground service"*rc=1)
+    echo "stub device with the notification dropped: foreground service FAILS, and the old services-dump-only check passed this same run" ;;
+  *)
+    echo "stub run without the notification held an unexpected result:" >&2
+    printf '%s\n' "$DOWN_OUT" >&2
+    fgs_fail=1 ;;
+esac
+
+rm -rf "$STUB_DIR" "$WORK"
+
+if [ "$fgs_fail" != 0 ]; then
+  echo "foreground service regression" >&2
+  exit 1
+fi
+echo "the foreground-service check holds the ongoing notification"
