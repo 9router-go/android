@@ -327,6 +327,27 @@ jobs:
           }
           echo "versionName $GOT matches tag v$WANT"
 
+      - name: Assert the APK is signed by the release key
+        run: |
+          set -euo pipefail
+          DST="9router-go.apk"
+          test -s "$DST" || { echo "missing artifact $DST" >&2; exit 1; }
+          # The keystore opening above proves the *secret*, not that this APK
+          # carries its signature: build.gradle falls back to
+          # signingConfigs.debug when signing-config.properties is unreadable,
+          # and a fresh assembleRelease then reports CN=Android Debug while the
+          # workflow stays green. A debug-signed release installs and cannot be
+          # upgraded by the next one. AGENTS.md's release row names the
+          # identity a release build must report.
+          CERT="$("$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs "$DST" \
+            | sed -n 's/^Signer #1 certificate DN: //p')"
+          echo "signer: $CERT"
+          case "$CERT" in
+            *"CN=9router"*) ;;
+            *) echo "release APK is not signed by the release key: $CERT" >&2
+               exit 1 ;;
+          esac
+
       - uses: actions/upload-artifact@v7
         with:
           name: apk-${{ matrix.channel }}
