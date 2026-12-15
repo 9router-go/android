@@ -11,6 +11,7 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
@@ -150,14 +151,21 @@ class DashboardFragment : Fragment() {
             ) {
                 if (!isAdded || getView() == null) return
                 if (request?.isForMainFrame != true) return
-                progress.visibility = View.GONE
-                errorView.visibility = View.VISIBLE
-                errorText.text = buildString {
-                    append(getString(R.string.gateway_failed))
-                    append("\n\n")
-                    append("The gateway did not answer on $dashboardUrl.")
-                    append(" Tap retry to restart it.")
-                }
+                showGatewayError()
+            }
+
+            // A status-bearing answer (500/502/404) lands here, not in
+            // onReceivedError: to the WebView the load succeeded. Without
+            // this override the gateway's own error body rendered as the
+            // dashboard with the retry view hidden.
+            override fun onReceivedHttpError(
+                view: WebView?,
+                request: WebResourceRequest?,
+                errorResponse: WebResourceResponse?,
+            ) {
+                if (!isAdded || getView() == null) return
+                if (request?.isForMainFrame != true) return
+                showGatewayError()
             }
         }
         retryButton.setOnClickListener {
@@ -165,6 +173,25 @@ class DashboardFragment : Fragment() {
             errorView.visibility = View.GONE
             progress.visibility = View.VISIBLE
             loadDashboardWhenReady()
+        }
+    }
+
+    /**
+     * The one error paint the load failures share.
+     *
+     * A main-frame load failure and an HTTP error status are the same thing
+     * to the operator: the gateway is not serving the dashboard, so the
+     * progress bar stops, the error view comes back and the retry button
+     * offers the one recovery there is.
+     */
+    private fun showGatewayError() {
+        progress.visibility = View.GONE
+        errorView.visibility = View.VISIBLE
+        errorText.text = buildString {
+            append(getString(R.string.gateway_failed))
+            append("\n\n")
+            append("The gateway did not answer on $dashboardUrl.")
+            append(" Tap retry to restart it.")
         }
     }
 
@@ -242,14 +269,7 @@ class DashboardFragment : Fragment() {
                     progress.visibility = View.GONE
                     webView.loadUrl(target)
                 } else {
-                    progress.visibility = View.GONE
-                    errorView.visibility = View.VISIBLE
-                    errorText.text = buildString {
-                        append(getString(R.string.gateway_failed))
-                        append("\n\n")
-                        append("The gateway did not answer on $dashboardUrl.")
-                        append(" Tap retry to restart it.")
-                    }
+                    showGatewayError()
                 }
             }
         }.apply {
