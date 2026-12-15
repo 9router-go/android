@@ -388,6 +388,90 @@ class CacheEntriesTest {
         check(summary.text.toString().contains("1 of 240")) { "summary page-of-total: ${summary.text}" }
     }
 
+    /**
+     * A write's failed re-read must not take the card's only verb with it.
+     *
+     * Both write paths disable the invalidate button and re-read; only
+     * `render` re-enabled it, so one failed follow-up read left the button
+     * disabled for the rest of the visit — the card has no retry control,
+     * and the screen being reopened was the only way back. The fixture
+     * answers the DELETE, then refuses the re-read, which is the shape a
+     * stopped gateway produces mid-visit.
+     */
+    @Test
+    fun `a failed re-read leaves the invalidate verb enabled`() = runBlocking {
+        executor.execute {
+            while (acceptLoop) {
+                val conn = try {
+                    server.accept()
+                } catch (_: Exception) {
+                    return@execute
+                }
+                conn.use { sock ->
+                    val reader = sock.getInputStream().bufferedReader()
+                    val requestLine = reader.readLine() ?: ""
+                    while (true) if (reader.readLine().isNullOrEmpty()) break
+                    val code: Int
+                    val reply: String
+                    if (requestLine.startsWith("DELETE")) {
+                        code = 200
+                        reply = "{\"success\":true}"
+                    } else {
+                        code = 503
+                        reply = "{\"error\":\"gateway down\"}"
+                    }
+                    val bytes = reply.toByteArray()
+                    sock.getOutputStream().write(
+                        ("HTTP/1.1 $code X\r\n" +
+                            "Content-Type: application/json\r\n" +
+                            "Content-Length: ${bytes.size}\r\n" +
+                            "Connection: close\r\n\r\n").toByteArray() + bytes,
+                    )
+                }
+            }
+        }
+        GatewayConfig(app).apply {
+            host = "127.0.0.1"
+            port = server.localPort.toString()
+        }
+
+        val view = android.view.LayoutInflater.from(themedContext())
+            .inflate(R.layout.fragment_home, null)
+        val card = view.findViewById<View>(R.id.cache_card)
+        check(card != null) { "the cache card is missing from the home layout" }
+        val section = CacheSection(
+            themedContext(),
+            CoroutineScope(Dispatchers.Main.immediate),
+            card,
+            DashboardApi(themedContext()),
+        )
+        val entry = CacheEntry(
+            id = "e1",
+            signature = "sig-1",
+            model = "claude-sonnet-4",
+            hitCount = 7,
+            tokensSaved = 4200,
+            createdAt = "2026-12-01T10:00:00Z",
+            expiresAt = "2026-12-02T10:00:00Z",
+        )
+
+        section.deleteForTest(entry)
+
+        // The write's toast lands before its re-read does, so the failure is
+        // polled for rather than assumed: only then is the repaint complete.
+        val error = card.findViewById<TextView>(R.id.cache_error)
+        val deadline = System.currentTimeMillis() + 5_000
+        while (error.visibility != View.VISIBLE && System.currentTimeMillis() < deadline) {
+            shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(5)
+        }
+        check(error.visibility == View.VISIBLE) { "the failed re-read must be reported" }
+        val invalidate = card.findViewById<MaterialButton>(R.id.cache_invalidate)
+        check(invalidate.isEnabled) {
+            "a failed re-read must leave the invalidate verb enabled"
+        }
+    }
+
     private fun themedContext() = ContextThemeWrapper(
         RuntimeEnvironment.getApplication(),
         R.style.AppTheme,
