@@ -229,8 +229,8 @@ class LogsFragment : Fragment() {
      */
     private fun updateTerminalFilename(position: Int) {
         val name = when (LogTab.entries[position]) {
-            LogTab.GATEWAY -> "gateway.log"
-            LogTab.APP -> "app.log"
+            LogTab.GATEWAY -> getString(R.string.log_terminal_filename_gateway)
+            LogTab.APP -> getString(R.string.log_terminal_filename_app)
         }
         terminalFilename?.text = name
     }

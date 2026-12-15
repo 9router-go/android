@@ -138,7 +138,7 @@
                     android:ellipsize="middle"
                     android:fontFamily="@font/jetbrains_mono_regular"
                     android:singleLine="true"
-                    android:text="gateway.log"
+                    android:text="@string/log_terminal_filename_gateway"
                     android:textColor="?attr/colorOnSurface"
                     android:textSize="12sp" />
 
@@ -147,7 +147,7 @@
                     android:layout_height="wrap_content"
                     android:fontFamily="@font/jetbrains_mono_regular"
                     android:letterSpacing="0.05"
-                    android:text="UTF-8 · LF"
+                    android:text="@string/log_terminal_encoding"
                     android:textColor="?attr/colorOnSurfaceVariant"
                     android:textSize="10sp" />
             </LinearLayout>
