@@ -551,22 +551,58 @@ class GatewayService : Service() {
      * side generates with `readOrCreateHexFile`; the derivation only ever
      * concatenates them, so any hex of the right shape works. SecureRandom is
      * the same source the Go side uses.
+     *
+     * Each write goes through a temp file and a rename, and a file that exists
+     * is regenerated when it no longer holds its hex: `writeText` truncates
+     * first, so a process death between the truncate and the write leaves a
+     * zero-length file that the `!isFile` guard never replaces, and
+     * [GatewayStop] derives an empty token from it — every stop from then on
+     * short-circuits before its request and the service falls back to
+     * `destroy()`, the SIGKILL cut of a SQLite write.
      */
     private fun ensureTokenFiles(dataDir: File) {
         try {
             val machineId = File(dataDir, "machine-id")
-            if (!machineId.isFile) {
-                machineId.writeText(randomHex(16))
+            if (!machineId.isHexFile(32)) {
+                writeHexFile(machineId, 32)
             }
             val authDir = File(dataDir, "auth").apply { mkdirs() }
             val secret = File(authDir, "cli-secret")
-            if (!secret.isFile) {
-                secret.writeText(randomHex(32))
+            if (!secret.isHexFile(64)) {
+                writeHexFile(secret, 64)
             }
         } catch (e: Exception) {
             // Not fatal: the gateway still runs, and a stop that cannot
             // authenticate falls back to destroying the process.
             AppLog.w("GatewayService", "could not create token files", e)
+        }
+    }
+
+/** True when [file] holds exactly [length] lowercase hex characters. */
+    private fun File.isHexFile(length: Int): Boolean =
+        isFile && readText().trim().let { it.length == length && it.all { c -> c in '0'..'9' || c in 'a'..'f' } }
+
+    /**
+     * Writes [bytes] hex characters to [file] with no partial state a reader
+     * can see, and reads back to prove the write landed.
+     *
+     * The temp file and the rename are what keep a truncated write invisible;
+     * the read-back is what catches a full /data partition lying about a
+     * rename. On failure both files are deleted so the next start regenerates
+     * instead of trusting a half-written secret.
+     */
+    private fun writeHexFile(file: File, hexChars: Int) {
+        val hex = randomHex(hexChars / 2)
+        val temp = File(file.parentFile, "${file.name}.tmp")
+        try {
+            temp.writeText(hex)
+            // Remove the target first: renameTo does not replace an existing
+            // file on every filesystem this runs on.
+            if (file.exists()) file.delete()
+            if (!temp.renameTo(file)) error("rename failed")
+            if (file.readText() != hex) error("read-back mismatch")
+        } finally {
+            temp.delete()
         }
     }
 
