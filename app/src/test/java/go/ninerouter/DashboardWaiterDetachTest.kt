@@ -84,30 +84,33 @@ class DashboardWaiterDetachTest {
 
     @Test
     fun `navigating away during the wait leaves the dashboard-waiter quiet`() {
+        // The guard, and it is the one line this test is for: the waiter must
+        // actually observe the detach, or the negative assertion below says
+        // nothing about it. A pass is what used to prove that — the waiter
+        // kept polling through the tear-down — but cancellation is the fix
+        // this suite was grown against, and a cancelled waiter produces no
+        // further pass: the observable became the thread's terminal state. A
+        // waiter still polling after the destroy would mean the detach never
+        // reached it and fails here all the same. The reference is taken
+        // before the destroy: a terminated thread leaves getAllStackTraces,
+        // so a capture made afterwards finds nothing to speak for.
+        val waiter = waiters().firstOrNull()
         // The detach: the activity dies while the waiter is mid-poll, the
         // moment a rotation or a navigation away produces on a device.
         controller.pause().stop().destroy()
 
-        // Wait on the observable, not on a sleep: a pass is what re-reads the
-        // fragment context, and one has to have completed after the detach for
-        // the negative assertion below to say anything. The bound is a
-        // ceiling - a loaded machine that never landed a pass inside a fixed
-        // 800 ms sleep used to make that assertion pass without ever
-        // exercising the detach.
-        val passesAtDetach = DashboardFragment.waiterPollPasses
         val deadline = System.currentTimeMillis() + 10_000
         while (
-            DashboardFragment.waiterPollPasses <= passesAtDetach &&
+            waiter != null && waiter.state != Thread.State.TERMINATED &&
             System.currentTimeMillis() < deadline
         ) {
             Thread.sleep(10)
         }
 
-        waiters().forEach { it.interrupt() }
         assertTrue(
-            "no $WAITER poll pass completed after the fragment detached, so the " +
-                "assertion below proved nothing about the detach",
-            DashboardFragment.waiterPollPasses > passesAtDetach,
+            "the $WAITER thread outlived the detached fragment, so it was " +
+                "never cancelled and the assertion below proved nothing",
+            waiter != null && waiter.state == Thread.State.TERMINATED,
         )
         assertNull(
             "the $WAITER thread threw after the fragment detached, on a thread " +

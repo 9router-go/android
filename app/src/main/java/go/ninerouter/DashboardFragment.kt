@@ -50,6 +50,16 @@ class DashboardFragment : Fragment() {
 
     var onExitListener: (() -> Unit)? = null
 
+    /**
+     * The one readiness waiter that may be polling.
+     *
+     * A single-flight guard, not a counter: a retry tap replaces this
+     * reference and interrupts the thread behind it, and onDestroyView
+     * interrupts and clears it, so no waiter outlives the view it was
+     * started for.
+     */
+    private var waiter: Thread? = null
+
     private val dashboardUrl: String
         get() = GatewayConfig(requireContext()).dashboardUrl()
 
@@ -234,10 +244,16 @@ class DashboardFragment : Fragment() {
         // facts are read off the application context once, here on the main
         // thread, so neither the poll nor the sign-in needs a fragment context.
         val app = requireContext().applicationContext
-        Thread {
+        // One waiter: a retry tap starts a new one, so the predecessor is
+        // cancelled first. Three taps used to leave three waiters polling and
+        // every one of them loadUrl'ing a WebView that was already gone.
+        waiter?.interrupt()
+        lateinit var threadRef: Thread
+        threadRef = Thread {
             val ready = waitForListener(app)
             if (ready) signInIfNeeded(app)
             view?.post {
+                if (waiter !== threadRef) return@post
                 if (ready) {
                     progress.visibility = View.GONE
                     webView.loadUrl(target)
@@ -252,11 +268,11 @@ class DashboardFragment : Fragment() {
                     }
                 }
             }
-        }.apply {
-            name = "dashboard-waiter"
-            isDaemon = true
-            start()
         }
+        threadRef.name = "dashboard-waiter"
+        threadRef.isDaemon = true
+        waiter = threadRef
+        threadRef.start()
     }
 
     /**
@@ -328,6 +344,11 @@ class DashboardFragment : Fragment() {
      * WebView, and [saveLastUrl]'s write has already happened in [onPause].
      */
     override fun onDestroyView() {
+        // The waiter polls for 20 s against a gateway that may never come;
+        // without the interrupt its next pass re-reads this fragment and its
+        // post loadUrl's the WebView this method is about to destroy.
+        waiter?.interrupt()
+        waiter = null
         webView.webViewClient = object : WebViewClient() {}
         webView.stopLoading()
         webView.removeAllViews()
