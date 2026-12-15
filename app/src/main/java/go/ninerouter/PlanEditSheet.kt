@@ -108,7 +108,7 @@ class PlanEditSheet : DialogFragment() {
             // keys would lose their template. A read that did not answer
             // leaves the line out rather than claiming a count of zero.
             if (planKeys != null) {
-                keys.text = getString(R.string.plan_edit_keys, planKeys.keys)
+                keys.text = resources.getQuantityString(R.plurals.plan_edit_keys, planKeys.keys, planKeys.keys)
                 keys.visibility = View.VISIBLE
             }
             form.visibility = View.VISIBLE

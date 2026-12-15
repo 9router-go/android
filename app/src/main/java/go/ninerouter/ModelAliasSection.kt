@@ -79,7 +79,7 @@ class ModelAliasSection(
     internal fun render(rows: List<ModelAliasRow>) {
         this.rows = rows
         error.visibility = View.GONE
-        summary.text = context.getString(R.string.model_alias_summary, rows.size)
+        summary.text = context.resources.getQuantityString(R.plurals.model_alias_summary, rows.size, rows.size)
         list.removeAllViews()
         empty.visibility = if (rows.isEmpty()) View.VISIBLE else View.GONE
         // Both writes are held while one is running: the add button, and the

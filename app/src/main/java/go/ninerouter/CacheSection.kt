@@ -85,7 +85,7 @@ class CacheSection(
                 page.tokensSaved,
             )
         } else {
-            context.getString(R.string.cache_summary, page.entries.size, page.tokensSaved)
+            context.resources.getQuantityString(R.plurals.cache_summary, page.entries.size, page.entries.size, page.tokensSaved)
         }
         error.visibility = View.GONE
         list.removeAllViews()
@@ -116,8 +116,9 @@ class CacheSection(
 
     /** One entry row: the signature and its model, its hits and saved tokens, its delete. */
     private fun rowView(entry: CacheEntry): View {
-        val text = context.getString(
-            R.string.cache_row_format,
+        val text = context.resources.getQuantityString(
+            R.plurals.cache_row_format,
+            entry.hitCount.toInt(),
             entry.label,
             entry.model.ifEmpty { context.getString(R.string.cache_row_no_model) },
             entry.hitCount,
