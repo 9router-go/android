@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -26,6 +27,20 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class AppHostBackStackTest {
+
+    @Before
+    fun `GatewayConfig holds the dead port before any attach`() {
+        // buildActivity(...).setup() attaches HomeFragment, whose onViewCreated
+        // fires the whole load stack through ApiClient's base URL from
+        // GatewayConfig: unpinned that is 127.0.0.1:20130, the developer's live
+        // gateway. Pin it, and prove the pin landed, before any attach.
+        val deadPort = pinGatewayToDeadLoopbackPort()
+        assertEquals(
+            "GatewayConfig must hold the dead port before any fragment attaches",
+            deadPort,
+            pinnedGatewayPort(),
+        )
+    }
 
     @Test
     fun `back from Settings returns to Home instead of finishing the app`() {
