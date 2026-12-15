@@ -63,4 +63,22 @@ class ExecFallbackTest {
             ),
         )
     }
+
+    /**
+     * The case the comment above finally names: a relative path and its
+     * absolute form are not the same string, so the pure comparison reads
+     * them as different files and answers the pointless retry the comment
+     * warns about. The relative one is the caller-side mistake the decision
+     * cannot see; this pins what it does answer.
+     */
+    @Test
+    fun `a relative staged path is not the bundled one`() {
+        assertEquals(
+            Fallback.RETRY_WITH_BUNDLED,
+            execFallback(
+                attempted = file("lib/lib9router.so"),
+                bundled = file("/data/app/~~abc/lib/arm64/lib9router.so"),
+            ),
+        )
+    }
 }
