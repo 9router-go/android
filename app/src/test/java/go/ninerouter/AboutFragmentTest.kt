@@ -9,6 +9,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /**
@@ -48,5 +49,40 @@ class AboutFragmentTest {
     @Test
     fun `with no staged copy the bundled version shows unmarked`() {
         assertEquals(BuildConfig.GATEWAY_VERSION, aboutGatewayVersion().text.toString())
+    }
+
+    /**
+     * The two link rows survive a device with nothing handling ACTION_VIEW.
+     *
+     * Both rows fired `startActivity` bare, while the identical action in
+     * DonateDialog was wrapped: on a browser-disabled work profile or a
+     * stripped ROM nothing resolves the intent, the tap throws
+     * ActivityNotFoundException and takes the app down. The rows now open
+     * through the same guard, so a shadow PackageManager that resolves no
+     * VIEW handler is a tap that does nothing rather than a crash.
+     */
+    @Test
+    fun `the link rows do not crash when nothing handles a VIEW intent`() {
+        val controller = Robolectric.buildActivity(FragmentActivity::class.java).setup()
+        val fragment = AboutFragment()
+        controller.get().supportFragmentManager.beginTransaction()
+            .add(android.R.id.content, fragment, "about")
+            .commitNowAllowingStateLoss()
+        // The manifest has no VIEW-handling activity, and with Robolectric's
+        // activity check on a startActivity for an unresolvable intent throws
+        // exactly what the device does.
+        shadowOf(RuntimeEnvironment.getApplication()).checkActivities(true)
+        shadowOf(controller.get().packageManager).setResolveInfosForIntent(
+            android.content.Intent(
+                android.content.Intent.ACTION_VIEW,
+                android.net.Uri.parse("https://example.invalid"),
+            ),
+            emptyList(),
+        )
+
+        fragment.requireView().findViewById<TextView>(R.id.about_url_docs).performClick()
+        fragment.requireView().findViewById<TextView>(R.id.about_url_repo).performClick()
+
+        controller.pause().stop().destroy()
     }
 }
