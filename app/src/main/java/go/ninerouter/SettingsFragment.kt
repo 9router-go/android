@@ -696,11 +696,14 @@ class SettingsFragment : Fragment() {
         // after the operator revokes it from system Settings.
         if (::permissionFlow.isInitialized) refreshBatteryExemption()
         // The connectors can be started or stopped from the dashboard or by
-        // the gateway's own watchdog while this screen is backgrounded, and a
-        // card that kept showing what it saw at open would let an operator
+        // the gateway's own watchdog while this screen is backgrounded, and
+        // a card that kept showing what it saw at open would let an operator
         // save a credential that was already live. A read, not a start: the
         // pickers are what create a tunnel here.
-        reachability.refresh()
+        // Guarded like its six siblings: the assignment sits at the end of
+        // onCreateView, and a resume that reached the fragment before the view
+        // did would otherwise throw on the one field without a check.
+        if (::reachability.isInitialized) reachability.refresh()
     }
 
     /**
