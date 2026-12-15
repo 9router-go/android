@@ -438,6 +438,26 @@ class AppHostActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * Flips the app's night mode off the current one.
+     *
+     * ThemeController owns this state: the delegate call alone left `app_theme`
+     * holding the previous mode, so the next process start re-applied the mode
+     * the operator just left, and the Settings theme row showed a mode that was
+     * no longer live. The stored mode is written first, so the process start
+     * and the row both read the mode the toggle just made live.
+     */
+    internal fun toggleTheme() {
+        val isDark = (resources.configuration.uiMode and
+            Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        ThemeController(this).mode =
+            if (isDark) ThemeController.MODE_LIGHT else ThemeController.MODE_DARK
+        AppCompatDelegate.setDefaultNightMode(
+            if (isDark) AppCompatDelegate.MODE_NIGHT_NO
+            else AppCompatDelegate.MODE_NIGHT_YES
+        )
+    }
+
     private fun showAccountMenu(anchor: View) {
         val popup = PopupMenu(this, anchor)
         // PopupMenu hides item icons by default. The appcompat variant's
@@ -483,12 +503,7 @@ class AppHostActivity : AppCompatActivity() {
                     true
                 }
                 R.id.action_theme_toggle -> {
-                    val isDark = (resources.configuration.uiMode and
-                        Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-                    AppCompatDelegate.setDefaultNightMode(
-                        if (isDark) AppCompatDelegate.MODE_NIGHT_NO
-                        else AppCompatDelegate.MODE_NIGHT_YES
-                    )
+                    toggleTheme()
                     true
                 }
                 // The menu's Exit item is the deliberate version of the back
