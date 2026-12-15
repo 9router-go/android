@@ -66,7 +66,7 @@ internal fun updateSizeSuffix(sizeBytes: Long): String? =
  * gateway at that moment.
  */
 class SettingsFragment : Fragment() {
-    private companion object {
+    internal companion object {
         const val LOG_TAG = "Settings"
 
         /** The tag the remove-location dialog is shown under. */
@@ -74,12 +74,26 @@ class SettingsFragment : Fragment() {
 
         /**
          * How long to wait for the gateway's port to stop answering, and how
-         * often to ask. The stop path drains on a bounded budget, so twenty
-         * half-second probes give the drain time to finish without ever
-         * blocking the dialog for longer than that budget.
+         * often to ask.
+         *
+         * The window has to outlast the service's whole stop budget: the
+         * shutdown request goes out only after `teardownTunnels` (20s) plus
+         * the request's own [GatewayStop.STOP_BUDGET_MS], and the port stays
+         * open until the gateway finishes its own drain (0.5s pre-delay + 20s
+         * budget). A window that expires while the child is still alive lets
+         * export, restore and the merge touch a SQLite file the gateway holds
+         * open - the exact corruption [runDatabaseIo] documents it must never
+         * touch.
          */
-        const val DRAIN_ATTEMPTS = 20
+        const val DRAIN_ATTEMPTS = 60
         const val DRAIN_POLL_MS = 500L
+
+        /**
+         * The whole drain window in one constant, so the cross-file pin
+         * against the service's stop budget reads a single number rather than
+         * recomputing two of them.
+         */
+        const val DRAIN_WINDOW_MS = DRAIN_ATTEMPTS * DRAIN_POLL_MS
     }
     /**
      * The inflated layout, held as a field rather than read through the
