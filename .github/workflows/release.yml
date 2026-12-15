@@ -226,7 +226,9 @@ jobs:
             "platforms;android-34" "build-tools;34.0.0" > /dev/null
 
       - name: Fetch the gateway
-        run: GATEWAY_VERSION=${{ matrix.tag }} bash scripts/fetch-gateway.sh
+        env:
+          TAG: ${{ matrix.tag }}
+        run: GATEWAY_VERSION="$TAG" bash scripts/fetch-gateway.sh
 
       - name: Build the bundled cloudflared
         run: bash scripts/build-cloudflared.sh
@@ -348,6 +350,7 @@ jobs:
       - name: Create or update the release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ matrix.tag }}
         run: |
           set -euo pipefail
           # The same asset name as the build job: the download a user takes
@@ -361,7 +364,7 @@ jobs:
           SUMS="SHA256SUMS.txt"
           test -s "out/$SUMS" || { echo "missing artifact $SUMS" >&2; exit 1; }
 
-          ARGS=(--title "9router-go ${{ matrix.tag }} (${{ matrix.channel }})" --notes "Android companion build for gateway ${{ matrix.tag }} (${{ matrix.channel }} channel)." )
+          ARGS=(--title "9router-go "$TAG" (${{ matrix.channel }})" --notes "Android companion build for gateway "$TAG" (${{ matrix.channel }} channel)." )
           # An experimental build must be a prerelease. Without the flag
           # GitHub publishes it as a full release, marks it "Latest", and it
           # displaces the stable build in every default view - which is the
@@ -371,16 +374,16 @@ jobs:
             ARGS+=(--prerelease)
           fi
           if [ "${{ matrix.publish }}" = "true" ]; then
-            gh release create "${{ matrix.tag }}" "out/$DST" "out/$SUMS" "${ARGS[@]}"
+            gh release create "$TAG" "out/$DST" "out/$SUMS" "${ARGS[@]}"
           else
             # Already published: replace the asset so a re-run after a failed
             # upload finishes the release rather than reporting a pass, and
             # re-assert the prerelease flag - a release published by the
             # workflow before this line existed is a full release, and this
             # is what corrects it.
-            gh release upload "${{ matrix.tag }}" "out/$DST" "out/$SUMS" --clobber
+            gh release upload "$TAG" "out/$DST" "out/$SUMS" --clobber
             if [ "${{ matrix.channel }}" = "experimental" ]; then
-              gh release edit "${{ matrix.tag }}" --prerelease
+              gh release edit "$TAG" --prerelease
             fi
           fi
 
@@ -398,12 +401,12 @@ jobs:
           #
           # Match on the asset *name*, never a URL: `gh release delete-asset`
           # takes a tag plus a name.
-          DESTROYED=$(gh release view "${{ matrix.tag }}" --json assets \
+          DESTROYED=$(gh release view "$TAG" --json assets \
             --jq '[.assets[].name | select(. != "'"$DST"'" and . != "SHA256SUMS.txt")] | .[]')
           for NAME in $DESTROYED; do
-            echo "deleting stale asset $NAME from ${{ matrix.tag }}"
-            gh release delete-asset "${{ matrix.tag }}" "$NAME" --yes
+            echo "deleting stale asset $NAME from "$TAG""
+            gh release delete-asset "$TAG" "$NAME" --yes
           done
 
-          gh release view "${{ matrix.tag }}" --json url,tagName,assets \
+          gh release view "$TAG" --json url,tagName,assets \
             --jq '{tag: .tagName, url, apk: [.assets[].name]}'
