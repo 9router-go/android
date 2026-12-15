@@ -239,6 +239,25 @@ android {
     }
 }
 
+// The release APK is installable with zero lib/ entries: jniLibs/ is
+// gitignored, so a clone that never ran fetch-gateway.sh packages an APK
+// whose GatewayBinary.resolve() finds nothing to exec - the install succeeds
+// and the gateway dies on first start. The package task fails here instead,
+// naming the file, the way gatewayVersion's malformed-tag check does.
+tasks.matching { it.name == 'packageRelease' }.configureEach {
+    doFirst {
+        ["arm64-v8a/lib9router.so", "arm64-v8a/libcloudflared.so"].each { rel ->
+            def lib = file("src/main/jniLibs/$rel")
+            if (!lib.exists()) {
+                throw new GradleException(
+                    "packageRelease: src/main/jniLibs/$rel is missing - run " +
+                    "bash scripts/fetch-gateway.sh (and scripts/build-cloudflared.sh) " +
+                    "first; without it the APK installs and the gateway cannot start")
+            }
+        }
+    }
+}
+
 dependencies {
     implementation 'androidx.core:core-ktx:1.12.0'
     // The Android 12+ splash screen. The platform API
