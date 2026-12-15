@@ -17,7 +17,7 @@ import kotlinx.coroutines.withContext
  * `GET /api/audit`, `GET /api/audit/status`, `GET /api/audit/verify` — through
  * the app's existing [DashboardApi] client, which already carries the
  * dashboard credential. This is a reader for the operator's phone, not a
- * second implementation of the dashboard's Audit page (§4.7): the rows are
+ * second implementation of the dashboard's Audit page (§4.8): the rows are
  * the gateway's, in the gateway's order, and the only verb offered is the
  * verify the same route exposes. A chain that no longer verifies is the row
  * that matters, so the verify button sits with the list rather than on a

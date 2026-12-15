@@ -143,7 +143,7 @@ class ApiClient private constructor(
      *
      * [path] is relative to the dashboard base like the other methods, or an
      * absolute `http(s)://` URL for a fallback that lives outside the
-     * gateway — a fallback the dashboard no longer takes (§4.6: no
+     * gateway — a fallback the dashboard no longer takes (§4.7: no
      * third-party origin). Returns null on an
      * unreachable host or a non-2xx answer rather than throwing, so a caller
      * can fall through to its next source without a catch block per one.

@@ -105,7 +105,7 @@ class HomeFragment : Fragment() {
      *
      * One page at the web's page size rather than a paginated table of the
      * app's own: the dashboard's Request Details table stays the full surface
-     * (§4.7), and the count on this card says when the window holds more than
+     * (§4.8), and the count on this card says when the window holds more than
      * the twenty rows shown here.
      */
     private lateinit var requestDetails: RequestDetailsSection
@@ -780,7 +780,7 @@ class HomeFragment : Fragment() {
      * unlocked vault from a request that never landed.
      *
      * Nothing here is logged. The status route answers with a flag and two
-     * counts and no secret, but AGENTS.md §4.5 forbids logging a vault field
+     * counts and no secret, but AGENTS.md §4.6 forbids logging a vault field
      * regardless, so the answer goes to the card or nowhere.
      */
     private fun loadVaultStatus() {
@@ -802,7 +802,7 @@ class HomeFragment : Fragment() {
      * is the plaintext count — the number that says whether a rotate is still
      * owed. Both are read-only: the rotate action takes a master key, and a
      * companion app is the wrong surface for typing one (the dashboard owns
-     * that, §4.7's "supervisor, not a second implementation").
+     * that, §4.8's "supervisor, not a second implementation").
      */
     private fun addVaultRows(list: LinearLayout, status: VaultStatus) {
         addConfigRow(
@@ -2194,7 +2194,7 @@ class HomeFragment : Fragment() {
      * The one edit an operator makes most, and the one the combos card could
      * not do: the gateway's `PUT /api/combos/{id}` was registered and uncalled,
      * so a rename meant the dashboard. The name is the only field asked for —
-     * the dashboard owns the rules editor (§4.7), and its create form is reused
+     * the dashboard owns the rules editor (§4.8), and its create form is reused
      * here prefilled, because renaming is editing that one field.
      *
      * A blank name is refused before the request rather than sent: the gateway
@@ -2270,7 +2270,7 @@ class HomeFragment : Fragment() {
      * defaults the strategy to `fallback` and stores whatever model list it
      * is given, so a combo created here starts empty and takes its members
      * from the dashboard's rules editor. That is a deliberate limit, not a
-     * missing feature: the rules editor is the dashboard's (§4.7), and
+     * missing feature: the rules editor is the dashboard's (§4.8), and
      * accepting a model list here would be a second, thinner version of it.
      * A blank name is refused by the gateway with a 400, so it is refused
      * here first, with the reason in words rather than a failed request.
