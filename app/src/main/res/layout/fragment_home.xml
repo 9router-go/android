@@ -520,6 +520,7 @@
                     android:textColor="?attr/colorOnSurfaceVariant" />
             </LinearLayout>
 
+            <!--
                           Usage summary. The gateway's own totals for the last 24 hours:
               one read of /api/usage/stats, which answers the KPI cards and
               the by-provider breakdown together. No second endpoint, no
