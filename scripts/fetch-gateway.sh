@@ -46,7 +46,10 @@ if ! curl -fsSL -o "$DEST/lib9router.so" "$URL"; then
 fi
 chmod +x "$DEST/lib9router.so" 2>/dev/null || \
   echo "note: chmod unavailable; the build output stays as go build left it" >&2
-printf '%s\n' "$VERSION" > "$ROOT/gateway-version.txt"
+# The version file is written after the checksum verifies, never before:
+# root build.gradle prefers it over the gradle.properties fallback, so a file
+# naming a version whose binary failed verification would be the next build's
+# answer (the AGENTS.md §6 landmine), manufactured by this script.
 
 # The checksum file is published beside the binary. Verifying it here means a
 # truncated download fails at build time rather than at the first request on a
@@ -75,5 +78,7 @@ if curl -fsSL -o "$SUMS" "https://github.com/$REPO/releases/download/$TAG/SHA256
 else
   echo "warning: $TAG published no SHA256SUMS.txt; the binary is unverified" >&2
 fi
+
+printf '%s\n' "$VERSION" > "$ROOT/gateway-version.txt"
 
 echo "wrote $DEST/lib9router.so ($(wc -c < "$DEST/lib9router.so") bytes)"
