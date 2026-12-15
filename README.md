@@ -413,7 +413,7 @@ failure, so it can gate a release. `--apk`, `--port`, `--serial` (`ANDROID_SERIA
 also works), `--no-install`, `--keep` skip steps that need no repeat.
 
 ```bash
-adb shell run-as go.ninerouter.app cat files/gateway.log | head   # gateway log
+adb shell run-as go.ninerouter.app cat files/data/gateway.log | head   # gateway log
 adb shell dumpsys activity services go.ninerouter.app            # foreground service
 ```
 
@@ -471,7 +471,7 @@ Three environment variables carry the configuration:
   in app-private storage;
 - `HOST=127.0.0.1` and `PORT=20130` → the listener is loopback-only, which is
   what the network security config permits;
-- `LOG_FILE` → `filesDir/gateway.log`, readable with `adb shell run-as`.
+- `LOG_FILE` → `filesDir/data/gateway.log`, readable with `adb shell run-as`.
 
 **Stop goes through `POST /api/version/shutdown` with the derived CLI token**,
 not a signal. Android's `java.lang.Process` exposes no `pid()` for a child, so
