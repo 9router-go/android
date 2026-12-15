@@ -175,6 +175,11 @@ class ApiClient private constructor(
                         // The body is text here, not a stream: an error body
                         // is small and is the gateway's reason, so reading it
                         // as a string keeps it instead of discarding it.
+                        // 401 goes first, like [call] and [getArray]: it says
+                        // the CLI token is stale, which is the one non-2xx the
+                        // operator can act on and the reason download reports
+                        // Refused otherwise.
+                        if (resp.code == 401) return@withContext Result.Unauthorized
                         return@withContext Result.Refused(
                             resp.code,
                             errorText(resp.body?.string().orEmpty(), resp.code),
