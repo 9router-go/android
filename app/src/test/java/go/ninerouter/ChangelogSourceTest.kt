@@ -13,7 +13,7 @@ import kotlinx.coroutines.runBlocking
 /**
  * The Change Log source decision, which the fallback to a GitHub raw URL
  * made untestable: gateway first, locally cached copy second, and nothing
- * third — AGENTS.md §4.6 forbids the third party.
+ * third — AGENTS.md §4.7 forbids the third party.
  *
  * [changelogFrom] is the seam the modal-driven code path runs through with
  * `fetch` bound to `ApiClient.getText` ([DashboardApi.changelog]); here the

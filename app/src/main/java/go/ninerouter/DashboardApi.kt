@@ -57,7 +57,7 @@ open class DashboardApi(
 
     /**
      * The project change log as markdown — from the gateway's
-     * `/api/changelog` alone. AGENTS.md §4.6 forbids loading anything from
+     * `/api/changelog` alone. AGENTS.md §4.7 forbids loading anything from
      * a third-party origin, so the GitHub raw file the fallback used is
      * gone: the last copy the gateway answered, cached locally, is what a
      * silent gateway falls to, and nothing when there is none.
@@ -892,7 +892,7 @@ internal const val CHANGELOG_FILE = "changelog.md"
 
 /**
  * The gateway's change-log route — the only permitted source of the text
- * (§4.6: the dashboard is served by the gateway on loopback, and nothing
+ * (§4.7: the dashboard is served by the gateway on loopback, and nothing
  * may be loaded from a third-party origin).
  */
 internal const val CHANGELOG_PATH = "/api/changelog"

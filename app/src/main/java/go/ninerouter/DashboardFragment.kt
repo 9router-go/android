@@ -127,7 +127,7 @@ class DashboardFragment : Fragment() {
                 errorView.visibility = View.GONE
             }
 
-            // AGENTS.md §4.6 from the page side: the bar checks what the
+            // AGENTS.md §4.7 from the page side: the bar checks what the
             // operator types, but a link, an SSO/consent redirect or any
             // in-page navigation navigates the WebView with no bar involved,
             // and the app's chrome still presents it as the dashboard. The
@@ -225,7 +225,7 @@ class DashboardFragment : Fragment() {
 
     private fun navigateFromInput() {
         val input = dashUrl.text.toString().trim()
-        // AGENTS.md §4.6: the dashboard is served by the gateway, so the bar
+        // AGENTS.md §4.7: the dashboard is served by the gateway, so the bar
         // loads nothing else. A rejection leaves the last good URL in place
         // and shows the error view - the rejected address is never typed into
         // a load call and never persisted.
@@ -473,7 +473,7 @@ internal fun rememberedTarget(lastUrl: String?, baseUrl: String): String =
  * The one URL [DashboardFragment.navigateFromInput] may load for what the
  * operator typed, or null when it is not the gateway.
  *
- * AGENTS.md §4.6 is the rule this enforces: the dashboard is served by the
+ * AGENTS.md §4.7 is the rule this enforces: the dashboard is served by the
  * gateway, so the bar that carries the app's chrome may open the gateway and
  * nothing else. A typed remote host loads inside chrome that looks like the
  * dashboard - the operator cannot tell the two apart - which makes it a
@@ -526,7 +526,7 @@ internal fun navigableTarget(input: String, baseUrl: String): String? {
  * reads against the URL it governs; there is no origin for which the answer
  * changes, and a future exception has to argue with this doc.
  *
- * This is the page's half of the loopback scoping §4.6 requires; the other
+ * This is the page's half of the loopback scoping §4.7 requires; the other
  * half is `network_security_config`, where the base-config entry used to
  * permit cleartext for every host.
  */

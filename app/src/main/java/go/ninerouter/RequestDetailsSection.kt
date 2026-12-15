@@ -21,7 +21,7 @@ import kotlinx.coroutines.withContext
  * with the two badges an operator scans for (loop warning, tokens saved) riding
  * on each row and the full payload for the tapped row in the sheet the caller
  * opens. This is not a second Request Details table: one page, the newest
- * twenty requests, and the count says when the window holds more (§4.7).
+ * twenty requests, and the count says when the window holds more (§4.8).
  *
  * [start] reads over IO on the host screen's view-lifecycle scope, the way
  * [ModelHealthSection] does: the scope is cancelled when the view goes, so a

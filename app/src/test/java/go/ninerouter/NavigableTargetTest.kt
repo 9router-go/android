@@ -8,7 +8,7 @@ import org.junit.Test
  * The address-bar origin check: what the dashboard bar may load, and what it
  * refuses.
  *
- * This is AGENTS.md §4.6 in testable form. The bar is part of the app's own
+ * This is AGENTS.md §4.7 in testable form. The bar is part of the app's own
  * chrome, so a remote host typed into it renders inside a frame that looks
  * exactly like the dashboard - an operator has no way to tell the two apart,
  * which makes it a credential-phishing surface rather than a cosmetic one.

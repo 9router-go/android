@@ -25,7 +25,7 @@ import org.robolectric.annotation.Config
  * The client overrode `onReceivedError` but not `onReceivedHttpError`, so a
  * gateway answer carrying a 5xx/4xx status was a *success* to the WebView:
  * the gateway's raw error body rendered as the dashboard with the progress
- * bar hidden and the retry view never shown. AGENTS.md §4.6 keeps the
+ * bar hidden and the retry view never shown. AGENTS.md §4.7 keeps the
  * dashboard on the gateway's own origin, so the body an operator sees is
  * always the gateway's own error page.
  *

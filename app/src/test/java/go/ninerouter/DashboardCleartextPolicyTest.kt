@@ -16,7 +16,7 @@ import org.robolectric.annotation.Config
  * Both are silent downgrades when they regress: a wider
  * `network_security_config` permits cleartext to every host and nothing on
  * screen changes, and MIXED_CONTENT_ALWAYS_ALLOW only matters on a page
- * somebody typed. AGENTS.md §4.6 requires the allowance stay scoped to
+ * somebody typed. AGENTS.md §4.7 requires the allowance stay scoped to
  * loopback, so each half gets its own assertion.
  */
 @RunWith(RobolectricTestRunner::class)
