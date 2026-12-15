@@ -233,6 +233,24 @@ class RequestDetailsSectionTest {
         }
     }
 
+    /**
+     * An unanswered read carries the gateway's own reason, the way the sibling
+     * cache and audit cards do: a 503 refusal is not the static "did not
+     * answer" sentence, it is the sentence plus what the gateway said.
+     */
+    @Test
+    fun `an unanswered read names the gateway's reason`() {
+        val card = card()
+        val detail = RequestDetailsPage.empty()
+        section(card, {})
+            .render(detail, answered = false, reason = "audit trail is not enabled")
+        val error = card.findViewById<TextView>(R.id.request_details_error)
+        check(error.visibility == View.VISIBLE) { "a refused read must show the error line" }
+        check(error.text.toString().contains("audit trail is not enabled")) {
+            "the reason must ride on the error line: ${error.text}"
+        }
+    }
+
     /** A body with nothing optional paints no row for it rather than a guess. */
     @Test
     fun `a sparse detail body paints only what it carries`() {
