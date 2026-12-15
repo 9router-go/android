@@ -4,8 +4,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /**
- * The sequencing [GatewayService] applies to the stop, restart and destroy
- * commands.
+ * The sequencing [GatewayService] applies to the start, stop, restart and
+ * destroy commands.
  *
  * The race this covers ran on the device, not on the JVM: a stop (or
  * onDestroy) that arrived while a restart was in flight addressed the child the
@@ -17,6 +17,11 @@ import org.junit.Test
  * command arriving, what happens - is [planCommand], and the effects stay with
  * the device-only caller in `GatewayService`. This asserts the decision, the way
  * [ExecFallbackTest] asserts `execFallback`.
+ *
+ * START is here for the same reason: a start that ran on the main thread
+ * straight from `onStartCommand`'s else branch could land inside an in-flight
+ * restart and put a second child on the same port, or beside a stop and build
+ * the child the stop was removing.
  */
 class ServiceCommandTest {
 
@@ -99,6 +104,68 @@ class ServiceCommandTest {
             listOf(ServiceCommand.RESTART),
             executed(ServiceCommand.RESTART, ServiceCommand.RESTART),
         )
+    }
+
+    @Test
+    fun `a start on an idle path runs immediately`() {
+        val decision = planCommand(CommandState(), ServiceCommand.START)
+        assertEquals(CommandPlan.RUN, decision.plan)
+        assertEquals(CommandState(ServiceCommand.START), decision.state)
+    }
+
+    @Test
+    fun `a start during a restart is queued, not dropped`() {
+        val decision = planCommand(running(ServiceCommand.RESTART), ServiceCommand.START)
+        assertEquals(CommandPlan.QUEUED, decision.plan)
+        assertEquals(ServiceCommand.START, decision.state.queued)
+        assertEquals(ServiceCommand.RESTART, decision.state.running)
+    }
+
+    @Test
+    fun `a start during a restart is applied to the child the restart starts`() {
+        // The start's own startGateway runs after the restart replaces the
+        // child, so it reads the registry the restart just populated instead
+        // of launching a second child beside the one still draining.
+        assertEquals(
+            listOf(ServiceCommand.RESTART, ServiceCommand.START),
+            executed(ServiceCommand.RESTART, ServiceCommand.START),
+        )
+    }
+
+    @Test
+    fun `a start during a stop does not resurrect`() {
+        val decision = planCommand(running(ServiceCommand.STOP), ServiceCommand.START)
+        assertEquals(CommandPlan.DROPPED, decision.plan)
+        assertEquals(
+            listOf(ServiceCommand.STOP),
+            executed(ServiceCommand.STOP, ServiceCommand.START),
+        )
+    }
+
+    @Test
+    fun `a start never replaces a queued command`() {
+        // A stop is already waiting for the running restart; a start behind it
+        // would apply to a child the stop then removes anyway.
+        val state = planCommand(running(ServiceCommand.RESTART), ServiceCommand.STOP).state
+        val decision = planCommand(state, ServiceCommand.START)
+        assertEquals(CommandPlan.DROPPED, decision.plan)
+        assertEquals(ServiceCommand.STOP, decision.state.queued)
+        assertEquals(ServiceCommand.RESTART, decision.state.running)
+    }
+
+    @Test
+    fun `a start behind a queued destroy is dropped`() {
+        val state = planCommand(running(ServiceCommand.RESTART), ServiceCommand.DESTROY).state
+        assertEquals(
+            CommandPlan.DROPPED,
+            planCommand(state, ServiceCommand.START).plan,
+        )
+    }
+
+    @Test
+    fun `a start behind a running destroy is dropped`() {
+        val decision = planCommand(running(ServiceCommand.DESTROY), ServiceCommand.START)
+        assertEquals(CommandPlan.DROPPED, decision.plan)
     }
 
     @Test

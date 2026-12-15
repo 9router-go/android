@@ -56,6 +56,21 @@ class GatewayStartFailureTest {
         originalLibDir?.let { app.applicationInfo.nativeLibraryDir = it }
     }
 
+    /**
+     * Waits, bounded, for the command path to stop the service after the
+     * failed start. The start runs on a worker thread now, so the effects
+     * arrive asynchronously; a bounded wait keeps the assertion about the
+     * behaviour (the service stops itself and explains why) rather than
+     * about the timing.
+     */
+    private fun awaitStopBySelf() {
+        val deadline = System.currentTimeMillis() + 10_000
+        while (System.currentTimeMillis() < deadline) {
+            if (shadowOf(controller.get()).isStoppedBySelf) return
+            Thread.sleep(20)
+        }
+    }
+
     @Test
     fun `a missing bundled library fails the start instead of killing the service`() {
         val app = ApplicationProvider.getApplicationContext<Context>()
@@ -65,6 +80,14 @@ class GatewayStartFailureTest {
 
         // The defect's whole shape: the exception this used to throw out of.
         controller.get().onStartCommand(intent, 0, 1)
+
+        // A START now runs on the service's command path, which is a worker
+        // thread - that is the point of the path - so the stop this asserts
+        // is no longer synchronous with onStartCommand's return. The
+        // contract that changed is *when* the failed start stops the service,
+        // not *that* it does; both assertions below are unchanged and are
+        // waited for rather than relaxed.
+        awaitStopBySelf()
 
         assertTrue(
             "the service did not stop itself after the failed start",
