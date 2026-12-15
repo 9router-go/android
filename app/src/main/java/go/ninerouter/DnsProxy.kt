@@ -26,7 +26,16 @@ import java.net.SocketTimeoutException
  * This is the same work the gateway itself gets through `DNS_SERVERS`, except
  * that `cloudflared` is not this repo's binary and reads no such variable.
  */
-class DnsProxy(upstreams: List<InetSocketAddress>) {
+class DnsProxy(
+    upstreams: List<InetSocketAddress>,
+    /**
+     * The per-upstream budget, a constructor parameter so a test can shorten
+     * the four-second production default: a proxy pointed at a closed port is
+     * the one state worth pinning, and waiting four seconds to reach it is the
+     * only reason it was never pinned.
+     */
+    private val timeoutMs: Int = UPSTREAM_TIMEOUT_MS,
+) {
 
     /**
      * The resolvers this forwarder dials, replaced in place by [DnsProxies]
@@ -128,18 +137,40 @@ class DnsProxy(upstreams: List<InetSocketAddress>) {
      * is the one the framework prefers, and the rest are only reached when it
      * is unreachable — the case a phone on a captive network or a dead link
      * actually hits.
+     *
+     * When every upstream fails, one warning is written naming the last one
+     * tried and its throwable. The class doc promises exactly this diagnostic:
+     * a tunnel that dies on the SRV lookup was previously silent, because
+     * [ask] swallowed its timeouts and IO errors into `null` and the caller had
+     * nothing to report. `null` is still the answer — the forwarder has no
+     * reply to give — it is simply no longer the only thing it gives.
      */
-    private fun resolve(query: ByteArray): ByteArray? {
+    internal fun resolve(query: ByteArray): ByteArray? {
+        var lastFailed: Pair<InetSocketAddress, Throwable>? = null
         for (upstream in upstreams) {
-            val answer = ask(upstream, query)
-            if (answer != null) return answer
+            val attempt = ask(upstream, query)
+            attempt.answer?.let { return it }
+            attempt.failure?.let { lastFailed = upstream to it }
+        }
+        lastFailed?.let { (upstream, failure) ->
+            AppLog.w("DnsProxy", "no upstream answered; last tried $upstream", failure)
         }
         return null
     }
 
-    private fun ask(upstream: InetSocketAddress, query: ByteArray): ByteArray? {
+    /**
+     * One upstream's attempt: the answer it gave, or why there was none.
+     *
+     * The throwable travels rather than being logged per attempt, because an
+     * intermediate failure is expected — that is what the remaining upstreams
+     * are for — and one line per unreachable nameserver would be a burst on a
+     * captive network rather than a diagnosis.
+     */
+    private class Attempt(val answer: ByteArray?, val failure: Throwable?)
+
+    private fun ask(upstream: InetSocketAddress, query: ByteArray): Attempt {
         val socket = DatagramSocket().apply {
-            soTimeout = UPSTREAM_TIMEOUT_MS
+            soTimeout = timeoutMs
         }
         return try {
             socket.send(
@@ -156,12 +187,12 @@ class DnsProxy(upstreams: List<InetSocketAddress>) {
             // forwarder resolves — and cloudflared would then dial an address
             // an attacker chose. A valid resolver echoes the transaction id
             // and the question; anything else is not an answer to this query.
-            if (!dnsAnswerMatches(query, answer)) return null
-            answer
-        } catch (_: SocketTimeoutException) {
-            null
-        } catch (_: IOException) {
-            null
+            if (!dnsAnswerMatches(query, answer)) return Attempt(null, null)
+            Attempt(answer, null)
+        } catch (e: SocketTimeoutException) {
+            Attempt(null, e)
+        } catch (e: IOException) {
+            Attempt(null, e)
         } finally {
             socket.close()
         }
