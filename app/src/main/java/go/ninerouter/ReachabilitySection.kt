@@ -462,9 +462,13 @@ class ReachabilitySection(
                         }
                     }
                     is TunnelApiClient.Result.NeedsAction -> {
-                        if (r.actionUrl.isNotEmpty()) {
-                            host.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(r.actionUrl)))
-                        }
+                        // Through [offerAction], not a bare startActivity: this
+                        // coroutine's try has a finally and no catch, so an
+                        // actionUrl the phone cannot open escaped as a
+                        // throwable and took the process down. offerAction is
+                        // the same call the Cloudflare path already routes
+                        // through: one toast plus a guarded start.
+                        offerAction(r)
                         showTailscaleError(
                             if (r.actionUrl.contains("settings/features", ignoreCase = true)) {
                                 host.getString(R.string.tailscale_funnel_off)
