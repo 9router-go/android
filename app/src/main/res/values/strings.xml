@@ -260,9 +260,6 @@
     <string name="log_app_clear_title">Clear the app log?</string>
     <string name="log_app_clear_message">The file is emptied. A line that has not been exported or shared is gone for good — the app does not keep a copy.</string>
     <string name="log_refresh">Refresh</string>
-    <string name="log_export">Export as .txt</string>
-    <string name="log_share">Share</string>
-    <string name="log_clear">Clear log</string>
     <!-- Short labels for the bottom action bar on the Logs screen. The
          overflow-menu labels carry their verb ("Export as .txt"); the bar
          uses single words because three buttons in a row at 13sp leaves no
@@ -875,14 +872,6 @@
          The master switch rewrites the jailbreak config; the presets list is
          a read-only report of what the gateway offers. -->
 
-    <!-- Relay deployments and the top bar's Deploy Relay menu. -->
-    <string name="proxy_deploy_cloudflare">Cloudflare Relay</string>
-    <string name="proxy_deploy_vercel">Vercel Relay</string>
-    <string name="proxy_deploy_deno">Deno Relay</string>
-    <string name="proxy_deploy_netlify">Netlify Relay</string>
-    <string name="proxy_test_all">Test All</string>
-    <string name="proxy_add_pool">Add Proxy Pool</string>
-    <string name="proxy_batch_import">Batch Import</string>
     <!-- The relay type badge a deployed pool carries in its row. -->
 
     <!-- ── Proxy pool form ─────────────────────────────────────────────── -->
@@ -925,12 +914,6 @@
          One status card per CLI integration. The set of tools is whatever the
          gateway reports, so an unreadable answer is distinguished from a
          measured "no tools". -->
-    <!-- ── Quota Tracker upgrades ─────────────────────────────────────────
-         The per-connection card: provider + connection label, a token bar,
-         a request bar, the auto-ping switch, and the last error. -->
-    <string name="quota_tokens_label">Tokens</string>
-    <string name="quota_requests_label">Requests</string>
-    <string name="quota_auto_ping">Auto-ping</string>
     <!-- ── Token saver upgrades ───────────────────────────────────────────
          RTK gains a mode, an intensity, a test bench; Caveman gains a level,
          a language and its own test bench; Headroom gains start/stop and an
