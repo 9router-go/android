@@ -91,6 +91,12 @@ object AppLog {
      * written instead. The trade is retained history: the file holds up to
      * 512KB of lines the exact cap would have dropped, and the Logs screen
      * reads a 128KB tail either way.
+     * The cut starts at a line boundary: `raf.seek(keep)` lands wherever the
+     * byte count falls - inside a multi-byte character and almost certainly
+     * mid-line - so the surviving first line had no timestamp and its first
+     * bytes decoded as U+FFFD, which LogFilter's level chips then dropped as a
+     * line with no level. Advancing to the first 0x0A after the seek costs
+     * nothing: the bytes after it are read either way.
      */
     private fun trimIfNeeded(file: File) {
         val length = file.length()
@@ -103,9 +109,16 @@ object AppLog {
                 raf.seek(keep)
                 val bytes = ByteArray((length - keep).toInt())
                 raf.readFully(bytes)
+                val nl = bytes.indexOfFirst { it == 0x0A.toByte() }
+                // shortcut: a cut with no complete line after it is one line
+                // longer than the cap, and rewriting the file empty would
+                // destroy the only entry in it - leaving the file over cap is
+                // the recoverable outcome, and the next append trims again.
+                if (nl < 0 || nl == bytes.size - 1) return
+                val kept = bytes.copyOfRange(nl + 1, bytes.size)
                 raf.seek(0)
-                raf.write(bytes)
-                raf.setLength(bytes.size.toLong())
+                raf.write(kept)
+                raf.setLength(kept.size.toLong())
             }
         } catch (_: IOException) {
             // A trim that fails leaves a large file, which is the pre-existing
