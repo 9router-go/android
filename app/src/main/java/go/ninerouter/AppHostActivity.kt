@@ -534,6 +534,15 @@ class AppHostActivity : AppCompatActivity() {
 
     @Deprecated("onBackPressed is deprecated but the fragment path has no equivalent yet")
     override fun onBackPressed() {
+        // First branch, before anything else: the drawer. With it open, Back
+        // is the operator saying "close the drawer" - DrawerLayout does not
+        // consume back presses itself, so without this branch Back at Home
+        // raised the exit dialog over the open drawer and Back anywhere else
+        // finished the activity.
+        if (drawer.isDrawerOpen(GravityCompat.START)) {
+            drawer.closeDrawers()
+            return
+        }
         val dashboard = supportFragmentManager.findFragmentByTag(TAG_DASHBOARD) as? DashboardFragment
         if (dashboard != null && dashboard.isVisible) {
             if (dashboard.goBack()) return
