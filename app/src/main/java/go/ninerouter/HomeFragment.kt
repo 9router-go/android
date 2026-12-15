@@ -2389,6 +2389,10 @@ class HomeFragment : Fragment() {
      */
     private fun applyStatus(alive: Boolean) {
         if (!isAdded) return
+        // One config per tick, passed down: [renderAddresses] takes it as a
+        // parameter, so a second construction buys nothing and the poller's
+        // per-tick cost stays one SharedPreferences handle rather than five.
+        val config = GatewayConfig(requireContext())
         // The System rows come from the gateway over HTTP, so they can only be
         // read once it is listening. onViewCreated runs earlier than that on a
         // cold start, which is why the first attempt is expected to fail; the
@@ -2414,8 +2418,8 @@ class HomeFragment : Fragment() {
 // config change inside the interval still reads, because the rows show
 // the configured host and port.
         val hosts = listOf(
-            GatewayConfig(requireContext()).dashboardUrl().bareHost(),
-            GatewayConfig(requireContext()).reachableFromNetwork().bareHost(),
+            config.dashboardUrl().bareHost(),
+            config.reachableFromNetwork().bareHost(),
         ).joinToString("|")
         val configChanged = hosts != lastAddressHosts
         lastAddressHosts = hosts
@@ -2427,7 +2431,7 @@ class HomeFragment : Fragment() {
         // both, and only one of them is about the operator editing something.
         if (alive && shouldReadAddresses(nowMs, lastAddressReadAt, configChanged, edge)) {
             lastAddressReadAt = nowMs
-            renderAddresses(GatewayConfig(requireContext()))
+            renderAddresses(config)
         }
         if (edge) {
             loadSystemStats()
@@ -2454,7 +2458,7 @@ class HomeFragment : Fragment() {
             // renderAddresses would keep the stale rows; the gateway's own
             // reads now fail, which is why only the two local rows come back.
             lastAddressSignature = null
-            renderAddresses(GatewayConfig(requireContext()))
+            renderAddresses(config)
         }
 
         lastAlive = alive
@@ -2473,7 +2477,6 @@ class HomeFragment : Fragment() {
         runButton.setText(if (alive) R.string.action_restart else R.string.action_run)
         runButton.isEnabled = true
         stopButton.isEnabled = alive
-        val config = GatewayConfig(requireContext())
         // The hero card's uptime line. The start time is the service's, not
         // this screen's: the gateway outlives the fragment, and a screen that
         // began counting when it opened would show a long-running gateway as
