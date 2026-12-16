@@ -12,6 +12,7 @@ import okhttp3.RequestBody.Companion.asRequestBody
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.TimeUnit
 
 /**
  * Sends a sold gateway to its buyer over Telegram.
@@ -41,7 +42,22 @@ class TelegramClient(private val prefs: TelegramPrefs) {
         }
     }
 
-    private val client = OkHttpClient()
+    /**
+     * OkHttp's own budgets, sized for what this client actually sends: a
+     * backup document is a large body to write over a phone's connection and
+     * Telegram's answer can be slow under load.
+     *
+     * The defaults (a 10s read and write budget, no whole-call limit) abandon
+     * a send whose body is still streaming or whose answer has not landed in
+     * 10 seconds — an abandoned send is reported as a plain failure over a
+     * message Telegram may still deliver, so the budgets have to outlive a
+     * real upload rather than the API's convenient defaults.
+     */
+    private val client = OkHttpClient.Builder()
+        .callTimeout(CALL_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        .writeTimeout(WRITE_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        .readTimeout(READ_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        .build()
 
     /**
      * Sends [file] with [caption] to the configured chat.
@@ -148,6 +164,38 @@ class TelegramClient(private val prefs: TelegramPrefs) {
     }
 
     companion object {
+        /**
+         * The budget for one whole Telegram call.
+         *
+         * A backup document is the largest body a sale produces, and the send
+         * that carries it is one call: a write that may take minutes on a
+         * phone's connection, plus the time Telegram spends accepting it. The
+         * default client sets no whole-call limit, so nothing here invents a
+         * cancellation of its own — the bound exists so an actually hung call
+         * ends and is reported as a timeout rather than held forever.
+         */
+        private const val CALL_TIMEOUT_SECONDS = 300L
+
+        /**
+         * The budget for one stalled socket write.
+         *
+         * Streaming a multipart body writes in bursts; a 10-second default
+         * fires on a stalled mobile link mid-upload and abandons the send
+         * over a backup Telegram never received. Sized to outlive one stalled
+         * segment of a large upload, not the whole transfer.
+         */
+        private const val WRITE_TIMEOUT_SECONDS = 60L
+
+        /**
+         * The budget for Telegram's answer.
+         *
+         * The Bot API does not answer a document send instantly — it accepts,
+         * processes and files it — and the 10-second default aborts a large
+         * send whose answer is merely slow, reporting a failure over a
+         * message that still reached the buyer.
+         */
+        private const val READ_TIMEOUT_SECONDS = 60L
+
         /**
          * The production endpoint. Tests point this at a local server so no
          * message ever leaves the device under test.

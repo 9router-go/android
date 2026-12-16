@@ -54,8 +54,15 @@ class TelegramClientTest {
     private var acceptLoop = true
     private lateinit var executor: ExecutorService
 
+    /**
+     * How long the slow-answer listener holds Telegram's reply: past OkHttp's
+     * 10-second default read timeout, so the send under test can only pass by
+     * outliving that budget.
+     */
+    private val pastDefaultReadTimeoutMs = 11_000L
+
     /** Answers every request with [reply] and status [code]. */
-    private fun serve(code: Int, reply: String) {
+    private fun serve(code: Int, reply: String, delayMs: Long = 0) {
         // No-op the first time; safe afterwards. A second listener is only
         // needed by the refusal test, which must not reuse the accept thread
         // the previous server already closed.
@@ -71,17 +78,26 @@ class TelegramClientTest {
                     return@execute
                 }
                 conn.use { sock ->
-                    readRequest(sock)
-                    val out = sock.getOutputStream()
-                    val bytes = reply.toByteArray()
-                    out.write(
-                        ("HTTP/1.1 $code ${if (code == 200) "OK" else "Bad Request"}\r\n" +
-                            "Content-Type: application/json\r\n" +
-                            "Content-Length: ${bytes.size}\r\n" +
-                            "Connection: close\r\n\r\n").toByteArray(),
-                    )
-                    out.write(bytes)
-                    out.flush()
+                    try {
+                        readRequest(sock)
+                        // Hold the answer before responding: the slow-answer
+                        // test needs the reply to land after OkHttp's default
+                        // read budget has already expired.
+                        if (delayMs > 0) Thread.sleep(delayMs)
+                        val out = sock.getOutputStream()
+                        val bytes = reply.toByteArray()
+                        out.write(
+                            ("HTTP/1.1 $code ${if (code == 200) "OK" else "Bad Request"}\r\n" +
+                                "Content-Type: application/json\r\n" +
+                                "Content-Length: ${bytes.size}\r\n" +
+                                "Connection: close\r\n\r\n").toByteArray(),
+                        )
+                        out.write(bytes)
+                        out.flush()
+                    } catch (_: Exception) {
+                        // The client hung up first — its own timeout fired —
+                        // so there is no socket left to answer on.
+                    }
                 }
             }
         }
@@ -237,6 +253,36 @@ class TelegramClientTest {
         val result = TelegramClient(prefs).sendMessage("Gateway 1\nkey")
 
         assertTrue("an unreachable endpoint must fail the send", result is TelegramClient.Result.Failed)
+    }
+
+    /**
+     * A document upload finishes at Telegram's pace, not at OkHttp's default
+     * 10-second read budget. A backup a sale hands over is a large body to
+     * write and the answer can be slow — the default read budget abandons a
+     * call whose response has not landed in 10 seconds and the send is
+     * reported as a plain failure over a message Telegram may still deliver.
+     * [TelegramClient]'s own budgets are sized for the upload, so a slow
+     * answer completes instead.
+     */
+    @Test
+    fun `a slow document upload is not abandoned at the default read timeout`() = runBlocking {
+        // The listener drains the whole upload, then holds the answer past
+        // OkHttp's default 10s read budget before responding at all.
+        serve(
+            code = 200,
+            reply = """{"ok":true,"result":{"message_id":7}}""",
+            delayMs = pastDefaultReadTimeoutMs,
+        )
+
+        val result = TelegramClient(prefs).sendDocument(
+            backupFile(),
+            "Backup of instance 1 on :20131 (3 KB)",
+        )
+
+        assertTrue(
+            "a slow answer must not abandon the send — the default read budget would report Failed here",
+            result is TelegramClient.Result.Sent,
+        )
     }
 
     /**
