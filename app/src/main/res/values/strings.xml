@@ -1007,6 +1007,7 @@
     <string name="changelog_close">Close</string>
     <!-- Donate modal (mirrors the dashboard TopBar Donate modal) -->
     <string name="donate_title">Support 9router-go</string>
+    <string name="donate_close">Close</string>
     <string name="donate_body">9router-go is a fast, lightweight and open-source high-throughput AI gateway in Go. If 9router-go saves you time and tokens, consider supporting the project!</string>
     <string name="donate_repo_title">GitHub Repository</string>
     <string name="donate_repo_sub">Star &amp; contribute on GitHub</string>
