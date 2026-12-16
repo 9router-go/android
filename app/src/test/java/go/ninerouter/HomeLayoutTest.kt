@@ -10,6 +10,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.android.controller.ActivityController
 import go.ninerouter.app.R
 import org.junit.Assert.assertEquals
 import android.os.Looper
@@ -45,7 +46,7 @@ class HomeLayoutTest {
      * rest of the configuration card: an inflation alone cannot see them, and
      * the claim under test is what those rows say.
      */
-    private fun <T> withHome(body: (View, HomeFragment) -> T): T {
+    private fun <T> withHome(body: (View, HomeFragment, ActivityController<androidx.fragment.app.FragmentActivity>) -> T): T {
         // The fragment's load stack runs through ApiClient, whose base URL
         // comes from GatewayConfig. Unpinned it is 127.0.0.1:20130 - the
         // developer's own gateway - so the suite would paint production keys
@@ -65,7 +66,7 @@ class HomeLayoutTest {
             .add(android.R.id.content, fragment, "home")
             .commitNowAllowingStateLoss()
         val root = fragment.requireView()
-        val result = body(root, fragment)
+        val result = body(root, fragment, controller)
         controller.pause().stop().destroy()
         return result
     }
@@ -328,6 +329,38 @@ class HomeLayoutTest {
     }
 
     /**
+     * The configuration card's fold survives a rotation the way the operator
+     * left it.
+     *
+     * The fold is the operator's only action on this card, and a rotation
+     * rebuilds the view from the layout's GONE default: without a round-trip
+     * through the saved state the card closes itself and the chevron points
+     * down over rows the operator left open. The rotation is produced by
+     * `recreate()`, the destroy-plus-save-state cycle the device performs.
+     */
+    @Test
+    fun `an open configuration card stays open across a rotation`() {
+        withHome { _, fragment, controller ->
+            fragment.requireView().findViewById<View>(R.id.active_config_header).performClick()
+            assertEquals(
+                "the header tap did not open the configuration card",
+                View.VISIBLE,
+                fragment.requireView().findViewById<View>(R.id.active_config_body).visibility,
+            )
+            controller.recreate()
+            controller.get().supportFragmentManager.executePendingTransactions()
+            val restored = controller.get().supportFragmentManager
+                .findFragmentByTag("home") as? HomeFragment
+            check(restored != null) { "Home did not survive the rotation" }
+            assertEquals(
+                "the open configuration card closed on rotation",
+                View.VISIBLE,
+                restored.requireView().findViewById<View>(R.id.active_config_body).visibility,
+            )
+        }
+    }
+
+    /**
      * The CLI Tools card sits under the addresses, carrying the row list the
      * gateway's answer fills.
      *
@@ -374,7 +407,7 @@ class HomeLayoutTest {
      */
     @Test
     fun `the cli tools card names its empty state`() {
-        withHome { root, fragment ->
+        withHome { root, fragment, _ ->
             val empty = root.findViewById<TextView>(R.id.cli_tools_empty)
             check(empty != null) { "the CLI tools card has no empty state" }
             check(empty.visibility == View.GONE) {
@@ -443,7 +476,7 @@ class HomeLayoutTest {
      */
     @Test
     fun `the address row is a focusable labelled copy control`() {
-        withHome { root, fragment ->
+        withHome { root, fragment, _ ->
             val list = root.findViewById<LinearLayout>(R.id.address_list)
             fragment.renderAddressesForTest(GatewayConfig(root.context))
             // The renderer's publisher read posts the rows from a coroutine,
@@ -487,7 +520,7 @@ class HomeLayoutTest {
      */
     @Test
     fun `the credential vault status sits in the configuration card and names both states`() {
-        val painted = withHome { root, fragment ->
+        val painted = withHome { root, fragment, _ ->
             val list = root.findViewById<LinearLayout>(R.id.active_config_list)
             check(root.findViewById<View>(R.id.active_config_body) != null) {
                 "the configuration card is gone, so a vault row has nowhere to sit"
@@ -620,7 +653,7 @@ class HomeLayoutTest {
      */
     @Test
     fun `a proxy pool row paints the gateway's test answer`() {
-        withHome { root, fragment ->
+        withHome { root, fragment, _ ->
             fragment.renderProxyPoolsForTest(
                 listOf(
                     ProxyPool(
@@ -676,7 +709,7 @@ class HomeLayoutTest {
      */
     @Test
     fun `the theme row prints its label, not the stored key`() {
-        val painted = withHome { root, fragment ->
+        val painted = withHome { root, fragment, _ ->
             // The stored mode is the key; the row has to label it.
             ThemeController(RuntimeEnvironment.getApplication()).mode =
                 ThemeController.MODE_DARK
