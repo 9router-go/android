@@ -254,10 +254,31 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
             "platforms;android-34" "build-tools;34.0.0" > /dev/null
 
+      # The same ~20 MB asset ci.yml downloads, one per channel. Here the tag is
+      # already resolved - it arrives in the matrix - so the key names it
+      # directly instead of hashing the file only the pull_request path reads.
+      # The library alone, for the reason ci.yml names: the directory also holds
+      # libcloudflared.so, which this job rebuilds from source.
+      - name: Cache the gateway binary
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: app/src/main/jniLibs/arm64-v8a/lib9router.so
+          key: gateway-${{ runner.os }}-${{ matrix.tag }}-${{ hashFiles('scripts/fetch-gateway.sh') }}
+
       - name: Fetch the gateway
         env:
           TAG: ${{ matrix.tag }}
-        run: GATEWAY_VERSION="$TAG" bash scripts/fetch-gateway.sh
+        run: |
+          set -euo pipefail
+          LIB="app/src/main/jniLibs/arm64-v8a/lib9router.so"
+          if [ -f "$LIB" ]; then
+            # Restored under the key above, which names this tag: the asset is
+            # this release's binary, already verified when it was first fetched.
+            printf '%s\n' "${TAG#v}" > gateway-version.txt
+            echo "restored the gateway library for $TAG from cache; skipping the download"
+          else
+            GATEWAY_VERSION="$TAG" bash scripts/fetch-gateway.sh
+          fi
 
       - name: Build the bundled cloudflared
         run: bash scripts/build-cloudflared.sh
