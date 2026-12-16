@@ -97,10 +97,12 @@ object LogExport {
      * after this process may have moved on; the provider grant is per-URI and
      * scoped to the log-export directory, so the original file is never
      * exposed. The copy also carries the export name, which is what the
-     * receiver shows.
+     * receiver shows. The cache keeps just this export's pair: the copies
+     * an earlier export wrote are deleted when a new one starts.
      */
     fun uriFor(context: Context, source: Source): Uri {
         val dir = File(context.cacheDir, SHARE_DIR).apply { mkdirs() }
+        pruneOlderExports(dir, source.name)
         val target = File(dir, source.name)
         target.outputStream().use { output -> copyRedacted(source.file, output) }
         return FileProvider.getUriForFile(
@@ -109,6 +111,25 @@ object LogExport {
             target,
         )
     }
+
+    /**
+     * Drops the copies an earlier export left in [dir].
+     *
+     * A handed-out content:// grant only needs the file it names while the
+     * share is live, so a previous pair stops being needed the moment this
+     * export replaces it. Only other stamps go: the second call of one
+     * share must keep the file its first call already wrote.
+     */
+    private fun pruneOlderExports(dir: File, currentName: String) {
+        val stamp = exportStamp(currentName)
+        dir.listFiles()?.forEach { old ->
+            if (old.isFile && exportStamp(old.name) != stamp) old.delete()
+        }
+    }
+
+    /** The stamp embedded in an export name, e.g. `20261127-081500`. */
+    private fun exportStamp(name: String): String =
+        name.removePrefix("$PREFIX-").removeSuffix(".txt").substringAfter('-')
 
     /** True when this build can write to Downloads without a permission. */
     val downloadsWritable: Boolean
