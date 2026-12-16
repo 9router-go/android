@@ -533,3 +533,65 @@ if [ "$tested_fail" != 0 ]; then
   exit 1
 fi
 echo "the summary names the installed APK when the build was refused or skipped"
+
+# --- the help output is the whole header, not a line range -------------------
+# -h answered with `sed -n '2,16p' "$0"`: a hardcoded range over the script's
+# own header comment. The block is exactly the length the range assumes today,
+# so an edit that adds a usage line - a new option, one more explanation -
+# silently truncates the help or prints a line of the wrong comment, and
+# nothing tests the output. The block is marked with sentinels and printed
+# between them, the same pattern the predicates above are read with.
+#
+# The fixture is the edit the range cannot survive: a copy of the script with
+# one usage line added, whose --help must still answer with the whole header.
+help_fail=0
+
+FIXDIR="$(mktemp -d "${TMPDIR:-/tmp}/help-copy.XXXXXX")"
+mkdir -p "$FIXDIR/scripts"
+# The insert lands inside the usage block, under the option list: the edit a
+# new option makes.
+sed '/^#   bash scripts\/verify-device\.sh/a #                                 [--wait] wait for readiness' \
+    "$VERIFY" > "$FIXDIR/scripts/verify-device.sh"
+
+# What --help answered on the edited copy.
+GOT="$(bash "$FIXDIR/scripts/verify-device.sh" --help)"
+# The copy's whole header: every comment line after the shebang, the sentinels
+# excluded the way --help's extraction excludes them, prefixes stripped.
+WANT="$(awk '/^#!/{next}
+             /^[[:space:]]*# >>> help$/{next}
+             /^[[:space:]]*# <<< help$/{next}
+             /^#/{print}
+             /^[^#]/{exit}' "$FIXDIR/scripts/verify-device.sh" | sed 's/^# \{0,1\}//')"
+
+if [ "$GOT" != "$WANT" ]; then
+  echo "one added usage line changed --help; it printed:" >&2
+  printf '%s\n' "$GOT" >&2
+  echo "while the header reads:" >&2
+  printf '%s\n' "$WANT" >&2
+  help_fail=1
+else
+  echo "help prints the whole header on a copy with an added usage line"
+fi
+
+# The block itself is marked, and the shipped script answers with exactly it.
+HELP_BLOCK="$(awk '/^[[:space:]]*# >>> help$/{seen=1;next}
+                    /^[[:space:]]*# <<< help$/{seen=0}
+                    seen' "$VERIFY")"
+if [ -z "$HELP_BLOCK" ]; then
+  echo "no # >>> help block in $VERIFY" >&2
+  exit 1
+fi
+if [ "$(bash "$VERIFY" --help)" != "$(printf '%s\n' "$HELP_BLOCK" | sed 's/^# \{0,1\}//')" ]; then
+  echo "--help does not print the block between the sentinels" >&2
+  help_fail=1
+else
+  echo "--help prints the block between the sentinels"
+fi
+
+rm -rf "$FIXDIR"
+
+if [ "$help_fail" != 0 ]; then
+  echo "help output regression" >&2
+  exit 1
+fi
+echo "the help output is the whole header, not a line range"
