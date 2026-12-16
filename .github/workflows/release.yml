@@ -72,6 +72,15 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
+          # Unauthenticated api.github.com answers 60 requests per hour per
+          # egress IP, a limit GitHub Actions runners share with every other
+          # tenant's jobs, so the calls below carry the step's GH_TOKEN when it
+          # is present and fall back to an unauthenticated request when it is
+          # not.
+          AUTH=()
+          if [ -n "${GH_TOKEN:-}" ]; then
+            AUTH=(-H "Authorization: Bearer $GH_TOKEN")
+          fi
           # The explicit input wins; a scheduled or non-interactive run covers
           # both channels. A manual run on one channel releases only that one.
           if [ -n "${{ inputs.channel || '' }}" ]; then
@@ -146,7 +155,7 @@ jobs:
             # ever resolved a tag - a release job that had never once run.
             # scripts/test-release-tag-sort.sh runs the program between the
             # markers against a fixture in CI.
-            TAGS=$(curl -fsSL "https://api.github.com/repos/luqman-v1/9router-go/releases?per_page=100" \
+            TAGS=$(curl -fsSL "${AUTH[@]}" "https://api.github.com/repos/luqman-v1/9router-go/releases?per_page=100" \
               | jq -r --arg c "$CHANNELS" '
                   # >>> tag-selector
                   [ .[]
@@ -196,7 +205,7 @@ jobs:
             # mounted filesystem can surface that as 23. The status is what
             # the branch below actually means by "already published".
             STATUS=$(curl -sS -o /dev/null -w "%{http_code}" \
-                 -H "Authorization: Bearer $GH_TOKEN" \
+                 "${AUTH[@]}" \
                  "https://api.github.com/repos/${{ github.repository }}/releases/tags/$TAG" || echo 000)
             if [ "$STATUS" = "200" ]; then
               PUBLISH=false
