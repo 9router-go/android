@@ -60,6 +60,7 @@ object GatewayNotification {
         return NotificationCompat.Builder(context, CHANNEL_ID)
             .setContentTitle(context.getString(R.string.app_name))
             .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setSmallIcon(R.drawable.ic_stat_brand)
             .setOngoing(true)
             .setOnlyAlertOnce(true)

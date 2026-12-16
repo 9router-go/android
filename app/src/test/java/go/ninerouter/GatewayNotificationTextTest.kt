@@ -6,6 +6,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /**
@@ -69,5 +70,37 @@ class GatewayNotificationTextTest {
 
         assertEquals("Gateway starting…", text)
         assertEquals("Gateway starting…", notification.extras.getCharSequence(android.app.Notification.EXTRA_TEXT))
+    }
+
+    /**
+     * The state line wraps instead of being clipped to one row in the shade.
+     *
+     * The bind/restarting sentence is longer than one row at the shade's
+     * collapsed width, and `setContentText` alone truncates it with nothing
+     * saying what was cut — the sentence is the operator's only account of
+     * why the tunnels went down. `BigTextStyle` is what buys the expanded
+     * form; the channel is IMPORTANCE_LOW, so the style changes no alert
+     * behaviour. Without it the extras carry no big text at all, which is
+     * also what makes this test fail on the plain `setContentText` build.
+     */
+    @Test
+    fun `a long state line survives the shade`() {
+        val text = context.getString(R.string.gateway_restarting)
+        val notification = GatewayNotification.build(
+            context,
+            text,
+            GatewayNotification.contentIntent(context),
+            GatewayNotification.stopIntent(context),
+        )
+
+        assertEquals(
+            "the state line is clipped to one row in the shade without a BigTextStyle",
+            text,
+            shadowOf(notification).bigText,
+        )
+        assertEquals(
+            "android.app.Notification\$BigTextStyle",
+            notification.extras.getString(android.app.Notification.EXTRA_TEMPLATE),
+        )
     }
 }
