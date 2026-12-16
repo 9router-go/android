@@ -1,5 +1,12 @@
 package go.ninerouter.app
 
+import androidx.appcompat.view.ContextThemeWrapper
+import go.ninerouter.app.R
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.Executors
+import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -8,6 +15,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 /**
@@ -390,6 +398,88 @@ class DashboardUsageApiTest {
         assertTrue(rows.isEmpty())
     }
 
+
+    // ── request details: the read this app makes for the Details card ────
+
+    /**
+     * The request-details read encodes its period the way every sibling does.
+     *
+     * `compressionUrl` and `usageStatsUrl` route the period through
+     * [DashboardApi.urlEnc]; this one interpolated it raw, so a label
+     * carrying `&` reached the gateway as a shorter period plus a query
+     * parameter nobody asked for — the window silently narrowed to the
+     * text before the `&`. A `+` survives the transport as itself, which a
+     * query parser reads back as a space, so that label narrowed too. The
+     * request lines are read off a loopback socket because it is the only
+     * place the defect is observable: OkHttp percent-encodes a space on
+     * its way out, so a URL-string assertion alone would pass on the
+     * broken code for a period with a space.
+     */
+    @Test
+    fun `request details percent-encodes its period`() = runBlocking {
+        val seen = ConcurrentLinkedQueue<String>()
+        val pool = Executors.newSingleThreadExecutor()
+        val server = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))
+        pool.execute {
+            while (true) {
+                val conn = try {
+                    server.accept()
+                } catch (_: Exception) {
+                    return@execute
+                }
+                conn.use { sock ->
+                    val reader = sock.getInputStream().bufferedReader()
+                    val requestLine = reader.readLine() ?: ""
+                    seen.add(requestLine)
+                    while (true) if (reader.readLine().isNullOrEmpty()) break
+                    val bytes = "{\"requests\":[]}".toByteArray()
+                    sock.getOutputStream().write(
+                        ("HTTP/1.1 200 X\r\n" +
+                            "Content-Type: application/json\r\n" +
+                            "Content-Length: ${bytes.size}\r\n" +
+                            "Connection: close\r\n\r\n").toByteArray() + bytes,
+                    )
+                }
+            }
+        }
+        val app: android.content.Context = RuntimeEnvironment.getApplication()
+        GatewayConfig(app).apply {
+            host = "127.0.0.1"
+            port = server.localPort.toString()
+        }
+        try {
+            // Both labels ride the same read the Details card makes; the
+            // second is the one the raw interpolation breaks on, because
+            // the transport keeps `&` and `+` exactly as written.
+            DashboardApi(themedContext()).usageRequestDetailsRead(period = "24 h")
+            DashboardApi(themedContext()).usageRequestDetailsRead(period = "7d&x=1")
+        } finally {
+            GatewayConfig(app).apply {
+                host = GatewayConfig.DEFAULT_HOST
+                port = GatewayConfig.DEFAULT_PORT.toString()
+            }
+            server.close()
+            pool.shutdownNow()
+        }
+
+        val deadline = System.currentTimeMillis() + 5_000
+        while (seen.size < 2 && System.currentTimeMillis() < deadline) Thread.sleep(5)
+        val lines = seen.toList()
+        assertEquals("both reads must reach the gateway: $lines", 2, lines.size)
+        assertEquals(
+            "GET /api/usage/request-details?period=24%20h&limit=20&offset=0 HTTP/1.1",
+            lines[0],
+        )
+        assertEquals(
+            "GET /api/usage/request-details?period=7d%26x%3D1&limit=20&offset=0 HTTP/1.1",
+            lines[1],
+        )
+    }
+
+    private fun themedContext() = ContextThemeWrapper(
+        RuntimeEnvironment.getApplication(),
+        R.style.AppTheme,
+    )
 
     // ── helpers ─────────────────────────────────────────────────────────
 
