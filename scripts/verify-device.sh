@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# >>> help
 # Proves the packaged APK works on a real device: installs it, starts the host,
 # and checks the four things only a device can show - the child process, its
 # listener, the foreground service, and a clean crash buffer.
@@ -14,6 +15,7 @@
 #
 # Requires exactly one device: a multi-device `adb` answers to the wrong one.
 # `--serial` names it; `ANDROID_SERIAL` sets the same thing the way adb reads it.
+# <<< help
 set -euo pipefail
 
 PKG="go.ninerouter.app"
@@ -33,7 +35,7 @@ while [ $# -gt 0 ]; do
     --serial)     SERIAL="$2"; shift 2 ;;
     --no-install) INSTALL=0; shift ;;
     --keep)       KEEP=1; shift ;;
-    -h|--help)    sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help)    awk '/^[[:space:]]*# >>> help$/{seen=1;next} /^[[:space:]]*# <<< help$/{seen=0} seen' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
 done
