@@ -113,7 +113,7 @@ class ChangelogDialog : DialogFragment() {
                         if (md == null) {
                             loading.visibility = View.GONE
                             errorView.visibility = View.VISIBLE
-                            errorText.text = "The gateway did not answer, and no cached copy is on this phone."
+                            errorText.text = getString(R.string.changelog_error_offline)
                         } else {
                             loading.visibility = View.GONE
                             render(md)

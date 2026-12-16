@@ -1,15 +1,19 @@
 package go.ninerouter.app
 
+import android.os.Looper
+import android.webkit.WebView
 import android.widget.Button
 import android.widget.EditText
 import android.widget.TextView
 import androidx.fragment.app.FragmentActivity
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /**
@@ -68,5 +72,38 @@ class ChangelogDialogTest {
         check(count.visibility == android.view.View.GONE) {
             "retry must retire the counter with the box"
         }
+    }
+
+    @Test
+    fun `the changelog error line is the resource`() {
+        GatewayConfig(RuntimeEnvironment.getApplication()).apply {
+            host = "127.0.0.1"
+            port = "1"
+        }
+
+        val controller = Robolectric.buildActivity(FragmentActivity::class.java).setup()
+        val dialog = ChangelogDialog()
+        controller.get().supportFragmentManager.beginTransaction()
+            .add(android.R.id.content, dialog, "changelog")
+            .commitNowAllowingStateLoss()
+
+        val view = dialog.requireView()
+        val errorText = view.findViewById<TextView>(R.id.changelog_error_text)
+        val web = view.findViewById<WebView>(R.id.changelog_webview)
+
+        // The null-markdown path, driven the way the page completes it: the
+        // page finishes with nothing fetched yet, so the fetch runs against
+        // the dead port and the gateway answers nothing.
+        web.webViewClient.onPageFinished(web, "data:text/html")
+        repeat(20) {
+            shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(25)
+        }
+
+        assertEquals(
+            "the offline line must come from resources, not a Kotlin literal",
+            RuntimeEnvironment.getApplication().getString(R.string.changelog_error_offline),
+            errorText.text.toString(),
+        )
     }
 }
