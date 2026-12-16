@@ -137,6 +137,30 @@ jobs:
       # against that instead. The newest upstream tag is still read and
       # reported, so drift between the two is visible rather than silent.
       # main keeps resolving: its pushes are what validate the newest tag.
+
+      # The ~20 MB gateway asset is downloaded on every run, and a re-run of
+      # the same commit downloads it again byte for byte unchanged. It is
+      # content-addressed by tag - scripts/fetch-gateway.sh verifies the
+      # SHA256SUMS.txt published beside it - so it caches the way the
+      # Robolectric jar above already does.
+      #
+      # Scoped to the pull_request event because that is the one path whose
+      # version is known before the download: the pin in gradle.properties. A
+      # push resolves the newest upstream tag, so an entry a push wrote under
+      # this pin-derived key would be another version's asset, and the next
+      # pull_request build would ship it. The library is named alone rather
+      # than its directory because the directory also holds libcloudflared.so,
+      # which every run rebuilds from source and a restored copy would outlive.
+      # No restore-keys either: a prefix match could hand back an asset from a
+      # different pin, and nothing in this path can tell one gateway release
+      # from another, so a miss is a download rather than a wrong binary.
+      - name: Cache the gateway binary
+        if: github.event_name == 'pull_request'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: app/src/main/jniLibs/arm64-v8a/lib9router.so
+          key: gateway-${{ runner.os }}-${{ hashFiles('gradle.properties') }}-${{ hashFiles('scripts/fetch-gateway.sh') }}
+
       - name: Resolve the gateway version
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -163,7 +187,19 @@ jobs:
               echo "::notice::newest upstream gateway is $NEWEST, this PR pins v$PIN (gradle.properties)"
               echo "note: newest upstream is $NEWEST, this build tests v$PIN"
             fi
-            GATEWAY_VERSION="v$PIN" bash scripts/fetch-gateway.sh
+            # The cache step above restores this library under a key hashed on
+            # the gradle.properties this branch just read the pin from, so a
+            # restored file is this version's asset: the download, its checksum
+            # file and the sha256 pass are work already done for this tag. The
+            # version file is still written, because the build reads the tag off
+            # it and the restore brings no such file.
+            LIB="app/src/main/jniLibs/arm64-v8a/lib9router.so"
+            if [ -f "$LIB" ]; then
+              printf '%s\n' "$PIN" > gateway-version.txt
+              echo "restored the gateway library from cache; skipping the download"
+            else
+              GATEWAY_VERSION="v$PIN" bash scripts/fetch-gateway.sh
+            fi
             echo "gateway $(cat gateway-version.txt) (pinned)"
           else
             bash scripts/fetch-gateway.sh
