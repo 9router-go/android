@@ -138,7 +138,13 @@ class DataDirStore(context: Context) {
             // gateway: restoring a saved location re-reads the row that is
             // already there, and taking the active mark off the operator's
             // current choice is the opposite of what that gesture means.
-            if (activate && !existing.active) setActive(existing.id)
+            // An already-active row is stamped too: the rows are listed
+            // most-recently-used, and a re-pick by an operator who tapped a
+            // folder that is already in use is still "use this one" - without
+            // the stamp the gesture is invisible and their last choice sinks.
+            // setActive is idempotent for the active mark, so the row being
+            // active is not a reason to skip it.
+            if (activate) setActive(existing.id)
             return existing.copy(active = existing.active || activate)
         }
 

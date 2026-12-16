@@ -196,6 +196,28 @@ class DataDirStoreTest {
     }
 
     @Test
+    fun `re-picking a listed folder moves its lastUsedAt`() {
+        val store = store()
+        val added = store.add(label = "Documents", path = "/tmp/documents", isContentUri = false)
+        // The first use of the row, held at a synthetic time: the real clock
+        // is already far past it, so the re-pick below has room to move the
+        // stamp without a sleep in the test.
+        store.setActive(added.id, now = 1_000L)
+
+        // The path is listed and already active, so the earlier "activate if
+        // it was not" path does nothing - a re-pick by an operator who tapped
+        // a folder that is already in use is still "use this one", and the
+        // rows are ordered most-recently-used, so a folder just re-chosen
+        // cannot keep the stamp of its first selection.
+        val beforeRepick = System.currentTimeMillis()
+        store.add(label = "Documents", path = "/tmp/documents", isContentUri = false)
+
+        val stamp = store.entries().single().lastUsedAt
+        assertTrue("expected the stamp to move off the first use", stamp > 1_000L)
+        assertTrue("expected the stamp to be the re-pick, not an older moment", stamp >= beforeRepick)
+    }
+
+    @Test
     fun `selecting a different entry leaves the previous stamp where it was`() {
         val store = store()
         val first = store.add(label = "first", path = "/tmp/first", isContentUri = false)
