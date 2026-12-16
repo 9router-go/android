@@ -19,6 +19,11 @@ jobs:
   build:
     name: Build and test
     runs-on: ubuntu-latest
+    # 45 minutes: this job installs the SDK, builds cloudflared from source
+    # and runs four Gradle passes - the measured worst case plus headroom. A
+    # hung step (the `yes | sdkmanager` bootstrap) should red the run here,
+    # not squat on the runner for GitHub's 360-minute default.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
 

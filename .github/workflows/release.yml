@@ -64,6 +64,11 @@ jobs:
   resolve:
     name: Resolve both channels' newest gateway tags
     runs-on: ubuntu-latest
+    # 60 minutes: the release chain's heavy job builds cloudflared from source,
+    # decodes the keystore and runs Gradle twice; resolve and publish are
+    # leaner but carry the same bound so no step in a release runs unbounded
+    # against GitHub's 360-minute default.
+    timeout-minutes: 60
     outputs:
       matrix: ${{ steps.resolve.outputs.matrix }}
     steps:
@@ -222,6 +227,7 @@ jobs:
     name: Build ${{ matrix.tag }}
     needs: resolve
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -424,6 +430,7 @@ jobs:
     name: Publish ${{ matrix.tag }}
     needs: [resolve, build]
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     # The write lives here and nowhere else: create/edit releases and delete
     # stale assets are this job's whole purpose. resolve and build stay
     # read-only (see the workflow-level block).
