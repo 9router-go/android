@@ -2577,12 +2577,14 @@ class HomeFragment : Fragment() {
             ""
         }
     }
-    /** "3h 42m", the reference screen's own format. Days are not spelled out. */
+    /** "1d 3h" once a day is up, "3h 42m" between an hour and a day. */
     private fun formatUptime(ms: Long): String {
         val total = ms / 1000
-        val h = total / 3600
+        val d = total / 86400
+        val h = (total % 86400) / 3600
         val m = (total % 3600) / 60
         return when {
+            d > 0 -> getString(R.string.hero_uptime_days, d, h)
             h > 0 -> getString(R.string.hero_uptime_hours, h, m)
             m > 0 -> getString(R.string.hero_uptime_minutes, m)
             else -> getString(R.string.hero_uptime_seconds, total)
@@ -2593,6 +2595,7 @@ class HomeFragment : Fragment() {
      * [renderActiveConfigForTest] exists for. */
     internal fun renderAddressesForTest(config: GatewayConfig) = renderAddresses(config)
     internal fun applyStatusForTest(alive: Boolean) = applyStatus(alive)
+    internal fun formatUptimeForTest(ms: Long) = formatUptime(ms)
 
     /**
      * Fills the address card: this device, the LAN, then whatever a connector
