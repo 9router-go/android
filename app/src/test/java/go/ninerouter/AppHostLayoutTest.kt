@@ -128,26 +128,25 @@ class AppHostLayoutTest {
     @Test
     fun `the dashboard page rows are not in the menu`() {
         val titles = drawerTitles(drawerView())
+        // The rows' strings are deleted as dead weight, so the guard pins the
+        // removed titles directly - a row that comes back must not reuse one.
         for (gone in listOf(
-            R.string.nav_api_keys,
-            R.string.nav_providers,
-            R.string.nav_combos,
-            R.string.nav_usage,
-            R.string.nav_quota,
-            R.string.nav_token_saver,
-            R.string.nav_security,
-            R.string.nav_persona,
-            R.string.nav_plans,
-            R.string.nav_media,
-            R.string.nav_proxy_pools,
-            R.string.nav_skills,
-            R.string.nav_console_log,
-            R.string.nav_cli_tools,
+            "API Keys",
+            "Providers",
+            "Usage",
+            "Quota Tracker",
+            "Combos",
+            "Token Saver",
+            "Security",
+            "Persona",
+            "Plans",
+            "Media Providers",
+            "Proxy Pools",
+            "Skills",
+            "Console Log",
+            "CLI Tools",
         )) {
-            assertFalse(
-                "drawer still carries ${themedContext().getString(gone)}",
-                titles.contains(themedContext().getString(gone)),
-            )
+            assertFalse("drawer still carries $gone", titles.contains(gone))
         }
     }
 
