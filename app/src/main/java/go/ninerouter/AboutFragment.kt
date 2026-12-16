@@ -41,7 +41,7 @@ class AboutFragment : Fragment() {
     ): View {
         val view = inflater.inflate(R.layout.fragment_about, container, false)
         view.findViewById<TextView>(R.id.about_app_version).text =
-            "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"
+            getString(R.string.about_app_version, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE)
         view.findViewById<TextView>(R.id.about_gateway_version).text = gatewayVersion()
         // The docs row opens the published documentation in the browser.
         view.findViewById<TextView>(R.id.about_url_docs).apply {
