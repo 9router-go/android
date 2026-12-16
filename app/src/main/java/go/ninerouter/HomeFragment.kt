@@ -2699,7 +2699,17 @@ class HomeFragment : Fragment() {
             orientation = LinearLayout.HORIZONTAL
             gravity = android.view.Gravity.CENTER_VERTICAL
             minimumHeight = px(48)
-            setBackgroundResource(android.R.drawable.list_selector_background)
+            // Ripple like every other tappable row in the app: resolve the
+            // theme's selectableItemBackground instead of naming the platform
+            // Holo selector, so the press feedback follows the DayNight theme
+            // and the terracotta cards instead of painting a grey box.
+            val selector = android.util.TypedValue()
+            requireContext().theme.resolveAttribute(
+                android.R.attr.selectableItemBackground,
+                selector,
+                true,
+            )
+            setBackgroundResource(selector.resourceId)
             // The copy action sits on the whole row, so the row is the control
             // a screen reader has to reach: a row it cannot focus reads as two
             // bare lines of text with no "double-tap to copy" affordance.

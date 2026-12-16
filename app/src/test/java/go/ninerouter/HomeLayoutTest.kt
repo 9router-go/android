@@ -506,6 +506,42 @@ class HomeLayoutTest {
     }
 
     /**
+     * The address rows are tappable, so they ripple, and they sit on the app's
+     * terracotta cards where the platform Holo selector draws a grey box. The
+     * ripple has to come from the theme - the same
+     * `?attr/selectableItemBackground` every other tappable row in the app
+     * resolves - not from a hardcoded platform resource id that cannot follow
+     * a DayNight theme.
+     */
+    @Test
+    fun `the address rows ripple with the theme's selector`() {
+        withHome { root, fragment, _ ->
+            val list = root.findViewById<LinearLayout>(R.id.address_list)
+            fragment.renderAddressesForTest(GatewayConfig(root.context))
+            // The renderer's publisher read posts the rows from a coroutine,
+            // so the card's first paint is only visible after the looper runs.
+            val deadline = System.currentTimeMillis() + 5_000
+            while (list.childCount == 0 && System.currentTimeMillis() < deadline) {
+                shadowOf(Looper.getMainLooper()).idle()
+                Thread.sleep(5)
+            }
+            check(list.childCount >= 1) { "the address card painted no row" }
+            val row = list.getChildAt(0) as LinearLayout
+            val selector = android.util.TypedValue()
+            root.context.theme.resolveAttribute(
+                android.R.attr.selectableItemBackground,
+                selector,
+                true,
+            )
+            assertEquals(
+                "the row must ripple with the theme's selectableItemBackground",
+                selector.resourceId,
+                shadowOf(row.background).createdFromResId,
+            )
+        }
+    }
+
+    /**
      * The credential-vault status lands in the configuration card, behind its
      * fold, and says which side of the migration the gateway is on.
      *
