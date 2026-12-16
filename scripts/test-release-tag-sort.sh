@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Fixture test for the release workflow's newest-tag selector, and a syntax
-# gate for every shell block the workflow runs.
+# Fixture test for the release workflow's newest-tag selector, a syntax gate
+# for every shell block the workflow runs, and a least-privilege gate for the
+# token each workflow job's steps hold.
 #
 # The resolve step ranks gateway tags with a jq selector, and a key that
 # compares the patch alone picks v1.9.30 over v1.10.0 (0 < 30) and v1.99.99
@@ -197,6 +198,122 @@ if grep -nF 'Bearer ***' "$WORKFLOW"; then
   exit 1
 fi
 echo "release workflow probe carries a real token"
+
+# The third half is the gate neither of the first two can be: `permissions:`
+# is the only thing that bounds the token a job's steps hold, and a workflow
+# that declares nothing inherits the repository default - which on a shared
+# organisation default is `contents: write` for every job that checks code
+# out, including one that only compiles. ci.yml had no block at all, so its
+# build job held the token that creates a release while it compiled and
+# uploaded an APK. release.yml scopes its write to the publish job that makes
+# the release, and this is what keeps an edit from moving it back.
+permissions_bad=0
+python3 - "$ROOT" <<'PY' || permissions_bad=1
+import glob, os, re, sys
+
+root = sys.argv[1]
+
+# The one job that legitimately holds a write: it creates the release, edits
+# the prerelease flag and deletes stale assets. Every other job compiles,
+# resolves a tag or downloads an artifact and needs nothing.
+WRITERS = {("release.yml", "publish")}
+
+WRITE = ("write", "write-all")
+
+
+def blocks(text):
+    """(prologue, {job: body lines}) for one workflow file.
+
+    The prologue is everything above `jobs:`, which is where a workflow-level
+    key such as `permissions:` lives - it is not part of any job.
+    """
+    pre, jobs, cur, in_jobs = [], {}, None, False
+    for line in text.split("\n"):
+        if re.match(r"^jobs:\s*$", line):
+            in_jobs = True
+            continue
+        # The next top-level key ends the jobs section.
+        if in_jobs and line and not line.startswith(" "):
+            in_jobs = False
+        if in_jobs:
+            m = re.match(r"^  ([A-Za-z0-9_-]+):\s*$", line)
+            if m:
+                cur = m.group(1)
+                jobs[cur] = []
+                continue
+            if cur is not None:
+                jobs[cur].append(line)
+        else:
+            pre.append(line)
+    return pre, jobs
+
+
+def scope(lines, indent):
+    """The permissions block at `indent`, or None when the file has none.
+
+    Returns the scope as GitHub models it: one access per scope name, so an
+    inline `permissions: read-all` becomes every scope at read and a block
+    becomes exactly the names it lists.
+    """
+    pat = re.compile(r"^" + re.escape(indent) + r"permissions:\s*(.*)$")
+    body_indent = indent + "  "
+    for i, line in enumerate(lines):
+        m = pat.match(line)
+        if m is None:
+            continue
+        inline = m.group(1).strip()
+        if inline and inline != "{}":
+            return {"*": "write" if inline == "write-all" else "read"}
+        out = {}
+        j = i + 1
+        while j < len(lines) and lines[j].startswith(body_indent):
+            k = re.match(r"^" + body_indent + r"([A-Za-z0-9_-]+): (\S+)", lines[j])
+            if k is None:
+                break
+            out[k.group(1)] = k.group(2)
+            j += 1
+        return out
+    return None
+
+
+bad = 0
+for path in sorted(glob.glob(os.path.join(root, ".github", "workflows", "*.yml"))):
+    rel = os.path.basename(path)
+    pre, jobs = blocks(open(path).read())
+    wf = scope(pre, "")
+    for name, body in sorted(jobs.items()):
+        own = scope(body, "    ")
+        if wf is None and own is None:
+            print("%s job '%s' declares no permissions block; it inherits the "
+                  "repository default, which is contents: write on a shared "
+                  "organisation default" % (rel, name))
+            bad = 1
+            continue
+        # A job's own block overrides the workflow's per scope name.
+        effective = dict(wf or {})
+        effective.update(own or {})
+        writable = sorted(s for s, a in effective.items() if a in WRITE)
+        if writable and (rel, name) not in WRITERS:
+            print("%s job '%s' holds %s and is not the publish job that "
+                  "creates the release" % (rel, name, writable))
+            bad = 1
+        elif not writable and (rel, name) in WRITERS:
+            # The other direction: a publish job that lost its write answers
+            # "HTTP 403: Resource not accessible by integration" on
+            # `gh release create`, which reads as a broken checkout or a
+            # missing tag and is neither.
+            print("%s job '%s' is the publisher and holds no write scope" % (rel, name))
+            bad = 1
+        else:
+            print("%s job '%s': %s" % (rel, name,
+                  sorted("%s=%s" % kv for kv in effective.items())))
+sys.exit(bad)
+PY
+if [ "$permissions_bad" != 0 ]; then
+  echo "a workflow job holds a wider token than its work needs" >&2
+  exit 1
+fi
+echo "every workflow job's token is scoped to contents: read but publish"
 
 # --- maven mirror gate -------------------------------------------------------
 #
