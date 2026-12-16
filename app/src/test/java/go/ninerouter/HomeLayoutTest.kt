@@ -627,4 +627,39 @@ class HomeLayoutTest {
             check(state(1).contains("ok 42 ms")) { "the pass must read its latency: ${state(1)}" }
         }
     }
+
+    /**
+     * The configuration card's Theme row prints a label, not the stored key.
+     *
+     * The mode is stored as the raw key ('system'/'light'/'dark') and used to
+     * be handed to the row as-is, so the operator read a monospace "dark"
+     * where every other row reads a label — while the Settings dropdown names
+     * the same three modes with strings.
+     */
+    @Test
+    fun `the theme row prints its label, not the stored key`() {
+        val painted = withHome { root, fragment ->
+            // The stored mode is the key; the row has to label it.
+            ThemeController(RuntimeEnvironment.getApplication()).mode =
+                ThemeController.MODE_DARK
+            val list = root.findViewById<LinearLayout>(R.id.active_config_list)
+            // A settings answer rather than a null one: the display rows are
+            // painted after the gateway-owned ones, which the null branch
+            // never reaches.
+            fragment.renderActiveConfigForTest(
+                GatewayConfig(root.context),
+                DashboardSettings(requireLogin = true),
+            )
+            val theme = rowLabels(list).zip(rowValues(list))
+                .single { it.first.contains("Theme") }
+            // Restore the default so no other test in this JVM reads it.
+            ThemeController(RuntimeEnvironment.getApplication()).mode =
+                ThemeController.MODE_SYSTEM
+            theme.second to root.context.getString(R.string.theme_dark)
+        }
+        check(painted.first != "dark") {
+            "the theme row prints the stored key: ${painted.first}"
+        }
+        assertEquals(painted.second, painted.first)
+    }
 }
