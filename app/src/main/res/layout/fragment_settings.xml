@@ -68,7 +68,7 @@
                         android:layout_height="wrap_content"
                         android:text="@string/section_database_location"
                         android:textAppearance="?attr/textAppearanceTitleSmall"
-                        android:textColor="?android:attr/textColorPrimary" />
+                        android:textColor="?attr/colorOnSurface" />
 
                     <!--
                      The rows live in a scroll container, built in code rather
@@ -103,7 +103,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
                         android:textAppearance="?attr/textAppearanceBodySmall"
-                        android:textColor="?android:attr/textColorSecondary"
+                        android:textColor="?attr/colorOnSurfaceVariant"
                         android:visibility="gone" />
                     <Button
                         android:id="@+id/button_add_data_dir"
@@ -157,7 +157,7 @@
                         android:layout_marginTop="8dp"
                         android:text="@string/data_dir_no_db"
                         android:textAppearance="?attr/textAppearanceBodySmall"
-                        android:textColor="?android:attr/textColorSecondary" />
+                        android:textColor="?attr/colorOnSurfaceVariant" />
 
                     <!--
                      Database stats and maintenance. The gateway owns the
@@ -176,7 +176,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="12dp"
                         android:textAppearance="?attr/textAppearanceBodySmall"
-                        android:textColor="?android:attr/textColorSecondary" />
+                        android:textColor="?attr/colorOnSurfaceVariant" />
 
                     <LinearLayout
                         android:layout_width="match_parent"
@@ -228,7 +228,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
                         android:textAppearance="?attr/textAppearanceBodySmall"
-                        android:textColor="?android:attr/textColorSecondary" />
+                        android:textColor="?attr/colorOnSurfaceVariant" />
                 </LinearLayout>
 
                 <!--
@@ -292,7 +292,7 @@
                         android:layout_marginTop="8dp"
                         android:text="@string/model_alias_empty"
                         android:textAppearance="?attr/textAppearanceBodySmall"
-                        android:textColor="?android:attr/textColorSecondary"
+                        android:textColor="?attr/colorOnSurfaceVariant"
                         android:visibility="gone" />
 
                     <EditText
@@ -333,7 +333,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
                         android:textAppearance="?attr/textAppearanceBodySmall"
-                        android:textColor="?android:attr/textColorSecondary" />
+                        android:textColor="?attr/colorOnSurfaceVariant" />
                 </LinearLayout>
 
                 <!-- Bind port. Below the data directory and above the tunnels it
@@ -413,7 +413,7 @@
                             android:layout_marginTop="4dp"
                             android:text="@string/bind_port_hint"
                             android:textAppearance="?attr/textAppearanceBodySmall"
-                            android:textColor="?android:attr/textColorSecondary" />
+                            android:textColor="?attr/colorOnSurfaceVariant" />
                     </LinearLayout>
 
                     <!--
@@ -477,7 +477,7 @@
                         android:layout_height="wrap_content"
                         android:text="@string/section_background"
                         android:textAppearance="?attr/textAppearanceTitleSmall"
-                        android:textColor="?android:attr/textColorPrimary" />
+                        android:textColor="?attr/colorOnSurface" />
 
                     <com.google.android.material.materialswitch.MaterialSwitch
                         android:id="@+id/switch_start_on_open"
@@ -493,7 +493,7 @@
                         android:layout_marginTop="4dp"
                         android:text="@string/start_on_open_hint"
                         android:textAppearance="?attr/textAppearanceBodySmall"
-                        android:textColor="?android:attr/textColorSecondary" />
+                        android:textColor="?attr/colorOnSurfaceVariant" />
 
                     <com.google.android.material.materialswitch.MaterialSwitch
                         android:id="@+id/switch_start_on_boot"
@@ -509,7 +509,7 @@
                         android:layout_marginTop="4dp"
                         android:text="@string/start_on_boot_hint"
                         android:textAppearance="?attr/textAppearanceBodySmall"
-                        android:textColor="?android:attr/textColorSecondary" />
+                        android:textColor="?attr/colorOnSurfaceVariant" />
 
                     <!--
                       Gateway log verbosity. Off by default: it is volume, and
@@ -532,7 +532,7 @@
                         android:layout_marginTop="4dp"
                         android:text="@string/debug_log_hint"
                         android:textAppearance="?attr/textAppearanceBodySmall"
-                        android:textColor="?android:attr/textColorSecondary" />
+                        android:textColor="?attr/colorOnSurfaceVariant" />
 
                     <View
                         android:layout_width="match_parent"
@@ -553,14 +553,14 @@
                         android:layout_marginTop="12dp"
                         android:text="@string/field_battery_exempt"
                         android:textAppearance="?attr/textAppearanceBodyMedium"
-                        android:textColor="?android:attr/textColorPrimary" />
+                        android:textColor="?attr/colorOnSurface" />
                     <TextView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
                         android:text="@string/battery_exempt_hint"
                         android:textAppearance="?attr/textAppearanceBodySmall"
-                        android:textColor="?android:attr/textColorSecondary" />
+                        android:textColor="?attr/colorOnSurfaceVariant" />
                     <Button
                         android:id="@+id/button_battery_exempt"
                         style="@style/Widget.App.Button.Compact.Secondary"
@@ -588,7 +588,7 @@
                         android:layout_height="wrap_content"
                         android:text="@string/section_appearance"
                         android:textAppearance="?attr/textAppearanceTitleSmall"
-                        android:textColor="?android:attr/textColorPrimary" />
+                        android:textColor="?attr/colorOnSurface" />
 
                     <com.google.android.material.textfield.TextInputLayout
                         android:layout_width="match_parent"
@@ -609,7 +609,7 @@
                         android:layout_marginTop="12dp"
                         android:text="@string/theme_note"
                         android:textAppearance="?attr/textAppearanceBodySmall"
-                        android:textColor="?android:attr/textColorSecondary" />
+                        android:textColor="?attr/colorOnSurfaceVariant" />
                 </LinearLayout>
 
                 <!-- Advanced settings, its own section.
@@ -634,7 +634,7 @@
                         android:layout_height="wrap_content"
                         android:text="@string/section_advanced_settings"
                         android:textAppearance="?attr/textAppearanceTitleSmall"
-                        android:textColor="?android:attr/textColorPrimary" />
+                        android:textColor="?attr/colorOnSurface" />
 
                     <LinearLayout
                         android:layout_width="match_parent"
@@ -655,14 +655,14 @@
                             android:text="@string/field_advanced_settings"
                             android:labelFor="@+id/switch_advanced_settings"
                             android:textAppearance="?attr/textAppearanceBodyMedium"
-                            android:textColor="?android:attr/textColorPrimary" />
+                            android:textColor="?attr/colorOnSurface" />
                         <TextView
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
                             android:text="@string/advanced_settings_hint"
                             android:textAppearance="?attr/textAppearanceBodySmall"
-                            android:textColor="?android:attr/textColorSecondary" />
+                            android:textColor="?attr/colorOnSurfaceVariant" />
                         </LinearLayout>
 
                     <com.google.android.material.materialswitch.MaterialSwitch
@@ -694,7 +694,7 @@
                         android:layout_height="wrap_content"
                         android:text="@string/section_password"
                         android:textAppearance="?attr/textAppearanceTitleSmall"
-                        android:textColor="?android:attr/textColorPrimary" />
+                        android:textColor="?attr/colorOnSurface" />
 
                     <com.google.android.material.textfield.TextInputLayout
                         android:layout_width="match_parent"
@@ -733,7 +733,7 @@
                         android:layout_marginTop="8dp"
                         android:text="@string/password_hint"
                         android:textAppearance="?attr/textAppearanceBodySmall"
-                        android:textColor="?android:attr/textColorSecondary" />
+                        android:textColor="?attr/colorOnSurfaceVariant" />
 
                     <!-- The two verbs sit above the auto-login switch, in the order
                          the card's other controls take: the switch is the card's
@@ -778,7 +778,7 @@
                         android:layout_marginTop="4dp"
                         android:text="@string/auto_login_hint"
                         android:textAppearance="?attr/textAppearanceBodySmall"
-                        android:textColor="?android:attr/textColorSecondary" />
+                        android:textColor="?attr/colorOnSurfaceVariant" />
 
                     <TextView
                         android:id="@+id/password_status"
@@ -786,7 +786,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
                         android:textAppearance="?attr/textAppearanceBodySmall"
-                        android:textColor="?android:attr/textColorSecondary" />
+                        android:textColor="?attr/colorOnSurfaceVariant" />
                     <!--
                         The dashboard form's security toggles, attached here at the
                         top of the screen rather than at the end of the dynamic form
@@ -821,7 +821,7 @@
                         android:layout_height="wrap_content"
                         android:text="@string/section_updates"
                         android:textAppearance="?attr/textAppearanceTitleSmall"
-                        android:textColor="?android:attr/textColorPrimary" />
+                        android:textColor="?attr/colorOnSurface" />
 
                     <com.google.android.material.textfield.TextInputLayout
                         android:layout_width="match_parent"
@@ -841,7 +841,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="12dp"
                         android:textAppearance="?attr/textAppearanceBodySmall"
-                        android:textColor="?android:attr/textColorSecondary" />
+                        android:textColor="?attr/colorOnSurfaceVariant" />
 
                     <Button
                         android:id="@+id/button_check_update"
