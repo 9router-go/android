@@ -80,12 +80,35 @@ jobs:
           restore-keys: |
             robolectric-${{ runner.os }}-
 
+      # The Robolectric jars are not the whole download. setup-java v6 removed
+      # its `cache` input (the comment on the step below says so), so nothing
+      # else on this runner caches the Gradle module cache or the wrapper
+      # distribution: AGP 8.5.2, the Kotlin plugin, the androidx jars and the
+      # ~130 MB gradle-8.7-bin.zip download and unpack from scratch on every
+      # run, on a runner that already spent its budget on the Android SDK
+      # install. The key hashes the build scripts and the wrapper properties,
+      # so a wrapper bump changes the key and forces a re-download of the new
+      # distribution instead of reusing the old one. Dependency metadata only:
+      # a cached build output is per-commit state, and reusing it builds every
+      # later commit against the previous one's artifacts.
+      - name: Cache the Gradle dependency metadata and wrapper distribution
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/caches/jars-9
+            ~/.gradle/wrapper/dists
+          key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle*', 'gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+
       # Run #26 (47130651651) went red in the configure phase, before
       # compileDebugKotlin ran: Maven Central answered
       # `Received status code 429 from server: Too Many Requests` for
       # kotlin-gradle-plugin-1.9.24.pom, and nothing in the diff caused it.
-      # The cache above covers the Robolectric jars and does not cover the
-      # plugin classpath, and Gradle has no retry for 429 (gradle/gradle#39083,
+      # The caches above leave a warm run buying nothing, but a cold cache and
+      # every newly added dependency still buy each artifact from Maven
+      # Central, and Gradle has no retry for 429 (gradle/gradle#39083,
       # closed as not planned), so the only fix that removes the traffic is to
       # take it from a mirror. The script rewrites the Maven Central URLs in
       # place and keeps Maven Central last for what the mirror has not copied
