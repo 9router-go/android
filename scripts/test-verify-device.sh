@@ -595,3 +595,51 @@ if [ "$help_fail" != 0 ]; then
   exit 1
 fi
 echo "the help output is the whole header, not a line range"
+
+# --- an option missing its value names the option -----------------------------
+# `APK="$2"; shift 2` under `set -u` answers `$2: unbound variable` and exit 1
+# when the option is the last argument - shell noise that names no option. The
+# unknown-option arm above already answers exit 2 with the flag named, and the
+# three value options must answer the same way instead of dying in the shell.
+opt_fail=0
+usage_out() { # usage_out ARGS... -> the script's stderr plus a trailing rc=N
+  local out rc=0
+  out="$(bash "$VERIFY" "$@" 2>&1 >/dev/null)" || rc=$?
+  printf '%s\nrc=%s' "$out" "$rc"
+}
+expect_usage() { # expect_usage OPTION [PREFIX-ARGS...] -> exit 2 naming OPTION
+  local option="$1"; shift
+  local out
+  out="$(usage_out "$@" "$option")"
+  case "$out" in
+    *"$option needs a value"*rc=2)
+      echo "$option with no value: exit 2 naming the option" ;;
+    *)
+      printf '  %s with no value answered: %s\n' "$option" "$(printf '%s' "$out" | tr '\n' '|')" >&2
+      opt_fail=1 ;;
+  esac
+}
+# Each option as the final argument.
+expect_usage --apk
+expect_usage --port
+expect_usage --serial
+# The same hole one pair later: the first shift 2 consumed its value, the next
+# option is last.
+expect_usage --port --apk /nonexistent/x.apk
+expect_usage --serial --port 20130
+# A complete invocation still parses: the loop consumes every pair and the run
+# reaches the missing-APK guard (exit 1), not a usage error.
+out="$(usage_out --apk /nonexistent/x.apk --port 20130 --serial sn --no-install --keep)"
+case "$out" in
+  *"no APK at"*rc=1)
+    echo "a complete invocation parses and answers the missing-APK guard" ;;
+  *)
+    printf '  a complete invocation answered: %s\n' "$(printf '%s' "$out" | tr '\n' '|')" >&2
+    opt_fail=1 ;;
+esac
+
+if [ "$opt_fail" != 0 ]; then
+  echo "option parsing regression" >&2
+  exit 1
+fi
+echo "an option with no value is answered with exit 2 and the option named"

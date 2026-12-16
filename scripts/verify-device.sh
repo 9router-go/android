@@ -28,11 +28,13 @@ KEEP=0
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
+usage() { echo "$1 needs a value" >&2; exit 2; }
+
 while [ $# -gt 0 ]; do
   case "$1" in
-    --apk)        APK="$2"; shift 2 ;;
-    --port)       PORT="$2"; shift 2 ;;
-    --serial)     SERIAL="$2"; shift 2 ;;
+    --apk)        [ $# -ge 2 ] || usage "$1"; APK="$2"; shift 2 ;;
+    --port)       [ $# -ge 2 ] || usage "$1"; PORT="$2"; shift 2 ;;
+    --serial)     [ $# -ge 2 ] || usage "$1"; SERIAL="$2"; shift 2 ;;
     --no-install) INSTALL=0; shift ;;
     --keep)       KEEP=1; shift ;;
     -h|--help)    awk '/^[[:space:]]*# >>> help$/{seen=1;next} /^[[:space:]]*# <<< help$/{seen=0} seen' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
