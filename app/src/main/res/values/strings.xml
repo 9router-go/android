@@ -826,6 +826,7 @@
          Settings, so the row is the link to it. -->
     <string name="about_gateway_newer">Newer gateway available: %1$s — tap to update</string>
     <string name="about_gateway_up_to_date">Gateway up to date</string>
+    <string name="about_gateway_update_in_progress">Checking for a gateway update…</string>
     <!-- The Endpoint & Key page. The endpoint URL is the address the gateway
          serves on; the tunnel card shows the public address that reaches the
          same gateway from outside the phone. -->

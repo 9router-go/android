@@ -73,15 +73,18 @@ class AboutFragment : Fragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         showAccess()
-        // The gateway's cached updater info, read once per view creation —
-        // the host opens a fresh fragment each time this screen is shown, so
-        // a row filled after a Settings restart is filled again here. The
-        // read is the cache only: the check that fills it stays with the
-        // gateway's own dashboard (see DashboardApi.gatewayVersion).
+        // The gateway's cached updater info and the status of the check
+        // behind it, read once per view creation — the host opens a fresh
+        // fragment each time this screen is shown, so a row filled after a
+        // Settings restart is filled again here. Both are reads: the check
+        // that fills them stays with the gateway's own dashboard (see
+        // DashboardApi.gatewayVersion).
         viewLifecycleOwner.lifecycleScope.launch {
-            val info = DashboardApi(requireContext()).gatewayVersion()
+            val api = DashboardApi(requireContext())
+            val info = api.gatewayVersion()
+            val status = api.gatewayUpdateStatus()
             if (view == null) return@launch
-            showGatewayUpdate(info)
+            showGatewayUpdate(info, status)
         }
     }
 
@@ -124,15 +127,25 @@ class AboutFragment : Fragment() {
     /**
      * Fills the newer-gateway row from the gateway's cached version info.
      *
-     * Two states while the gateway answers: a newer release exists — the row
-     * names it and links to Settings, where the update the app can stage
-     * lives — or nothing newer was found, and the row says so. A gateway
-     * that did not answer leaves the row hidden: it has not said the running
-     * release is the newest one, and claiming it has is the failure this
-     * guard exists for.
+     * Three states while the gateway answers: a check running right now —
+     * the row says so and links nowhere, because the cached release under it
+     * is mid-flight and the Settings update button would stage the same
+     * binary twice — a newer release exists, the row names it and links to
+     * Settings, where the update the app can stage lives — or nothing newer
+     * was found, and the row says so. A gateway that did not answer leaves
+     * the row hidden: it has not said the running release is the newest one,
+     * and claiming it has is the failure this guard exists for.
      */
-    internal fun showGatewayUpdate(info: GatewayVersion?) {
+    internal fun showGatewayUpdate(
+        info: GatewayVersion?,
+        status: GatewayUpdateStatus? = null,
+    ) {
         val row = requireView().findViewById<TextView>(R.id.about_gateway_update)
+        if (status?.updateInProgress == true) {
+            row.visibility = View.VISIBLE
+            row.text = getString(R.string.about_gateway_update_in_progress)
+            return
+        }
         if (info == null) {
             row.visibility = View.GONE
             return

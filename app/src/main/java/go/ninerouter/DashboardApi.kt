@@ -89,6 +89,26 @@ open class DashboardApi(
             is ApiClient.Result.Ok -> GatewayVersion.from(r.body)
             else -> null
         }
+
+    /**
+     * The gateway's updater status, from `GET /api/version/status`.
+     *
+     * The cached read [gatewayVersion] names the newest release and says
+     * nothing about the check that produced it, so a row drawn from it alone
+     * cannot tell a gateway that is checking right now from one that last
+     * checked days ago — the stale-cached-answer case this route exists for
+     * (`internal/updater.GetStatus` answers `updateInProgress` and the
+     * `lastCheckTime` of the run that filled the cache).
+     *
+     * A read, never a trigger: `POST /api/version/check` is the trigger and
+     * stays with the gateway's own dashboard, exactly as documented on
+     * [gatewayVersion]. `null` means the route could not be read at all.
+     */
+    suspend fun gatewayUpdateStatus(): GatewayUpdateStatus? =
+        when (val r = api.get(versionStatusUrl())) {
+            is ApiClient.Result.Ok -> GatewayUpdateStatus.from(r.body)
+            else -> null
+        }
     // ── Database maintenance ─────────────────────────────────────────
     //
     // The gateway owns the SQLite file: the app copies it for backups
@@ -419,6 +439,15 @@ open class DashboardApi(
          * that uses it cannot drift.
          */
         internal fun versionUrl(): String = "/api/version"
+
+        /**
+         * The gateway's updater-status route, as the gateway registers it
+         * (`internal/handlers/router.go`: `GET /api/version/status`, mounted
+         * beside the cached-version read above). Built here, beside
+         * [versionUrl], so the test that pins the URL and the read that uses
+         * it cannot drift.
+         */
+        internal fun versionStatusUrl(): String = "/api/version/status"
 
         /**
          * The gateway's database-maintenance routes
@@ -978,6 +1007,33 @@ data class GatewayVersion(
             currentVersion = body.optString("currentVersion", ""),
             latestVersion = body.optString("latestVersion", ""),
             hasUpdate = body.optBoolean("hasUpdate", false),
+        )
+    }
+}
+
+/**
+ * What `GET /api/version/status` answers: the gateway's live updater state,
+ * beside the cached version info [GatewayVersion] carries.
+ *
+ * [updateInProgress] is the difference the About row needed: the cached read
+ * says which release is newest, and nothing about whether the check behind
+ * it is still running — so a row drawn from the cache alone reports the
+ * answer of a check that may have just started (or finished minutes ago) as
+ * a settled fact. The remaining two fields are what a status the app reads
+ * and otherwise drops has no reason to keep: [autoUpdateEnabled] is the
+ * policy the gateway is running and [lastCheckTime] the stamp of the run
+ * that filled the cache, RFC3339 and empty before the first check.
+ */
+data class GatewayUpdateStatus(
+    val updateInProgress: Boolean,
+    val lastCheckTime: String,
+    val autoUpdateEnabled: Boolean,
+) {
+    companion object {
+        fun from(body: JSONObject): GatewayUpdateStatus = GatewayUpdateStatus(
+            updateInProgress = body.optBoolean("updateInProgress", false),
+            lastCheckTime = body.optString("lastCheckTime", ""),
+            autoUpdateEnabled = body.optBoolean("autoUpdateEnabled", false),
         )
     }
 }
