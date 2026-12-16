@@ -8,7 +8,26 @@
 # name boundaries, otherwise a prefix match (R.string.log_read before
 # log_reader) hides an orphan that is really gone.
 set -e
-cd "$(dirname "$0")/.."
+# $0 reached through a symlink names the link's directory, not this script's:
+# cd there and the Python blocks die on an unhandled FileNotFoundError
+# traceback instead of the repo's tree. Resolve this file's real location
+# first, the POSIX way (readlink -f is not POSIX), and fail cleanly when the
+# tree below it is absent.
+self=$0
+while [ -L "$self" ]; do
+    dir=$(CDPATH= cd -P "$(dirname "$self")" && pwd)
+    target=$(readlink "$self")
+    case $target in
+        /*) self=$target ;;
+        *) self=$dir/$target ;;
+    esac
+done
+root=$(CDPATH= cd -P "$(dirname "$self")/.." && pwd || echo "")
+[ -f "$root/app/src/main/res/values/strings.xml" ] || {
+    echo "check-strings.sh: app/src/main/res/values/strings.xml not found under $root" >&2
+    exit 1
+}
+cd "$root"
 
 python - <<'PY'
 import os, re, sys
