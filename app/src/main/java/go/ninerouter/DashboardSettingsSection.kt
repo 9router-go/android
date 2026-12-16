@@ -395,6 +395,7 @@ class DashboardSettingsSection(
 
     private fun checkbox(
         initial: Boolean?,
+        label: String,
         onChange: (Boolean) -> Unit
     ): Editor {
         // A switch, not a checkbox: the dashboard's own Display preference row
@@ -404,6 +405,13 @@ class DashboardSettingsSection(
         val sw = com.google.android.material.materialswitch.MaterialSwitch(activity).apply {
             isChecked = initial == true
             minHeight = 48.dp
+            // The switch is built in code, so it carries no layout attributes
+            // and no id: the XML route SwitchLabelForScanTest guards - text,
+            // contentDescription, or a labelFor pointing at the control - is
+            // closed to it. The row's own title is the name, and without it
+            // carried onto the control TalkBack announced "switch, off" with no
+            // field name on the one screen where the field name is the point.
+            contentDescription = label
         }
         sw.setOnCheckedChangeListener { _, checked ->
             onChange(checked)
@@ -448,12 +456,12 @@ class DashboardSettingsSection(
         // the pair stays separated by the same 12dp it always had.
         target.addView(row("requireLogin", activity.getString(R.string.ds_require_login),
             activity.getString(R.string.ds_hint_require_login),
-            checkbox(settings.requireLogin) { }))
+            checkbox(settings.requireLogin, activity.getString(R.string.ds_require_login)) { }))
         (target.getChildAt(target.childCount - 1).layoutParams as LinearLayout.LayoutParams)
             .topMargin = 0
         target.addView(row("requireApiKey", activity.getString(R.string.ds_require_api_key),
             activity.getString(R.string.ds_hint_require_api_key),
-            checkbox(settings.requireApiKey) { }))
+            checkbox(settings.requireApiKey, activity.getString(R.string.ds_require_api_key)) { }))
 
         buildSaveBar()
     }
