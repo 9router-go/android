@@ -44,12 +44,14 @@ class AboutFragment : Fragment() {
             "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"
         view.findViewById<TextView>(R.id.about_gateway_version).text = gatewayVersion()
         // The docs row opens the published documentation in the browser.
-        view.findViewById<TextView>(R.id.about_url_docs).setOnClickListener {
-            openUrl(WIKI_URL)
+        view.findViewById<TextView>(R.id.about_url_docs).apply {
+            text = WIKI_URL
+            setOnClickListener { openUrl(WIKI_URL) }
         }
         // The repo row opens the GitHub repository in the browser.
-        view.findViewById<TextView>(R.id.about_url_repo).setOnClickListener {
-            openUrl(REPO_URL)
+        view.findViewById<TextView>(R.id.about_url_repo).apply {
+            text = REPO_URL
+            setOnClickListener { openUrl(REPO_URL) }
         }
         return view
     }
@@ -166,7 +168,7 @@ class AboutFragment : Fragment() {
         }
     }
 
-    private companion object {
+    internal companion object {
         /** The published docs. Same URL the removed WikiActivity loaded. */
         const val WIKI_URL = "https://luqman-v1.github.io/9router-go/"
         /** The source repository. Same repo that builds both the app and the gateway. */

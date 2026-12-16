@@ -54,6 +54,33 @@ class AboutFragmentTest {
     }
 
     /**
+     * The two source rows name the address they open.
+     *
+     * The Source card draws one bar per row and both arrived empty: the
+     * layout declares no android:text and onCreateView only attaches a
+     * listener, so the operator saw two blank rows and learned where the
+     * tap goes only after taking it.
+     */
+    @Test
+    fun `the source rows name the address they open`() {
+        val controller = Robolectric.buildActivity(FragmentActivity::class.java).setup()
+        val fragment = AboutFragment()
+        controller.get().supportFragmentManager.beginTransaction()
+            .add(android.R.id.content, fragment, "about")
+            .commitNowAllowingStateLoss()
+
+        val view = fragment.requireView()
+        assertEquals(
+            AboutFragment.WIKI_URL,
+            view.findViewById<TextView>(R.id.about_url_docs).text.toString(),
+        )
+        assertEquals(
+            AboutFragment.REPO_URL,
+            view.findViewById<TextView>(R.id.about_url_repo).text.toString(),
+        )
+    }
+
+    /**
      * The two link rows survive a device with nothing handling ACTION_VIEW.
      *
      * Both rows fired `startActivity` bare, while the identical action in
