@@ -25,7 +25,23 @@ if [ ! -f "$SRC/cmd/cloudflared/main.go" ]; then
   echo "cloning cloudflared $VERSION into $SRC"
   rm -rf "$SRC"
   mkdir -p "$(dirname "$SRC")"
-  git clone --depth 1 --branch "$VERSION" https://github.com/cloudflare/cloudflared "$SRC"
+  # A transient network failure used to abort the build here with nothing in
+  # the diff to blame, the way a throttled download does: the clone is retried
+  # a bounded number of times, two seconds apart, before the script gives up.
+  for attempt in 1 2 3; do
+    if [ "$attempt" -gt 1 ]; then
+      echo "clone attempt $((attempt - 1)) failed; retrying" >&2
+      sleep 2
+    fi
+    if git clone --depth 1 --branch "$VERSION" https://github.com/cloudflare/cloudflared "$SRC"; then
+      break
+    fi
+    rm -rf "$SRC"
+  done
+  if [ ! -f "$SRC/cmd/cloudflared/main.go" ]; then
+    echo "could not clone cloudflared $VERSION after 3 attempts" >&2
+    exit 1
+  fi
 fi
 # Android has no /etc/resolv.conf, so Go's resolver falls back to [::1]:53,
 # where nothing listens. Every lookup in the process then fails with

@@ -160,7 +160,8 @@ jobs:
             # ever resolved a tag - a release job that had never once run.
             # scripts/test-release-tag-sort.sh runs the program between the
             # markers against a fixture in CI.
-            TAGS=$(curl -fsSL "${AUTH[@]}" "https://api.github.com/repos/luqman-v1/9router-go/releases?per_page=100" \
+            TAGS=$(curl -fsSL --retry 3 --retry-delay 2 --retry-all-errors --retry-max-time 60 \
+              "${AUTH[@]}" "https://api.github.com/repos/luqman-v1/9router-go/releases?per_page=100" \
               | jq -r --arg c "$CHANNELS" '
                   # >>> tag-selector
                   [ .[]
@@ -209,7 +210,8 @@ jobs:
             # into exit 22, and a runner that also writes to /dev/null across a
             # mounted filesystem can surface that as 23. The status is what
             # the branch below actually means by "already published".
-            STATUS=$(curl -sS -o /dev/null -w "%{http_code}" \
+            STATUS=$(curl -sS --retry 3 --retry-delay 2 --retry-all-errors --retry-max-time 60 \
+                 -o /dev/null -w "%{http_code}" \
                  "${AUTH[@]}" \
                  "https://api.github.com/repos/${{ github.repository }}/releases/tags/$TAG" || echo 000)
             if [ "$STATUS" = "200" ]; then
