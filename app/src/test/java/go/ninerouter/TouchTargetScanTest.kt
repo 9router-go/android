@@ -14,8 +14,9 @@ import org.robolectric.annotation.Config
  * the floor HomeLayoutTest already pins for Home's rows.
  *
  * The Logs screen's action bar ships its three verbs - Export, Share and
- * the destructive Clear - under that floor, so the scan names them until
- * they meet it.
+ * the destructive Clear - under that floor, and the dashboard's browser
+ * bar ships Back, Forward and the App-exit button at 44dp - both scans
+ * name them until they meet it.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -41,6 +42,34 @@ class TouchTargetScanTest {
         }
 
         assertEquals(LOG_ACTION_IDS, seen.sorted())
+        assertTrue(
+            "under the ${MIN_TARGET_DP}dp touch floor: ${offenders.sorted()}",
+            offenders.isEmpty(),
+        )
+    }
+
+    @Test
+    fun `the browser bar meets the 48dp floor`() {
+        val layout = File(moduleDir(), "src/main/res/layout/view_dashboard_browser_bar.xml")
+        val text = Regex("(?s)<!--.*?-->").replace(layout.readText(), "")
+        val offenders = Regex("""<[A-Za-z][^>]*>""")
+            .findAll(text)
+            .map { it.value }
+            .filter { tag ->
+                tag.contains("?attr/selectableItemBackground") ||
+                    Regex("""android:clickable="true"""").containsMatchIn(tag)
+            }
+            .flatMap { tag ->
+                val id = Regex("""android:id="@\+?id/([A-Za-z_][A-Za-z0-9_]*)\"""")
+                    .find(tag)?.groupValues?.get(1) ?: "unnamed"
+                listOf("layout_width", "layout_height").mapNotNull { attr ->
+                    val value = Regex("""android:$attr="([^"]*)"""").find(tag)?.groupValues?.get(1)
+                    val dp = Regex("""^(\d+)dp$""").find(value ?: "")?.groupValues?.get(1)?.toIntOrNull()
+                    if (dp != null && dp < MIN_TARGET_DP) "$id $attr=$value" else null
+                }
+            }
+            .toList()
+
         assertTrue(
             "under the ${MIN_TARGET_DP}dp touch floor: ${offenders.sorted()}",
             offenders.isEmpty(),
