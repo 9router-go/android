@@ -306,4 +306,21 @@ class DataDirMigratorTest {
 
         assertEquals(target.absolutePath, entry.resolveDir(context)!!.absolutePath)
     }
+
+    @Test
+    fun `wouldMove promises no move that migrate would refuse`() {
+        val from = installation(File(root, "src"))
+        // Two spellings of one place: the symlink resolves to the source, so
+        // migrate refuses the pair. The Settings dialogs warn from wouldMove
+        // (SettingsFragment), and a raw-string compare there promises the
+        // operator a move that then does not happen.
+        val alias = File(root, "alias")
+        java.nio.file.Files.createSymbolicLink(alias.toPath(), from.canonicalFile.toPath())
+
+        assertFalse(DataDirMigrator.wouldMove(context, from, alias))
+        // A destination nested inside the source is the other refusal: the
+        // copy succeeds, the caller deletes the source, and the destination
+        // goes with it.
+        assertFalse(DataDirMigrator.wouldMove(context, from, File(from, "sub")))
+    }
 }
