@@ -187,6 +187,19 @@ jobs:
       - name: Test the release-artifact ignores
         run: bash scripts/test-gitignore-release-artifacts.sh
 
+      # AGENTS.md §5 asks the committer to run `git check-ignore -v
+      # signing-config.properties` and `*.jks` before every commit, but a
+      # check nobody runs is not a guard. release.yml decodes
+      # RELEASE_KEYSTORE_B64 into 9router-release.jks plus a plaintext
+      # signing-config.properties at the repository root on every release
+      # run, so one .gitignore edit that drops those two names makes the
+      # release keystore commit-visible - and a keystore in the history is
+      # compromised for good. This step runs the §5 check as the gate: both
+      # names ignored by .gitignore, the patterns pattern-wide, and nothing
+      # matching them tracked.
+      - name: Test the signing-material ignores
+        run: bash scripts/test-gitignore-signing-material.sh
+
       - name: Compile
         run: ./gradlew :app:compileDebugKotlin --no-daemon
 
