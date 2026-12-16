@@ -30,7 +30,11 @@ pat_xml  = re.compile(r'@(?:string|plurals)/([A-Za-z_][A-Za-z0-9_]*)')
 assert pat_code.findall('getString(R.string.log_refresh)') == ['log_refresh'], pat_code
 assert pat_code.findall('setNegativeButton(android.R.string.yes, null)') == [], pat_code
 
-scan = [os.path.join(root, 'app/src/main'), os.path.join(root, 'app/src/test')]
+# Only shipped surfaces count as readers. A string whose only reference is a
+# test is dead weight the app ships, and the CI gate must answer about the
+# release artifact, not the test tree - AGENTS.md's corpus goal is a gate over
+# what the APK carries.
+scan = [os.path.join(root, 'app/src/main')]
 for d in scan:
     if not os.path.isdir(d):
         continue
