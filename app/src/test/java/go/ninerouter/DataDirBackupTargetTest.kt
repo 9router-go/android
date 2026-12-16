@@ -206,4 +206,71 @@ class DataDirBackupTargetTest {
         assertEquals("machine", File(live, "machine-id").readText())
         assertTrue("uploads/photo.bin was destroyed", File(live, "uploads/photo.bin").isFile)
     }
+
+    /**
+     * The stale row: a cancelled picker left its pending removal behind, and
+     * the plain "Backup" button's export then answered the field it should
+     * never have seen and removed a row whose archive the operator
+     * cancelled. The pending entry is keyed to its own launch now, and the
+     * cancel drops it, so the row survives the next plain export.
+     */
+    @Test
+    fun `a cancelled export picker removes no row`() {
+        val live = dataDir(File(root, "live"))
+        File(live, "db/data.sqlite").writeText(db("live-database"))
+        val entry = store.add("live", live.absolutePath, isContentUri = false)
+
+        val archive = ByteArrayOutputStream()
+        val uri = Uri.parse("content://go.ninerouter.app/backup.zip")
+        shadowOf(RuntimeEnvironment.getApplication().contentResolver)
+            .registerOutputStream(uri, archive)
+
+        withSettings { fragment ->
+            // The row's gesture, cancelled: the picker is launched for this
+            // entry and the operator answers with a cancel.
+            fragment.exportThenRemoveForTest(entry)
+            fragment.onExportPicked(null)
+            // The plain "Backup" button, the same launcher: its success must
+            // find no pending removal waiting on it.
+            fragment.exportDatabaseForTest(uri)
+            idleUntil { statusOf(fragment).text.toString() != exporting() }
+        }
+
+        assertTrue(
+            "the cancelled row was removed anyway: ${store.entries().map { it.id }}",
+            store.entries().any { it.id == entry.id },
+        )
+    }
+
+    /**
+     * The other door into the same launcher: the plain "Backup" button
+     * re-keys the pending entry at launch, so a row an earlier gesture left
+     * behind cannot be answered by this export's success either.
+     */
+    @Test
+    fun `the plain backup launch orphans no earlier pending removal`() {
+        val live = dataDir(File(root, "live"))
+        File(live, "db/data.sqlite").writeText(db("live-database"))
+        val entry = store.add("live", live.absolutePath, isContentUri = false)
+
+        val archive = ByteArrayOutputStream()
+        val uri = Uri.parse("content://go.ninerouter.app/backup.zip")
+        shadowOf(RuntimeEnvironment.getApplication().contentResolver)
+            .registerOutputStream(uri, archive)
+
+        withSettings { fragment ->
+            // The row's gesture, still unanswered when the operator turns
+            // to the plain button instead.
+            fragment.exportThenRemoveForTest(entry)
+            fragment.requireView().findViewById<android.widget.Button>(R.id.button_backup_db)
+                .performClick()
+            fragment.exportDatabaseForTest(uri)
+            idleUntil { statusOf(fragment).text.toString() != exporting() }
+        }
+
+        assertTrue(
+            "an earlier gesture's row was removed anyway: ${store.entries().map { it.id }}",
+            store.entries().any { it.id == entry.id },
+        )
+    }
 }

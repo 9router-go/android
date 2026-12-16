@@ -192,7 +192,9 @@ class SettingsFragment : Fragment() {
      *
      * The picker answers asynchronously, so the row has to survive the trip out
      * to the system picker and back. Held only until the export resolves, and
-     * cleared either way so a later export is not followed by a stale removal.
+     * re-keyed or dropped at every launch - the plain "Backup" button's
+     * launch re-keys it to null, and a cancelled picker drops it - so a later
+     * export is not followed by a stale removal.
      */
     private var pendingExportRemove: DataDirEntry? = null
 
@@ -245,11 +247,12 @@ class SettingsFragment : Fragment() {
      * rather than on any real failure.
      *
      * A null uri is a cancelled picker, not an error: nothing is written and
-     * nothing is reported.
+     * nothing is reported, and the pending removal it was launched for is
+     * dropped with it. See [onExportPicked].
      */
     private val backupExportLauncher =
         registerForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
-            if (uri != null) exportDatabase(uri)
+            onExportPicked(uri)
         }
 
     /** The archive an import reads. Any MIME type, because a picked file is not always named `.zip`. */
@@ -504,7 +507,7 @@ class SettingsFragment : Fragment() {
         // something goes wrong - were the two this screen could not do. Both run
         // through the system picker so the destination is the operator's
         // choice, not a name this app invents.
-        backupDbButton.setOnClickListener { backupExportLauncher.launch(DataDirBackup.suggestedName()) }
+        backupDbButton.setOnClickListener { launchExport(null) }
         restoreDbButton.setOnClickListener { restorePickLauncher.launch(arrayOf("*/*")) }
         // Startup and battery exemption moved to Home: both are gateway
         // lifecycle, not app preference. The operator who sets "start on boot"
@@ -1786,6 +1789,7 @@ class SettingsFragment : Fragment() {
      */
     internal fun exportDatabaseForTest(uri: Uri) = exportDatabase(uri)
     internal fun restoreDatabaseForTest(uri: Uri) = restoreDatabase(uri)
+    internal fun exportThenRemoveForTest(entry: DataDirEntry) = exportThenRemove(entry)
 
     /**
      * Writes an archive before dropping the entry.
@@ -1795,9 +1799,37 @@ class SettingsFragment : Fragment() {
      * which is the whole reason this option exists. A failed export leaves the
      * entry alone.
      */
-    private fun exportThenRemove(entry: DataDirEntry) {
-        pendingExportRemove = entry
+    private fun exportThenRemove(entry: DataDirEntry) = launchExport(entry)
+
+    /**
+     * Launches the export picker for the row - if any - its answer may
+     * remove.
+     *
+     * The pending entry is written here, at launch, rather than only when
+     * the row's own gesture opens the picker: the plain "Backup" button
+     * shares this launcher, and its launch re-keys the pending entry to
+     * null. An entry written only at the row gesture outlives a cancelled
+     * picker and is then consumed by the next plain export's success, which
+     * removed a row whose export the operator cancelled. Both doors re-key,
+     * so only the picker that was opened for that entry can remove it.
+     */
+    private fun launchExport(pendingRemove: DataDirEntry?) {
+        pendingExportRemove = pendingRemove
         backupExportLauncher.launch(DataDirBackup.suggestedName())
+    }
+
+    /**
+     * The export picker's answer, reachable without the picker round trip:
+     * the launcher's callback is this method's only caller, and a test that
+     * cannot drive the system picker delivers the operator's answer here.
+     * See mergeIntoActiveForTest.
+     *
+     * A null uri is a cancel, and it drops the pending removal with it: the
+     * row the cancelled launch was carrying is one no archive exists for,
+     * and a later export must not read the leftover field as its own answer.
+     */
+    internal fun onExportPicked(uri: Uri?) {
+        if (uri != null) exportDatabase(uri) else pendingExportRemove = null
     }
 
     /**
