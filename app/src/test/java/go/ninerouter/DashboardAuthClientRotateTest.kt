@@ -92,14 +92,13 @@ class DashboardAuthClientRotateTest {
         }
     }
 
-    private fun url() = "http://127.0.0.1:$port/"
-
     @Test
     fun `a 403 rotation is reported as forbidden rather than a wrong password`() = runTest {
         serve(403, """{"error":"login required"}""")
+        GatewayConfig(org.robolectric.RuntimeEnvironment.getApplication()).port = "$port"
         val result = withContext(Dispatchers.IO) {
             DashboardAuthClient(org.robolectric.RuntimeEnvironment.getApplication())
-                .changePassword(url(), "hunter2", "new-password")
+                .changePassword("hunter2", "new-password")
         }
         assertTrue("403 came back as $result", result is Result.Forbidden)
         assertTrue((result as Result.Forbidden).message.contains("login required"))
@@ -113,9 +112,10 @@ class DashboardAuthClientRotateTest {
     @Test
     fun `a nested error envelope names its reason on a rotation refusal`() = runTest {
         serve(403, """{"error":{"message":"login required"}}""")
+        GatewayConfig(org.robolectric.RuntimeEnvironment.getApplication()).port = "$port"
         val result = withContext(Dispatchers.IO) {
             DashboardAuthClient(org.robolectric.RuntimeEnvironment.getApplication())
-                .changePassword(url(), "hunter2", "new-password")
+                .changePassword("hunter2", "new-password")
         }
         assertTrue("403 came back as $result", result is Result.Forbidden)
         assertEquals(
@@ -127,9 +127,10 @@ class DashboardAuthClientRotateTest {
     @Test
     fun `a 429 rotation is reported as forbidden rather than a wrong password`() = runTest {
         serve(429, """{"error":"too many attempts"}""")
+        GatewayConfig(org.robolectric.RuntimeEnvironment.getApplication()).port = "$port"
         val result = withContext(Dispatchers.IO) {
             DashboardAuthClient(org.robolectric.RuntimeEnvironment.getApplication())
-                .changePassword(url(), "hunter2", "new-password")
+                .changePassword("hunter2", "new-password")
         }
         assertTrue("429 came back as $result", result is Result.Forbidden)
     }
@@ -137,9 +138,10 @@ class DashboardAuthClientRotateTest {
     @Test
     fun `a 401 rotation is still a wrong password`() = runTest {
         serve(401, """{"error":"invalid password"}""")
+        GatewayConfig(org.robolectric.RuntimeEnvironment.getApplication()).port = "$port"
         val result = withContext(Dispatchers.IO) {
             DashboardAuthClient(org.robolectric.RuntimeEnvironment.getApplication())
-                .changePassword(url(), "hunter2", "new-password")
+                .changePassword("hunter2", "new-password")
         }
         assertTrue("401 came back as $result", result is Result.Rejected)
     }
