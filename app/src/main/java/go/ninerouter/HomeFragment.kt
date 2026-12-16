@@ -1490,7 +1490,9 @@ class HomeFragment : Fragment() {
                     setImageResource(R.drawable.ic_content_copy)
                     val p = (10 * resources.displayMetrics.density).toInt()
                     setPadding(p, p, p, p)
-                    contentDescription = getString(R.string.api_keys_copied)
+                    // The affordance is read before the tap, so it names the
+                    // action; the toast below reports the result.
+                    contentDescription = getString(R.string.api_key_copy)
                     setOnClickListener {
                         val clip = requireContext().getSystemService(
                             android.content.ClipboardManager::class.java,
