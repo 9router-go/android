@@ -33,8 +33,10 @@ import org.json.JSONObject
 @Config(sdk = [34])
 class DashboardDisplayPrefsTest {
     /** One settings row in memory, plus the writes the screen made. */
-    private class FakeStore(private var settings: DashboardSettings? = null) :
-        DisclosureSettingStore {
+    private class FakeStore(
+        private var settings: DashboardSettings? = null,
+        private val failSave: Boolean = false,
+    ) : DisclosureSettingStore {
         val writes = mutableListOf<Map<String, Any?>>()
         /** The key the screen writes, read back off the record. */
         val lastWriteValue: Boolean?
@@ -43,6 +45,9 @@ class DashboardDisplayPrefsTest {
         override suspend fun save(
             changes: Map<String, Any?>,
         ): Result<DashboardSettings> {
+            if (failSave) {
+                return Result.failure(IllegalStateException("gateway refused the write"))
+            }
             writes.add(changes)
             val applied = settings ?: DashboardSettings()
             settings = DashboardSettings(
@@ -220,5 +225,19 @@ class DashboardDisplayPrefsTest {
         p.load { loaded = it }
         assertFalse(p.advancedSettingsVisible)
         assertEquals(false, loaded)
+    }
+    /**
+     * A failed carry-over keeps the legacy key so the next load retries it.
+     *
+     * The key is removed only after the write lands. A failed save is
+     * reported and never retried, so removing the copy first would leave the
+     * operator's choice with no server copy and no local one.
+     */
+    @Test
+    fun `a failed carry keeps the legacy key for the next load`() = runBlocking {
+        prefsFile().edit().putBoolean("advancedSettingsVisible", true).commit()
+        val p = prefs(FakeStore(failSave = true))
+        p.migrateLocal(null)
+        assertTrue(p.hasLocalValue())
     }
 }

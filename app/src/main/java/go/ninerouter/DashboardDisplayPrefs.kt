@@ -97,14 +97,22 @@ class DashboardDisplayPrefs(
     fun migrateLocal(serverValue: Boolean?) {
         val hasPrevious = prefs.contains(KEY_ADVANCED_SETTINGS)
         val previous = prefs.getBoolean(KEY_ADVANCED_SETTINGS, false)
-        prefs.edit().remove(KEY_ADVANCED_SETTINGS).apply()
-        // No legacy copy, or the server already has a value: nothing to carry.
-        if (!hasPrevious || serverValue != null) return
+        // No legacy copy, or the server already has a value: nothing to carry,
+        // and the stale copy can go now — the server's row is authoritative.
+        if (!hasPrevious || serverValue != null) {
+            prefs.edit().remove(KEY_ADVANCED_SETTINGS).apply()
+            return
+        }
         // The local copy is updated first so the switch never lags behind the
         // migration write, and so a failed write still shows what the
-        // operator last chose on the old implementation.
+        // operator last chose on the old implementation. The key goes only
+        // after the write lands: a failed save is reported and never retried,
+        // so dropping the copy first would lose the choice outright with no
+        // server row to migrate from.
         advancedSettingsVisible = previous
-        set(previous)
+        set(previous) { saved ->
+            if (saved) prefs.edit().remove(KEY_ADVANCED_SETTINGS).apply()
+        }
     }
     /** True when the legacy `SharedPreferences` copy has not been carried over yet. */
     fun hasLocalValue(): Boolean = prefs.contains(KEY_ADVANCED_SETTINGS)
