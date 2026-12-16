@@ -507,6 +507,84 @@ class CacheEntriesTest {
         }
     }
 
+    /**
+     * The model field's own action key invalidates, the way the button
+     * beside it does.
+     *
+     * `fragment_home.xml` declares `imeOptions=actionDone` on `cache_model`
+     * while only `cache_invalidate` was wired, so the key the field asks for
+     * was dead: an operator who typed a model and pressed the keyboard's
+     * Done watched nothing happen, which reads as a broken field. The
+     * invalidate the button sends must also go out from the action key.
+     */
+    @Test
+    fun `the action key invalidates the model`() = runBlocking {
+        // The listener records the request lines it saw, so the proof is the
+        // POST itself and not a repaint either path could produce.
+        val requests = java.util.Collections.synchronizedList(mutableListOf<String>())
+        executor.execute {
+            while (acceptLoop) {
+                val conn = try {
+                    server.accept()
+                } catch (_: Exception) {
+                    return@execute
+                }
+                conn.use { sock ->
+                    val requestLine = sock.getInputStream().bufferedReader().let { reader ->
+                        val line = reader.readLine() ?: ""
+                        while (true) if (reader.readLine().isNullOrEmpty()) break
+                        line
+                    }
+                    requests.add(requestLine)
+                    val code = 200
+                    val reply =
+                        if (requestLine.startsWith("POST")) {
+                            "{\"success\":true}"
+                        } else {
+                            "{\"entries\":[],\"pagination\":{\"page\":1,\"limit\":20,\"total\":0,\"totalPages\":1}}"
+                        }
+                    val bytes = reply.toByteArray()
+                    sock.getOutputStream().write(
+                        ("HTTP/1.1 $code X\r\n" +
+                            "Content-Type: application/json\r\n" +
+                            "Content-Length: ${bytes.size}\r\n" +
+                            "Connection: close\r\n\r\n").toByteArray() + bytes,
+                    )
+                }
+            }
+        }
+        GatewayConfig(app).apply {
+            host = "127.0.0.1"
+            port = server.localPort.toString()
+        }
+
+        val view = android.view.LayoutInflater.from(themedContext())
+            .inflate(R.layout.fragment_home, null)
+        val card = view.findViewById<View>(R.id.cache_card)
+        check(card != null) { "the cache card is missing from the home layout" }
+        CacheSection(
+            themedContext(),
+            // Main.immediate, so the write's toast and repaint land on the
+            // looper the poll below idles.
+            CoroutineScope(Dispatchers.Main.immediate),
+            card,
+            DashboardApi(themedContext()),
+        )
+        val model = card.findViewById<EditText>(R.id.cache_model)
+        model.setText("claude-sonnet-4")
+        model.onEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_DONE)
+
+        val deadline = System.currentTimeMillis() + 5_000
+        while (requests.none { it.startsWith("POST") } && System.currentTimeMillis() < deadline) {
+            shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(5)
+        }
+        assertTrue(
+            "the action key must send the invalidate the button sends; saw ${requests.toList()}",
+            requests.any { it.contains("/api/cache/semantic/invalidate") },
+        )
+    }
+
     private fun themedContext() = ContextThemeWrapper(
         RuntimeEnvironment.getApplication(),
         R.style.AppTheme,

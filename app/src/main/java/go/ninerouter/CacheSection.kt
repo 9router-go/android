@@ -2,6 +2,7 @@ package go.ninerouter.app
 
 import android.content.Context
 import android.view.View
+import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -53,6 +54,17 @@ class CacheSection(
 
     init {
         invalidate.setOnClickListener { invalidateModel() }
+        // The field declares imeOptions=actionDone, so its action key must do
+        // what the button beside it does: an operator who types a model and
+        // presses Done would otherwise watch a live control do nothing.
+        modelInput.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_DONE) {
+                invalidateModel()
+                true
+            } else {
+                false
+            }
+        }
     }
 
     /** Reads one page of entries and paints the card. */
