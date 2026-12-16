@@ -105,21 +105,6 @@ class DashboardAuthClient(private val context: Context) {
     suspend fun changePassword(current: String, newPassword: String): Result =
         rotate(GatewayConfig(context).dashboardUrl(), current, newPassword)
 
-    /**
-     * Replaces the dashboard password on one named gateway.
-     *
-     * The primary-facing overload above resolves the primary's base URL, which
-     * is the wrong destination when the gateway being changed is a second
-     * instance: a rotation is issued over the login route, so it has to reach
-     * the gateway whose password is meant to change. [baseUrl] is that
-     * gateway's own dashboard URL (`GatewayLaunch.baseUrl`).
-     */
-    suspend fun changePassword(
-        baseUrl: String,
-        current: String,
-        newPassword: String,
-    ): Result = rotate(baseUrl, current, newPassword)
-
     private suspend fun rotate(
         baseUrl: String,
         current: String,

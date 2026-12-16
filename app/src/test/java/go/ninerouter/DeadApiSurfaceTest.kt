@@ -78,6 +78,35 @@ class DeadApiSurfaceTest {
         )
     }
 
+    /**
+     * The per-gateway `changePassword(baseUrl, current, newPassword)` overload
+     * had no call site outside its own tests: the 2-arg form resolves the
+     * primary's own URL, and no second-instance rotation ever reached it. It
+     * is deleted; this gate keeps the unreachable shape from drifting back —
+     * a public suspend declaration taking a `baseUrl` parameter is a rotation
+     * aimed at a gateway nothing in the app selects.
+     */
+    @Test
+    fun `no public suspend method takes a baseUrl parameter`() {
+        val source = File(
+            moduleDir(),
+            "src/main/java/go/ninerouter/DashboardAuthClient.kt",
+        ).readText()
+
+        val dead = Regex("""(?m)^\s*suspend fun (\w+)\(([^)]*)\)""")
+            .findAll(source)
+            .filter { it.groupValues[2].contains("baseUrl") }
+            .map { it.groupValues[1] }
+            .toList()
+
+        assertTrue(
+            "DashboardAuthClient public suspend methods taking a baseUrl " +
+                "parameter (the unreachable per-gateway overload): " +
+                dead.joinToString(", "),
+            dead.isEmpty(),
+        )
+    }
+
     /** Every Kotlin source in this module except the client file itself. */
     private fun callerSources(): List<String> =
         moduleDir().walkTopDown()
