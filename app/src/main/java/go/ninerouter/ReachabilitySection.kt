@@ -85,13 +85,29 @@ class ReachabilitySection(
     private val importButton: Button = root.findViewById(R.id.button_tunnel_import)
     private val localOnlyWarning: TextView = root.findViewById(R.id.tunnel_local_only_warning)
     /**
-     * The dashboard's own settings, read for one thing: whether a password is
-     * set. The warning about a default password is a claim about the gateway's
-     * stored settings, and guessing it from anything here would either miss the
-     * case or invent it.
+     * The dashboard's login gate, as the gateway's own public route answers
+     * it (`GET /api/settings/require-login`, read through
+     * [DashboardApi.requireLogin]).
+     *
+     * This card used to read the whole settings row - 60 fields behind auth
+     * - for one flag and reworded a 401 body by substring, so both the
+     * warning below and the error line were guesses. The route is the
+     * gateway's own answer to "is login required", public precisely so a
+     * screen can ask it, and `null` is a distinct state treated as unknown
+     * rather than as an answer.
+     */
+    private var loginGate: LoginGate? = null
+    private val dashboardApi: DashboardApi = DashboardApi(host)
+    /**
+     * The dashboard's settings row, read and written for the backup
+     * document's gate: the export carries the switches the tunnel ran with
+     * and the import writes them back (a read-modify-write against the
+     * dashboard's stored row, which is the only safe shape for a partial
+     * write). The card's own warning does NOT come from here - that reads
+     * the gateway's public login-gate route above, because a whole-row
+     * fetch for one flag was the guess this replaces.
      */
     private val settingsStore = DashboardSettingsStore(ApiClient(host))
-    private var settings: DashboardSettings? = null
     private val modeGroup: RadioGroup = root.findViewById(R.id.tunnel_mode_group)
     /** Which tunnel shape to start. */
     private val tokenField: TextInputEditText = root.findViewById(R.id.field_token)
@@ -117,9 +133,9 @@ class ReachabilitySection(
      */
     private var lastKnownLive = false
     /**
-     * The last status this section rendered, kept so a late settings read can
+     * The last status this section rendered, kept so a late gate read can
      * redraw the local-only warning against the same state instead of guessing
-     * whether a connector is up. The password read and the status read are two
+     * whether a connector is up. The gate read and the status read are two
      * coroutines on two routes, and they do not finish in a fixed order.
      */
     private var currentStatus = TunnelStatus()
@@ -244,25 +260,25 @@ class ReachabilitySection(
             }
         }
         // Read separately from the status, because the two come from different
-        // routes and a settings read that fails must not take the tunnel
+        // routes and a gate read that fails must not take the tunnel
         // status down with it - the section still has to show whether a tunnel
         // is up when the dashboard is unreachable for a reason that has nothing
         // to do with tunnels.
-        loadPasswordState()
+        loadLoginGate()
     }
 
     /**
-     * Reads whether the dashboard password is still the default one.
+     * Reads the dashboard's login gate from the gateway's own public route.
      *
-     * `null` is a distinct state and is treated as "unknown", not as "no
-     * password": a failed read must not claim the operator is on a default
-     * password, because that would tell them to change a setting that may
-     * already be set. When it is unknown the warning falls back to the plain
-     * local-only line, which is true either way.
+     * `null` is a distinct state and is treated as "unknown", not as an
+     * answer: a failed read must not claim the gateway refuses a tunnel,
+     * because that would name a setting on a gateway that never answered.
+     * When it is unknown the warning falls back to the plain local-only
+     * line, which is true either way.
      */
-    private fun loadPasswordState() {
+    private fun loadLoginGate() {
         scope.launch {
-            settings = settingsStore.load()
+            loginGate = dashboardApi.requireLogin()
             renderLocalOnlyWarning(currentStatus)
         }
     }
@@ -1158,15 +1174,17 @@ class ReachabilitySection(
     }
 
     /**
-     * The "only this device" line, and the password warning under it.
+     * The "only this device" line, and what has to change before a tunnel
+     * can start.
      *
-     * Two different things get said here, and merging them would lose the
-     * actionable half. When the dashboard password is still the default one,
-     * the line names the setting that has to change and why - the gateway
-     * refuses a remote login on a default password
-     * (`mustChangeDefaultPassword`), so the tunnel cannot work until it is
-     * set. When a password is already set, the line simply says the gateway is
-     * local and a tunnel is what changes that.
+     * The line names the gateway's own answer, read on the public login-gate
+     * route: a gateway whose "Require login" is off refuses to activate a
+     * tunnel at all (`internal/handlers/dashboard/tunnel.go`:
+     * `tunnelSafetyGate`), so that is the actionable case and it comes from
+     * the route rather than from a reworded 401 body or a whole settings row.
+     * When the route did not answer, the plain line is drawn - it is true
+     * either way, and a gateway that never spoke is not evidence for a
+     * setting being off.
      *
      * Hidden entirely when a connector is up: there is nothing local-only
      * about a gateway that is being published.
@@ -1181,12 +1199,11 @@ class ReachabilitySection(
             localOnlyWarning.visibility = View.GONE
             return
         }
-        val hasPassword = settings?.hasPassword == true
         localOnlyWarning.setText(
-            if (hasPassword) {
-                R.string.tunnel_local_only_secured
+            if (loginGate?.tunnelRefused == true) {
+                R.string.tunnel_local_only_login_off
             } else {
-                R.string.tunnel_local_only_default_password
+                R.string.tunnel_local_only_secured
             },
         )
         localOnlyWarning.visibility = View.VISIBLE

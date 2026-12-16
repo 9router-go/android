@@ -1,14 +1,32 @@
 package go.ninerouter.app
 
+import android.content.Context
+import android.os.Looper
+import android.view.LayoutInflater
+import android.widget.TextView
+import androidx.appcompat.view.ContextThemeWrapper
+import androidx.fragment.app.FragmentActivity
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import org.json.JSONObject
 import org.json.JSONArray
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 
 /**
  * Pins the parsing of the plans list, the request-details rows and the
@@ -497,5 +515,168 @@ fun `request detail row without latency or tokens stays zero and silent`() {
         assertTrue(spend.rows.isEmpty())
         assertEquals(0L, spend.totals.requests)
         assertEquals(0.0, spend.totals.cost, 1e-9)
+    }
+
+    // ------------------------------------------------------- the login gate
+
+    /** The tunnel client the test drives: no connector, nothing live. */
+    private class FakeTunnelApi(context: Context) : TunnelApiClient(context) {
+        override suspend fun status(): TunnelStatus = TunnelStatus()
+
+        override suspend fun tailscaleCheck(): TailscaleState =
+            TailscaleState(installed = false, loggedIn = false, tunnelUrl = "", reachable = false)
+    }
+
+    private lateinit var app: Context
+    private lateinit var server: ServerSocket
+    private lateinit var executor: ExecutorService
+    private var acceptLoop = true
+    private val requestLines: MutableList<String> = mutableListOf()
+    private val CRLF = charArrayOf(13.toChar(), 10.toChar()).concatToString()
+
+    @Before
+    fun startGateServer() {
+        app = RuntimeEnvironment.getApplication()
+        executor = Executors.newSingleThreadExecutor()
+        server = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))
+        acceptLoop = true
+        requestLines.clear()
+    }
+
+    @After
+    fun stopGateServer() {
+        acceptLoop = false
+        server.close()
+        executor.shutdownNow()
+        // The prefs are shared with every other test class in this JVM.
+        GatewayConfig(app).apply {
+            host = GatewayConfig.DEFAULT_HOST
+            port = GatewayConfig.DEFAULT_PORT.toString()
+        }
+    }
+
+    /**
+     * Answers each accepted connection with the body its request line names.
+     *
+     * One body per exact path: the gateway's public login-gate route and the
+     * auth-gated settings row are two different requests, and the assertion
+     * that matters is which one the card asks. [requestLines] records every
+     * request line, which is what proves the public route is read at all.
+     */
+    private fun serve(routes: Map<String, String>) {
+        executor.execute {
+            while (acceptLoop) {
+                val conn = try {
+                    server.accept()
+                } catch (_: Exception) {
+                    return@execute
+                }
+                conn.use { sock ->
+                    val reader = sock.getInputStream().bufferedReader()
+                    val requestLine = reader.readLine() ?: ""
+                    while (true) if (reader.readLine().isNullOrEmpty()) break
+                    synchronized(requestLines) { requestLines.add(requestLine) }
+                    val path = requestLine.split(" ").getOrElse(1) { "" }
+                    val bytes = (routes[path] ?: "{}").toByteArray()
+                    sock.getOutputStream().write(
+                        ("HTTP/1.1 200 OK" + CRLF +
+                            "Content-Type: application/json" + CRLF +
+                            "Content-Length: ${bytes.size}" + CRLF +
+                            "Connection: close" + CRLF + CRLF).toByteArray() + bytes,
+                    )
+                }
+            }
+        }
+        GatewayConfig(app).apply {
+            host = "127.0.0.1"
+            port = server.localPort.toString()
+        }
+    }
+
+    /**
+     * The tunnel card asks the gateway's own public route for the login
+     * gate, instead of fetching the whole settings row for one flag.
+     *
+     * `GET /api/settings/require-login` is mounted outside the auth group
+     * (`internal/handlers/router.go`: `status/login/logout/require-login`
+     * are public so they answer before any session exists). The card used
+     * to read `GET /api/settings` — a 60-field row behind auth — and pick a
+     * password warning off it, which is a whole-row fetch for one flag and
+     * a second route this card had no business knowing. The fixture is the
+     * shape the handler writes (`internal/handlers/dashboard/auth.go`:
+     * `HandleRequireLogin`); a gateway whose login switch is off refuses to
+     * activate a tunnel at all, so the card's line names that instead.
+     */
+    @Test
+    fun `the tunnel card reads its login gate from the gateway's own route`() {
+        serve(
+            mapOf(
+                "/api/settings/require-login" to
+                    """{"requireLogin":false,"tunnelDashboardAccess":false,"requestIsLocal":true}""",
+                "/api/settings" to """{"hasPassword":true,"requireLogin":true}""",
+            ),
+        )
+        val controller = Robolectric.buildActivity(FragmentActivity::class.java).setup()
+        val host = controller.get()
+        val root = LayoutInflater.from(ContextThemeWrapper(host, R.style.AppTheme))
+            .inflate(R.layout.view_reachability, null)
+        val section = ReachabilitySection(
+            host = host,
+            scope = CoroutineScope(Dispatchers.Main.immediate),
+            root = root,
+            api = FakeTunnelApi(host),
+        )
+        section.attach()
+        section.refresh(autoStart = false)
+        val warning = root.findViewById<TextView>(R.id.tunnel_local_only_warning)
+        // The gate read crosses threads — ApiClient runs on IO — so the
+        // repaint lands on the main looper after refresh returns. Poll with
+        // real time between idles: a rapid idle-only loop outruns the round
+        // trip on a loaded box, and the bound still fails a read that never
+        // lands rather than passing by luck.
+        repeat(100) {
+            shadowOf(Looper.getMainLooper()).idle()
+            if (warning.text == host.getString(R.string.tunnel_local_only_login_off)) return@repeat
+            Thread.sleep(50)
+        }
+
+        synchronized(requestLines) {
+            assertTrue(
+                "the gateway's login-gate route is never called: $requestLines",
+                requestLines.any { it.contains("/api/settings/require-login") },
+            )
+        }
+        assertNotEquals(
+            "the card must not answer the login question from the settings row: ${warning.text}",
+            host.getString(R.string.tunnel_local_only_secured),
+            warning.text.toString(),
+        )
+        assertEquals(
+            "the card must name the gate the gateway's own answer gives: ${warning.text}",
+            host.getString(R.string.tunnel_local_only_login_off),
+            warning.text.toString(),
+        )
+        controller.pause().stop().destroy()
+    }
+
+    /**
+     * The login sentence is not matched out of an error body.
+     *
+     * `TunnelStatus.friendlyError` used to read a 401 body's text ("401",
+     * "session required") and answer "the gateway needs a dashboard login"
+     * from it. That is a guess with the wrong fix half the time: a native
+     * call answers 401 for a stale CLI token just as it does for a login
+     * gate, and naming a login screen sends the operator to a password
+     * prompt when the fix is the data-directory setting. The gateway
+     * answers the question itself on the public route the card reads, so
+     * the error line keeps the gateway's own words.
+     */
+    @Test
+    fun `a login gate is not matched out of the error body`() {
+        val gatewayWords = """HTTP 401: {"error":"invalid_api_key"}"""
+        assertEquals(
+            gatewayWords,
+            TunnelStatus(error = gatewayWords).friendlyError,
+        )
     }
 }

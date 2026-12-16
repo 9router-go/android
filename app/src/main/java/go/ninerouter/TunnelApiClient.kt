@@ -320,21 +320,20 @@ data class TunnelStatus(
      * The gateway's own reason, reworded for the one refusal an operator can
      * actually do something about.
      *
-     * The dashboard gates these routes behind a session, so a gateway nobody
-     * has logged into yet answers 401 with a JSON error body. Showing that raw
-     * body ("HTTP 401: {error: invalid_api_key...}") reads as a broken app
-     * rather than as the gateway saying "log in first", which is the whole
-     * reason the operator cannot start a tunnel from here. Any other refusal is
-     * the gateway's own words, because it knows why it said no.
+     * The login question is not settled here, and it used to be: a body
+     * carrying "401" or "session required" was answered with "the gateway
+     * needs a dashboard login". That is a guess with the wrong fix half the
+     * time — a native call answers 401 for a stale CLI token just as it does
+     * for a login gate, and naming a login screen sends the operator to a
+     * password prompt when the fix is the data-directory setting. The
+     * gateway answers the question itself on a public route, so the card
+     * reads it there ([DashboardApi.requireLogin]) and this line keeps the
+     * gateway's own words.
      */
     val friendlyError: String
         get() {
             val raw = error
             if (raw.isBlank()) return ""
-            if (raw.contains("401") || raw.contains("session required")) {
-                return "The gateway needs a dashboard login before it will start a tunnel. " +
-                    "Open the dashboard once and sign in, then come back."
-            }
             if (raw.contains("connect") || raw.contains("timed out")) {
                 return "The gateway did not answer in time. It may still be starting."
             }

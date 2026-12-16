@@ -189,12 +189,14 @@
     <string name="tunnel_connector_stopping">stopping…</string>
     <!--
       Shown when neither connector is up, so the gateway answers only on
-      loopback, and only while the dashboard password is still the one the
-      gateway shipped with. The gateway refuses a remote login on a default
-      password (internal/handlers/dashboard/auth.go: mustChangeDefaultPassword),
-      so this is the step that unblocks the tunnel as well as the exposure.
+      loopback, and the gateway's own "Require login" switch is off: the
+      gateway refuses to activate a tunnel while it is off
+      (internal/handlers/dashboard/tunnel.go: tunnelSafetyGate), so this is
+      the step that unblocks publishing the gateway. Read from the
+      gateway's public login-gate route (GET /api/settings/require-login),
+      not from the settings row this line used to fetch wholesale.
     -->
-    <string name="tunnel_local_only_default_password">This gateway is reachable only from this device, and the dashboard password is still the default one. Set your own password in Settings → Dashboard password before starting a tunnel: the gateway refuses a remote login until you do.</string>
+    <string name="tunnel_local_only_login_off">This gateway is reachable only from this device, and it will not start a tunnel while “Require login” is off. Turn on Require login in Settings → Dashboard before starting a tunnel.</string>
     <string name="tunnel_local_only_secured">This gateway is reachable only from this device. Start a tunnel to reach it from elsewhere.</string>
     <string name="tunnel_state_starting">Starting…</string>
     <string name="tunnel_state_stopping">Stopping…</string>
