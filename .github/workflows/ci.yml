@@ -15,6 +15,18 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# The token a job's steps hold is bounded here and nowhere else: a workflow
+# that declares no `permissions:` inherits the repository default, and on a
+# shared organisation default that is `contents: write` for every job that
+# checks code out. This job compiles, tests, builds an APK and uploads it -
+# none of which may touch the token that creates a release, and a compromised
+# build step holding that token publishes a release rather than a red build.
+# release.yml scopes its write to the publish job that makes the release for
+# the same reason; scripts/test-release-tag-sort.sh is the gate that keeps
+# either block from drifting back.
+permissions:
+  contents: read
+
 jobs:
   build:
     name: Build and test
