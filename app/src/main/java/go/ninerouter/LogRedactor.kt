@@ -118,7 +118,18 @@ object LogRedactor {
     )
 
     /**
-     * `Authorization: Bearer ***` and friends, in a logged header dump.
+     * `Authorization: Basic ***` and friends, in a logged header dump.
+     *
+     * The scheme is not always `bearer`: a provider answers with Basic
+     * base64, Digest or a bare token, and the label is not always plain
+     * `Authorization` either - a proxy request carries
+     * `Proxy-Authorization` and a gateway-side hop carries
+     * `X-Auth-Token`. Both shapes left the whole credential in the
+     * exported and shared log, so the label - not the scheme word -
+     * anchors the match and the pattern covers every label the header
+     * dump uses. The label sits after a `\b`, which `authorization_code`
+     * does not have, so a JSON field that merely starts with the word
+     * is not matched.
      *
      * The value class is the gateway's own `bearerTokenRe`
      * (internal/guardrails/detectors.go:183), so `~` is admitted: a token
@@ -139,7 +150,10 @@ object LogRedactor {
      * delimiter.
      */
     private val AUTH_HEADER = Regex(
-        "(?i)\\b(bearer\\s+)(?:[A-Za-z0-9._~+/=-]|\\\\[ntr]){8,}"
+        "(?i)\\b(authorization|proxy-authorization|x-auth-token)" +
+            "(\\\\?[\"']?\\s*[:=]\\s*\\\\?[\"']?)" +
+            "([A-Za-z0-9._-]+\\s+)?" +
+            "(?:[A-Za-z0-9._~+/=-]|\\\\[ntr]){8,}"
     )
 
     /**
@@ -166,7 +180,9 @@ object LogRedactor {
         out = PARAM_PATTERN.replace(out) { m ->
             "${m.groupValues[1]}${m.groupValues[2]}REDACTED"
         }
-        out = AUTH_HEADER.replace(out) { m -> "${m.groupValues[1]}REDACTED" }
+        out = AUTH_HEADER.replace(out) { m ->
+            "${m.groupValues[1]}${m.groupValues[2]}${m.groupValues[3]}REDACTED"
+        }
         out = BARE_KEY.replace(out, "REDACTED")
         return out
     }

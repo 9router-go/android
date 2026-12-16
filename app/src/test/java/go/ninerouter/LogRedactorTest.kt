@@ -173,6 +173,32 @@ class LogRedactorTest {
         )
     }
 
+    @Test
+    fun `a basic authorization header is redacted`() {
+        // AUTH_HEADER matched only the bearer scheme, so a logged
+        // `Authorization: Basic ***` header dump - the shape every
+        // provider that does not use bearer sends - left the whole
+        // credential in the exported and shared log.
+        assertEquals(
+            "authorization: Basic REDACTED",
+            LogRedactor.redact("authorization: Basic dXNlcj...ZA=="),
+        )
+    }
+
+    @Test
+    fun `a non bearer auth header label is redacted`() {
+        // The same gap covers the other labels a header dump carries
+        // the credential under: proxy-authorization and x-auth-token.
+        assertEquals(
+            "Proxy-Authorization: Basic REDACTED",
+            LogRedactor.redact("Proxy-Authorization: Basic dXNlcj...ZA=="),
+        )
+        assertEquals(
+            "X-Auth-Token: REDACTED",
+            LogRedactor.redact("X-Auth-Token: 9f8e7d6c5b4a3210fedcba"),
+        )
+    }
+
     // --- Body shapes: a logged request body ---------------------------------
 
     @Test
