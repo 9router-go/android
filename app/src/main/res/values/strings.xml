@@ -723,7 +723,10 @@
     <string name="audit_hint">The mutating requests this gateway has recorded — key creations, tunnel enables, binary stages. Read-only; the dashboard\'s Audit page is the full surface.</string>
     <string name="audit_empty">No entries recorded on this gateway yet.</string>
     <string name="audit_error">Audit trail unavailable: %1$s</string>
-    <string name="audit_status_on">Retention %1$d days · %2$d rows written</string>
+    <plurals name="audit_status_on">
+        <item quantity="one">Retention %1$d day · %2$d row written</item>
+        <item quantity="other">Retention %1$d days · %2$d rows written</item>
+    </plurals>
     <plurals name="audit_status_no_retention">
         <item quantity="one">No retention set · %1$d row written</item>
         <item quantity="other">No retention set · %1$d rows written</item>

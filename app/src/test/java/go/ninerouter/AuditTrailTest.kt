@@ -515,4 +515,31 @@ class AuditTrailTest {
         }
         check(!verifyBtn.isEnabled) { "verify stays offered on a card whose read failed" }
     }
+
+    /**
+     * A one-day, one-row trail reads singular.
+     *
+     * The retention line baked both counts into one plural spelling, so the
+     * first armed gateway an operator sees reads "Retention 1 days · 1 rows
+     * written". The card's quantities are the plurals the rest of the corpus
+     * uses, selected on the written count — the one that sits at 1 on every
+     * fresh gateway, where the plural spelling shows.
+     */
+    @Test
+    fun `a one-day one-row trail reads singular`() {
+        val view = android.view.LayoutInflater.from(themedContext())
+            .inflate(go.ninerouter.app.R.layout.fragment_home, null)
+        val card = view.findViewById<View>(go.ninerouter.app.R.id.audit_trail_card)
+        check(card != null) { "the audit trail card is missing from the home layout" }
+
+        val section = AuditTrailSection(
+            themedContext(),
+            CoroutineScope(Dispatchers.Unconfined),
+            card,
+            DashboardApi(themedContext()),
+        )
+        val line = section.statusLine(AuditStatus(enabled = true, retentionDays = 1, written = 1))
+        check(!line.contains("1 days")) { "retention line: $line" }
+        check(!line.contains("1 rows")) { "written count: $line" }
+    }
 }

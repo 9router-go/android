@@ -112,11 +112,16 @@ class AuditTrailSection(
      * own "off" when the flag says so, and an unknown when the status route
      * did not answer at all — three different states, none of them invented.
      */
-    private fun statusLine(status: AuditStatus?): String = when {
+    internal fun statusLine(status: AuditStatus?): String = when {
         status == null -> context.getString(R.string.audit_status_unknown)
         !status.enabled -> context.getString(R.string.audit_status_off)
         status.retentionDays > 0 ->
-            context.getString(R.string.audit_status_on, status.retentionDays, status.written)
+            context.resources.getQuantityString(
+                R.plurals.audit_status_on,
+                status.written.toInt(),
+                status.retentionDays,
+                status.written.toInt(),
+            )
         else -> context.resources.getQuantityString(R.plurals.audit_status_no_retention, status.written.toInt(), status.written.toInt())
     }
 
