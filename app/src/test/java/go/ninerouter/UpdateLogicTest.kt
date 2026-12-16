@@ -1,5 +1,10 @@
 package go.ninerouter.app
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.Socket
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -589,6 +594,99 @@ class UpdateLogicTest {
                 "https://github.com/9router-go/android/releases/download/v1.9.18/9router-go-android-arm64?raw=1",
             ),
         )
+    }
+
+    @Test
+    fun `a release read the peer keeps trickling fails within the call budget`() {
+        // The failure this pins: the read timeout bounds one silent read, not
+        // the read as a whole. A peer that answers the headers and then
+        // dribbles the body one byte at a time resets it on every byte, so
+        // without a whole-call deadline the check never returns and the
+        // update-check button stays disabled (SettingsFragment's
+        // checkForUpdate) for as long as the peer chooses.
+        //
+        // The check runs on a plain thread and is bounded by a latch rather
+        // than withTimeout: a coroutine cancel cannot interrupt the blocking
+        // read the call sits in, so the bound has to be on the thread.
+        val app = org.robolectric.RuntimeEnvironment.getApplication()
+        val server = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))
+        val port = server.localPort
+        val serving = java.util.concurrent.atomic.AtomicBoolean(true)
+        val stall = Thread {
+            server.use { listener ->
+                val conn = listener.accept()
+                try {
+                    drainRequest(conn)
+                    conn.getOutputStream().apply {
+                        // A body that declares far more bytes than it sends, so
+                        // the reader waits for a length the trickle never
+                        // finishes.
+                        write(
+                            ("HTTP/1.1 200 OK\r\n" +
+                                "Content-Type: application/json\r\n" +
+                                "Content-Length: 10000\r\n\r\n" +
+                                "[{\"tag_name\":\"v1.9.18\"").toByteArray(),
+                        )
+                        flush()
+                    }
+                    // One byte every two seconds — well inside the 30 s read
+                    // timeout, so every single read succeeds and only a
+                    // whole-call deadline can end this.
+                    while (serving.get()) {
+                        Thread.sleep(2_000)
+                        try {
+                            conn.getOutputStream().also { it.write('x'.code); it.flush() }
+                        } catch (_: Exception) {
+                            return@use
+                        }
+                    }
+                } finally {
+                    conn.close()
+                }
+            }
+        }
+        stall.isDaemon = true
+        stall.start()
+        val done = java.util.concurrent.CountDownLatch(1)
+        var result: UpdateCheck? = null
+        val check = Thread {
+            result = runBlocking(Dispatchers.IO) {
+                InAppUpdater(app, "http://127.0.0.1:$port/releases?per_page=20").check("1.0.0")
+            }
+            done.countDown()
+        }
+        check.isDaemon = true
+        check.start()
+        val budgetMs = InAppUpdater.CALL_TIMEOUT_SECONDS * 1_000 + 15_000
+        try {
+            assertTrue(
+                "the check never returned within ${budgetMs}ms: the trickling read " +
+                    "held the coroutine past the call budget",
+                done.await(budgetMs, java.util.concurrent.TimeUnit.MILLISECONDS),
+            )
+            assertTrue(
+                "a trickling peer must fail the check, not hold it: $result",
+                result is UpdateCheck.Failed,
+            )
+        } finally {
+            // Closing the harness side ends the read the check is blocked in,
+            // so neither thread outlives the test with the socket still open.
+            serving.set(false)
+            stall.interrupt()
+            stall.join(10_000)
+            check.interrupt()
+            done.await(5_000, java.util.concurrent.TimeUnit.SECONDS)
+        }
+    }
+
+    private fun drainRequest(sock: Socket) {
+        val inb = sock.getInputStream()
+        val buf = StringBuilder()
+        while (!buf.contains("\r\n\r\n")) {
+            val c = inb.read()
+            if (c < 0) break
+            buf.append(c.toChar())
+        }
     }
 
     @Test
