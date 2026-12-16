@@ -167,6 +167,27 @@ stub_adb() { # stub_adb -> a directory holding a fake adb on PATH
   local dir; dir="$(mktemp -d "${TMPDIR:-/tmp}/stub-adb.XXXXXX")"
   cat > "$dir/adb" <<'STUB'
 #!/usr/bin/env bash
+# A named serial reaches the stub as `-s SN <cmd>`; strip it first so every
+# case below matches the command the script actually asked for.
+NAMED=0
+if [ "${1:-}" = "-s" ]; then NAMED=1; shift 2; fi
+case "$*" in
+  "devices"*) printf '%s\n' "${STUB_DEVICES:-}"; exit 0 ;;
+esac
+# More than one device attached and no serial named: adb refuses the command
+# with its own text. This is the refusal the one-device guard exists to answer
+# before adb is asked anything else.
+COUNT="$(printf '%s\n' "${STUB_DEVICES:-}" | grep -c ' device ' || true)"
+if [ "$NAMED" = 0 ] && [ "$COUNT" -gt 1 ]; then
+  echo "adb: more than one device/emulator" >&2
+  exit 1
+fi
+# Nothing attached: adb's own answer stands, so a guard that fired here would
+# redden every machine with no device plugged in.
+if [ "$COUNT" -eq 0 ]; then
+  echo "adb: no devices/emulators found" >&2
+  exit 1
+fi
 case "$*" in
   "get-state") echo device ;;
   "shell getprop ro.product.device") echo rolex ;;
@@ -192,16 +213,39 @@ STUB
   printf '%s' "$dir"
 }
 
-stub_run() { # stub_run DIR APK FGS -> the script's stdout+stderr and exit status
-  STUB_FGS="$3" PATH="$1:$PATH" bash "$VERIFY" --apk "$2" 2>&1
-  echo "rc=$?"
+stub_run() { # stub_run DIR APK FGS [DEVICES] -> the script's output plus its exit status
+  local rc=0
+  STUB_FGS="$3" STUB_DEVICES="${4:-}" PATH="$1:$PATH" bash "$VERIFY" --apk "$2" 2>&1 || rc=$?
+  echo "rc=$rc"
+  return "$rc"
+}
+
+# A serial named on the command line, and ANDROID_SERIAL, both reach the stub
+# as `-s SN <cmd>` - the two ways the header names stay working, and the stub's
+# own multi-device refusal is skipped for them.
+serial_run() { # serial_run DIR APK DEVICES [ENV] -> a run that names a serial
+  local env="${4:-}" rc=0
+  if [ -n "$env" ]; then
+    STUB_FGS=1 STUB_DEVICES="$3" PATH="$1:$PATH" ANDROID_SERIAL="$env" \
+      bash "$VERIFY" --apk "$2" 2>&1 || rc=$?
+  else
+    STUB_FGS=1 STUB_DEVICES="$3" PATH="$1:$PATH" \
+      bash "$VERIFY" --apk "$2" --serial R3CN30ABCDE 2>&1 || rc=$?
+  fi
+  echo "rc=$rc"
+  return "$rc"
 }
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/fgs-e2e.XXXXXX")"
 printf 'not an apk\n' > "$WORK/dummy.apk"
 STUB_DIR="$(stub_adb)"
 
-UP_OUT="$(stub_run "$STUB_DIR" "$WORK/dummy.apk" 1)"
+# A one-device desk, the shape `adb devices -l` answers with: the serial, the
+# state, then the -l detail. The guard must select this one and carry on.
+DEVICES_ONE='List of devices attached
+emulator-5556          device product:sdk_gphone64_arm64 model:Pixel device:emu64a transport_id:1'
+
+UP_OUT="$(stub_run "$STUB_DIR" "$WORK/dummy.apk" 1 "$DEVICES_ONE")" || true
 case "$UP_OUT" in
   *"ok   foreground service"*rc=0)
     echo "stub device with the ongoing notification: foreground service ok" ;;
@@ -211,7 +255,7 @@ case "$UP_OUT" in
     fgs_fail=1 ;;
 esac
 
-DOWN_OUT="$(stub_run "$STUB_DIR" "$WORK/dummy.apk" 0)"
+DOWN_OUT="$(stub_run "$STUB_DIR" "$WORK/dummy.apk" 0 "$DEVICES_ONE")" || true
 case "$DOWN_OUT" in
   *"FAIL foreground service"*rc=1)
     echo "stub device with the notification dropped: foreground service FAILS, and the old services-dump-only check passed this same run" ;;
@@ -221,7 +265,7 @@ case "$DOWN_OUT" in
     fgs_fail=1 ;;
 esac
 
-rm -rf "$STUB_DIR" "$WORK"
+rm -rf "$WORK"
 
 if [ "$fgs_fail" != 0 ]; then
   echo "foreground service regression" >&2
@@ -302,3 +346,120 @@ if [ "$crash_fail" != 0 ]; then
   exit 1
 fi
 echo "the crash check measures this run, not the device's crash history"
+
+# --- the one-device rule the header claims ------------------------------------
+# The header says "Requires exactly one device: a multi-device `adb` answers to
+# the wrong one", and nothing enforced it. With two devices attached and no
+# serial, `adb` answered its own "more than one device/emulator" and the
+# operator got no serial list and no pointer to the two ways to name one. The
+# run must stop at the guard with that message; one device attached, or a
+# serial named either way, must get past it. The stub adb answers the way a
+# two-device desk does - including the refusal - so a green section is the
+# whole script's behaviour, not a copy of the guard's logic.
+one_fail=0
+
+TWO_DEVICES='List of devices attached
+emulator-5556          device product:sdk_gphone64_arm64 model:Pixel device:emu64a transport_id:1
+R3CN30ABCDE            device product:rolex model:Redmi_4 device:santoni transport_id:2'
+
+# Nothing attached: adb's own "no devices" answer is still the honest one, and
+# a guard that failed here would redden every machine with no device plugged in
+# - CI runs this file, not the device script, but the workstation does not
+# either.
+NO_DEVICES='List of devices attached
+'
+
+# The foreground-service section above cleaned up its fixture, and the runs
+# below need an APK path that exists all the way through the summary.
+DUMMY="$(mktemp "${TMPDIR:-/tmp}/dummy.XXXXXX.apk")"
+# Its own stub: the crash section's stub replaced the adb this script put on
+# PATH and removed it, so the one-device runs below put a fresh one back.
+ONE_STUB="$(stub_adb)"
+
+expect_out() { # expect_out OUT NAME -> the run must stop before install
+  case "$1" in
+    *"== install ="*)
+      echo "$2: the run reached install past the guard:" >&2
+      printf '%s\n' "$1" >&2
+      one_fail=1 ;;
+  esac
+  case "$1" in
+    *emulator-5556*)
+      case "$1" in
+        *R3CN30ABCDE*) echo "$2: the guard names both serials" ;;
+        *) echo "$2: the guard named only the first device" >&2; one_fail=1 ;;
+      esac ;;
+    *) echo "$2: the guard named no serials" >&2
+       printf '%s\n' "$1" >&2
+       one_fail=1 ;;
+  esac
+  case "$1" in
+    *--serial*ANDROID_SERIAL*|*ANDROID_SERIAL*--serial*)
+      echo "$2: the guard names both ways to pick a device" ;;
+    *) echo "$2: the guard did not name --serial and ANDROID_SERIAL" >&2
+       printf '%s\n' "$1" >&2
+       one_fail=1 ;;
+  esac
+}
+
+TWO_RC=0
+TWO_OUT="$(stub_run "$ONE_STUB" "$DUMMY" 1 "$TWO_DEVICES")" || TWO_RC=$?
+expect_out "$TWO_OUT" "two devices, no serial"
+if [ "$TWO_RC" -eq 0 ]; then
+  echo "two devices, no serial: the run exited 0 without testing a device" >&2
+  one_fail=1
+else
+  echo "two devices, no serial: exit $TWO_RC at the guard, not adb's refusal"
+fi
+
+# A serial named either way reaches the stub as `-s SN <cmd>`, which is the
+# only difference a named serial makes at the guard - it skips the count.
+FLAG_OUT="$(serial_run "$ONE_STUB" "$DUMMY" "$TWO_DEVICES" "")"
+case "$FLAG_OUT" in
+  *"== install ="*rc=0)
+    echo "--serial: a two-device desk with a named serial still runs" ;;
+  *) echo "--serial on a two-device desk held an unexpected result:" >&2
+     printf '%s\n' "$FLAG_OUT" >&2
+     one_fail=1 ;;
+esac
+
+ENV_OUT="$(serial_run "$ONE_STUB" "$DUMMY" "$TWO_DEVICES" "R3CN30ABCDE")"
+case "$ENV_OUT" in
+  *"== install ="*rc=0)
+    echo "ANDROID_SERIAL: a two-device desk with a named serial still runs" ;;
+  *) echo "ANDROID_SERIAL on a two-device desk held an unexpected result:" >&2
+     printf '%s\n' "$ENV_OUT" >&2
+     one_fail=1 ;;
+esac
+
+ONE_OUT="$(stub_run "$ONE_STUB" "$DUMMY" 1 "$DEVICES_ONE")" || true
+case "$ONE_OUT" in
+  *"== install ="*rc=0)
+    echo "one device: the guard selects it and the run continues" ;;
+  *) echo "one device held an unexpected result:" >&2
+     printf '%s\n' "$ONE_OUT" >&2
+     one_fail=1 ;;
+esac
+
+ZERO_OUT="$(stub_run "$ONE_STUB" "$DUMMY" 1 "$NO_DEVICES")" || true
+case "$ZERO_OUT" in
+  *"no devices"*|*"adb: "*)
+    echo "no device: adb's own answer stands, the run stops outside the guard" ;;
+  *) echo "no device held an unexpected result:" >&2
+     printf '%s\n' "$ZERO_OUT" >&2
+     one_fail=1 ;;
+esac
+
+if ! bash -n "$VERIFY"; then
+  echo "$VERIFY does not parse" >&2
+  one_fail=1
+fi
+
+rm -rf "$ONE_STUB" "$DUMMY"
+
+if [ "$one_fail" != 0 ]; then
+  echo "one-device rule regression" >&2
+  exit 1
+fi
+echo "the one-device rule the header claims is enforced"
+
