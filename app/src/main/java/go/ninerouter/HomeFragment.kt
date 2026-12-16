@@ -53,6 +53,8 @@ class HomeFragment : Fragment() {
         private const val TAG_REQUEST_DETAIL = "request_detail"
         /** Tag for the plan edit sheet, so a rotation reuses it. */
         private const val TAG_PLAN_EDIT = "plan_edit"
+        /** Saved instance-state key for the configuration card's fold. */
+        private const val STATE_CONFIG_OPEN = "configOpen"
     }
     private lateinit var statusDot: View
     private lateinit var statusText: TextView
@@ -263,6 +265,16 @@ class HomeFragment : Fragment() {
                 if (configOpen) R.drawable.ic_arrow_upward else R.drawable.ic_keyboard_arrow_down,
             )
         }
+        // A rotation rebuilds the view from the layout's GONE default, so the
+        // fold is carried through the saved state rather than left to the tap:
+        // the only action this card offers must outlive the rebuild, and the
+        // chevron has to say the same thing the body does. Any later
+        // [renderActiveConfig] repaints from the same [configOpen].
+        configOpen = savedInstanceState?.getBoolean(STATE_CONFIG_OPEN) ?: false
+        configBody.visibility = if (configOpen) View.VISIBLE else View.GONE
+        configChevron.setImageResource(
+            if (configOpen) R.drawable.ic_arrow_upward else R.drawable.ic_keyboard_arrow_down,
+        )
         // The shortcut. Not a new navigation path: the host owns which screen
         // is on and which drawer row is checked, so this only asks it to show
         // the one screen that can edit what this card reports.
@@ -353,6 +365,19 @@ class HomeFragment : Fragment() {
             view.findViewById(R.id.audit_trail_card),
         )
         return view
+    }
+
+    /**
+     * The fold's state, so a rotation restores it rather than closing the card.
+     *
+     * The rebuild treats every tap as a fresh start: the field starts false
+     * and the view inflates GONE, so an open card arrives closed with the
+     * chevron pointing down. The state is the operator's only action here and
+     * must survive the same way the sheet tags above do.
+     */
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(STATE_CONFIG_OPEN, configOpen)
     }
 
     /**
