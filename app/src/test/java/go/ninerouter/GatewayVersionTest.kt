@@ -40,6 +40,82 @@ class GatewayVersionTest {
         // check that fills it and the self-update it can trigger stay with
         // the gateway's own dashboard.
         assertEquals("/api/version", DashboardApi.versionUrl())
+        assertEquals("/api/version/status", DashboardApi.versionStatusUrl())
+    }
+
+    // ── the updater status ───────────────────────────────────────────
+    //
+    // The cached read names the newest release and nothing about the check
+    // that produced it, so a row drawn from it alone cannot tell a gateway
+    // that is checking right now from one that last checked yesterday. The
+    // status route is the answer to that question, and these pin both halves
+    // of it: the route the app asks, and the fields it reads.
+
+    @Test
+    fun `an in-progress check parses the updater status`() {
+        val status = GatewayUpdateStatus.from(
+            JSONObject(
+                """
+                {
+                  "currentVersion":"1.9.18-exp.13",
+                  "updateInProgress":true,
+                  "lastCheckTime":"2026-12-16T04:00:00Z",
+                  "autoUpdateEnabled":false,
+                  "checkInterval":"6h0m0s"
+                }
+                """.trimIndent(),
+            ),
+        )
+
+        assertTrue(status.updateInProgress)
+        assertEquals("2026-12-16T04:00:00Z", status.lastCheckTime)
+        assertFalse(status.autoUpdateEnabled)
+    }
+
+    @Test
+    fun `an idle status is not a check in progress`() {
+        val status = GatewayUpdateStatus.from(
+            JSONObject("""{"updateInProgress":false,"autoUpdateEnabled":true}"""),
+        )
+
+        assertFalse(status.updateInProgress)
+        assertTrue(status.autoUpdateEnabled)
+    }
+
+    @Test
+    fun `a gateway that never checked carries an empty last-check stamp`() {
+        // updater.GetStatus leaves lastCheckTime empty before the first
+        // check, and the row must not print a zero time for it.
+        val status = GatewayUpdateStatus.from(
+            JSONObject("""{"updateInProgress":true}"""),
+        )
+
+        assertEquals("", status.lastCheckTime)
+        assertFalse(status.autoUpdateEnabled)
+    }
+
+    @Test
+    fun `a check in progress paints the About row instead of the cached answer`() {
+        withAbout { _, about ->
+            about.showGatewayUpdate(
+                GatewayVersion(
+                    currentVersion = "1.9.18-exp.13",
+                    latestVersion = "1.9.19",
+                    hasUpdate = true,
+                ),
+                GatewayUpdateStatus(
+                    updateInProgress = true,
+                    lastCheckTime = "2026-12-16T04:00:00Z",
+                    autoUpdateEnabled = true,
+                ),
+            )
+
+            val row = updateRow(about)
+            assertEquals(View.VISIBLE, row.visibility)
+            assertEquals("Checking for a gateway update…", row.text.toString())
+            // The check is running: nothing to tap to while it is.
+            assertFalse(row.hasOnClickListeners())
+        }
     }
 
     // ── the parser ────────────────────────────────────────────────────
