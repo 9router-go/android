@@ -14,6 +14,7 @@ import org.robolectric.annotation.Config
 import java.io.BufferedReader
 import java.io.File
 import java.io.InputStreamReader
+import java.io.RandomAccessFile
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
@@ -279,6 +280,37 @@ class TelegramClientTest {
             "an empty answer must be a rejection the caller can render",
             result is TelegramClient.Result.Rejected,
         )
+    }
+
+    /**
+     * The Bot API refuses a document over 50 MB, and it enforces that ceiling
+     * server-side, after the whole body has been sent: an over-ceiling backup
+     * costs a full upload over the phone's connection and is then rejected
+     * anyway. The check belongs on this side, so a document Telegram will not
+     * take is answered as a rejection before a byte leaves the device.
+     */
+    @Test
+    fun `a document the Bot API will not take never reaches the wire`() = runBlocking {
+        requestLine = null
+        body = ""
+
+        val file = File(File(app.cacheDir, "telegram-test").apply { mkdirs() }, "huge-instance.zip")
+        // Sparse: length is the only fact the guard reads, so the file is 51 MB
+        // of holes rather than 51 MB of bytes.
+        RandomAccessFile(file, "rw").use { it.setLength(51L * 1024 * 1024) }
+
+        val result = TelegramClient(prefs).sendDocument(
+            file,
+            "Backup of instance 7 on :20131 (51 MB)",
+        )
+
+        assertTrue(
+            "an over-ceiling document must be a rejection",
+            result is TelegramClient.Result.Rejected,
+        )
+        result as TelegramClient.Result.Rejected
+        assertTrue("the reason must name the ceiling", result.reason.contains("50 MB"))
+        assertEquals("no request may reach the wire", null, requestLine)
     }
 
     /**
