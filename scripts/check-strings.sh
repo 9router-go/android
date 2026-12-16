@@ -12,6 +12,7 @@ cd "$(dirname "$0")/.."
 
 python - <<'PY'
 import os, re, sys
+import xml.etree.ElementTree as ET
 
 root = os.getcwd()
 used = set()
@@ -45,10 +46,15 @@ for d in scan:
 
 strings = os.path.join(root, 'app/src/main/res/values/strings.xml')
 declared = {}
-for line in open(strings, encoding='utf-8'):
-    m = re.match(r'\s*<(string|plurals) name="([A-Za-z_][A-Za-z0-9_]*)"', line)
-    if m:
-        declared[m.group(2)] = m.group(1)
+# A line-anchored regex silently drops a legal declaration whose name is not
+# its first attribute (<string formatted="false" name="x">) or that spans
+# lines, so a reference to one reads as "referenced but not declared" and a
+# dead-weight string the regex skips is never reported. Parse the XML.
+for el in ET.parse(strings).getroot().iter():
+    if el.tag in ('string', 'plurals'):
+        name = el.get('name')
+        if name:
+            declared[name] = el.tag
 
 orphan = sorted(n for n in declared if n not in used)
 missing = sorted(n for n in used if n not in declared)
