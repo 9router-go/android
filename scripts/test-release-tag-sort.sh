@@ -249,4 +249,51 @@ if [ "$mirror_bad" != 0 ]; then
 fi
 echo "every ./gradlew job installs the mirror"
 
+# --- job timeout-minutes gate -------------------------------------------------
+#
+# Neither workflow declared timeout-minutes, so a hung step - the `yes |
+# sdkmanager` bootstrap, a wedged cloudflared go build - runs GitHub's default
+# 360 minutes and holds the runner slot the whole time. Every job must name a
+# bound so a real hang reds the run instead of squatting on the queue. The
+# values are sized per workflow in each file (CI carries the SDK install and
+# both Gradle passes, release the Go build and the keystore decode), which is
+# why this gate checks presence rather than the number itself.
+timeout_bad=0
+python3 - "$ROOT" <<'PY' || timeout_bad=1
+import glob, os, re, sys
+
+root = sys.argv[1]
+
+def jobs_of(path):
+    """{job name: its raw YAML body lines} for every job under jobs:."""
+    out, current, in_jobs = {}, None, False
+    for line in open(path).read().split("\n"):
+        if re.match(r"^jobs:\s*$", line):
+            in_jobs = True
+            continue
+        if in_jobs and line and not line.startswith(" "):
+            in_jobs = False
+        m = re.match(r"^  ([A-Za-z0-9_-]+):\s*$", line) if in_jobs else None
+        if m:
+            current = m.group(1)
+            out.setdefault(current, [])
+        elif current is not None:
+            out[current].append(line)
+    return out
+
+bad = 0
+for path in sorted(glob.glob(os.path.join(root, ".github", "workflows", "*.yml"))):
+    rel = os.path.relpath(path, root)
+    for name, body in sorted(jobs_of(path).items()):
+        if "timeout-minutes:" not in "\n".join(body):
+            print("%s job '%s' declares no timeout-minutes; a hung step runs GitHub's 360-minute default and holds the runner" % (rel, name))
+            bad = 1
+sys.exit(bad)
+PY
+if [ "$timeout_bad" != 0 ]; then
+  echo "a workflow job carries no timeout-minutes bound" >&2
+  exit 1
+fi
+echo "every workflow job is bounded by timeout-minutes"
+
 echo "every workflow and every script parses"
