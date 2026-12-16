@@ -42,6 +42,43 @@ import org.json.JSONObject
  *  - **Requests are built per call, not per screen.** One timeout budget for
  *    every call, including the ones that stream a whole database export.
  */
+/**
+ * Covers every dashboard read: analytics aggregation, cache listings,
+ * settings. In the 30s range because a timeout that fires on a legitimately
+ * slow read reports "the gateway did not answer" about a gateway that was
+ * answering.
+ */
+internal const val DEFAULT_TIMEOUT_SECONDS = 30L
+
+/**
+ * For a route that blocks on a long server-side budget rather than on query
+ * time.
+ *
+ * `POST /api/tunnel/enable` is the only one today: it does not return
+ * until `tunnel.WaitForHealth` sees the address answer, and that budget
+ * is 60s. Sitting above it means the client waits for the gateway's
+ * verdict instead of inventing its own cancellation - which is exactly
+ * what turned an already-connected tunnel into a 500.
+ */
+internal const val LONG_TIMEOUT_SECONDS = 90L
+
+/**
+ * The budget [ApiClient.download] runs on by default.
+ *
+ * The download is the export path: it streams the whole SQLite database and
+ * its WAL straight to the caller's stream. The writes that *produce* that
+ * export already wait out [LONG_TIMEOUT_SECONDS] — the gateway gives them a
+ * five-minute budget — so the read that pulls the artifact deserves at least
+ * the same ceiling. At the 30s default a large database died mid-stream and
+ * the operator read "the gateway did not answer" about a gateway that was
+ * still sending.
+ *
+ * A pure decision, per AGENTS.md §7: no device produces it, so it is pinned
+ * by `ApiClientDownloadTimeoutTest` rather than by a large-body read that
+ * would have to run past the 30s default to fail.
+ */
+internal fun downloadTimeoutSeconds(): Long = LONG_TIMEOUT_SECONDS
+
 class ApiClient private constructor(
     /**
      * The gateway this client talks to, resolved per call.
@@ -101,6 +138,26 @@ class ApiClient private constructor(
         .followRedirects(false)
         .followSslRedirects(false)
         .build()
+
+    /**
+     * The client a call runs on: the shared one for the default budget, a
+     * derived one when the caller asks for another.
+     *
+     * Derived per call rather than one shared client per timeout: OkHttp
+     * shares connection pools and dispatchers through newBuilder(), so this
+     * costs one small object and no extra sockets. Both [call] and [download]
+     * pick their client through here, so the streaming path and the JSON path
+     * cannot drift apart on their budgets again.
+     */
+    private fun clientFor(timeoutSeconds: Long): OkHttpClient =
+        if (timeoutSeconds == DEFAULT_TIMEOUT_SECONDS) {
+            client
+        } else {
+            client.newBuilder()
+                .callTimeout(timeoutSeconds, java.util.concurrent.TimeUnit.SECONDS)
+                .readTimeout(timeoutSeconds, java.util.concurrent.TimeUnit.SECONDS)
+                .build()
+        }
 
     /**
      * GETs [path] and parses the body as a JSON object.
@@ -174,12 +231,21 @@ class ApiClient private constructor(
      * Used for the database export, which is a zip streamed straight to disk:
      * buffering it in memory to hand a screen a `String` would hold the whole
      * database in the heap on a 1 vCPU phone.
+     *
+     * Defaults to [downloadTimeoutSeconds]: streaming a whole
+     * database is the slow case, and the writes that produce it already wait
+     * out that long. A caller that streams something else passes its own
+     * budget, the same [call] takes.
      */
-    suspend fun download(path: String, sink: (java.io.InputStream) -> Unit): Result =
+    suspend fun download(
+        path: String,
+        sink: (java.io.InputStream) -> Unit,
+        timeoutSeconds: Long = downloadTimeoutSeconds(),
+    ): Result =
         withContext(Dispatchers.IO) {
             val request = Request.Builder().url(url(path)).get().applyAuth().build()
             try {
-                client.newCall(request).execute().use { resp ->
+                clientFor(timeoutSeconds).newCall(request).execute().use { resp ->
                     if (!resp.isSuccessful) {
                         // The body is text here, not a stream: an error body
                         // is small and is the gateway's reason, so reading it
@@ -277,17 +343,7 @@ class ApiClient private constructor(
         timeoutSeconds: Long = DEFAULT_TIMEOUT_SECONDS,
     ): Result = withContext(Dispatchers.IO) {
         val request = builder.applyAuth().build()
-        // Derived per call rather than one shared client per timeout: OkHttp
-        // shares connection pools and dispatchers through newBuilder(), so this
-        // costs one small object and no extra sockets.
-        val callClient = if (timeoutSeconds == DEFAULT_TIMEOUT_SECONDS) {
-            client
-        } else {
-            client.newBuilder()
-                .callTimeout(timeoutSeconds, java.util.concurrent.TimeUnit.SECONDS)
-                .readTimeout(timeoutSeconds, java.util.concurrent.TimeUnit.SECONDS)
-                .build()
-        }
+        val callClient = clientFor(timeoutSeconds)
         try {
             callClient.newCall(request).execute().use { resp ->
                 // Read the body exactly once. OkHttp streams it: a second
@@ -428,26 +484,6 @@ class ApiClient private constructor(
         const val CLI_TOKEN_HEADER = "x-9r-cli-token"
         val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
         val EMPTY_BODY = "".toRequestBody(JSON_MEDIA_TYPE)
-
-        /**
-         * Covers every dashboard read: analytics aggregation, cache listings,
-         * settings. In the 30s range because a timeout that fires on a
-         * legitimately slow read reports "the gateway did not answer" about a
-         * gateway that was answering.
-         */
-        const val DEFAULT_TIMEOUT_SECONDS = 30L
-
-        /**
-         * For a route that blocks on a long server-side budget rather than on
-         * query time.
-         *
-         * `POST /api/tunnel/enable` is the only one today: it does not return
-         * until `tunnel.WaitForHealth` sees the address answer, and that budget
-         * is 60s. Sitting above it means the client waits for the gateway's
-         * verdict instead of inventing its own cancellation - which is exactly
-         * what turned an already-connected tunnel into a 500.
-         */
-        const val LONG_TIMEOUT_SECONDS = 90L
     }
 }
 
