@@ -12,6 +12,8 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import go.ninerouter.app.R
 import org.junit.Assert.assertEquals
+import android.os.Looper
+import org.robolectric.Shadows.shadowOf
 /**
  * Structural claims about the home screen, proven by inflation.
  *
@@ -379,6 +381,56 @@ class HomeLayoutTest {
         }
         check(runButton.minimumHeight >= 48) {
             "Run is ${runButton.minimumHeight}px tall; a tap misses it"
+        }
+    }
+
+    /** Every view in [view]'s subtree, depth first, [view] itself first. */
+    private fun subtree(view: View): List<View> {
+        val out = mutableListOf(view)
+        if (view is android.view.ViewGroup) {
+            for (i in 0 until view.childCount) out.addAll(subtree(view.getChildAt(i)))
+        }
+        return out
+    }
+
+    /**
+     * The copy action sits on the whole address row, so the row is the control
+     * an operator with a screen reader has to reach. TalkBack offers only a
+     * control that is focusable, and a row that is not focusable reads as two
+     * bare lines of text with no "double-tap to copy" affordance.
+     *
+     * The leading icon is decorative: it stays out of the accessibility tree,
+     * and the copy glyph's own `action_copy` label remains the one description
+     * inside the row.
+     */
+    @Test
+    fun `the address row is a focusable labelled copy control`() {
+        withHome { root, fragment ->
+            val list = root.findViewById<LinearLayout>(R.id.address_list)
+            fragment.renderAddressesForTest(GatewayConfig(root.context))
+            // The renderer's publisher read posts the rows from a coroutine,
+            // so the card's first paint is only visible after the looper runs.
+            val deadline = System.currentTimeMillis() + 5_000
+            while (list.childCount == 0 && System.currentTimeMillis() < deadline) {
+                shadowOf(Looper.getMainLooper()).idle()
+                Thread.sleep(5)
+            }
+            check(list.childCount >= 1) { "the address card painted no row" }
+            val row = list.getChildAt(0) as LinearLayout
+            check(row.isFocusable) {
+                "the row answers a tap, but no screen reader can reach it"
+            }
+            val icon = row.getChildAt(0)
+            check(icon.importantForAccessibility == View.IMPORTANT_FOR_ACCESSIBILITY_NO) {
+                "the leading icon is decorative and must stay out of the tree"
+            }
+            assertEquals(
+                "the copy glyph is the one view in the row that names its action",
+                root.context.getString(R.string.action_copy),
+                subtree(row)
+                    .mapNotNull { it.contentDescription }
+                    .singleOrNull { it.isNotBlank() },
+            )
         }
     }
 

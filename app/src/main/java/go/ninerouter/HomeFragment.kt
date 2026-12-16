@@ -2656,6 +2656,10 @@ class HomeFragment : Fragment() {
             gravity = android.view.Gravity.CENTER_VERTICAL
             minimumHeight = px(48)
             setBackgroundResource(android.R.drawable.list_selector_background)
+            // The copy action sits on the whole row, so the row is the control
+            // a screen reader has to reach: a row it cannot focus reads as two
+            // bare lines of text with no "double-tap to copy" affordance.
+            isFocusable = true
             setOnClickListener { copyText(getString(labelRes), address) }
         }
         val icon = ImageView(requireContext()).apply {
@@ -2663,6 +2667,9 @@ class HomeFragment : Fragment() {
             imageTintList = android.content.res.ColorStateList.valueOf(
                 androidx.core.content.ContextCompat.getColor(requireContext(), R.color.icon_muted),
             )
+            // Decorative: the label beside it already names the row, so it
+            // stays out of the accessibility tree rather than adding a stop.
+            importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
         row.addView(icon, LinearLayout.LayoutParams(px(20), px(20)))
         val column = LinearLayout(requireContext()).apply {
