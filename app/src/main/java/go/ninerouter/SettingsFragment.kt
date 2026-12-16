@@ -927,8 +927,8 @@ class SettingsFragment : Fragment() {
                 .downloadAndInstall(update.downloadUrl, update.sha256, update.checksumFailure)
             if (view == null) return@launch
             updateStatus.text = outcome.fold(
-                onSuccess = { "Installer opened. Confirm it to finish." },
-                onFailure = { "Install failed: ${it.message}" },
+                onSuccess = { getString(R.string.update_install_opened) },
+                onFailure = { getString(R.string.update_install_failed, it.message) },
             )
         }
     }

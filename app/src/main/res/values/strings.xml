@@ -811,6 +811,7 @@
     <string name="section_versions">Versions</string>
     <string name="section_access">Access</string>
     <string name="section_source">Source</string>
+    <string name="about_app_version">%1$s (%2$d)</string>
     <!-- The About gateway row after a binary-only update: the staged release
          is what the next start runs, and it is not the one this APK bundled,
          so it is marked rather than shown bare. -->
@@ -881,6 +882,8 @@
     <string name="update_apk_available">%1$s is available</string>
     <string name="update_apk_body_no_checksum">This release publishes no checksum, so the install will be refused.</string>
     <string name="update_apk_body_restart">The gateway restarts when the new version is installed.</string>
+    <string name="update_install_opened">Installer opened. Confirm it to finish.</string>
+    <string name="update_install_failed">Install failed: %1$s</string>
     <!-- The gateway-binary-only path. Phrased apart from the APK strings because
          it is a different action: no package installer, no system confirmation,
          and the new binary only takes effect once the gateway restarts. The
