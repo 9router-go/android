@@ -56,6 +56,28 @@ open class DashboardApi(
     // ── Settings ────────────────────────────────────────────────────────
 
     /**
+     * The gateway's own answer to whether its dashboard gates its routes
+     * behind a login, from `GET /api/settings/require-login`.
+     *
+     * The route is mounted outside the auth group
+     * (`internal/handlers/router.go`: `status/login/logout/require-login`
+     * are public so they answer before any session exists), which is what
+     * makes it the one honest source for a screen that must ask instead of
+     * guess. Two guesses it replaces: matching a login out of a 401 body
+     * (the tunnel card's error line) and fetching the whole `/api/settings`
+     * row to learn one flag (the tunnel card's local-only warning).
+     *
+     * `null` means the route could not be read at all — the gateway is down
+     * or refused the call. A caller renders no claim rather than inventing
+     * an answer about a gateway that never spoke.
+     */
+    suspend fun requireLogin(): LoginGate? =
+        when (val r = api.get(requireLoginUrl())) {
+            is ApiClient.Result.Ok -> LoginGate.from(r.body)
+            else -> null
+        }
+
+    /**
      * The project change log as markdown — from the gateway's
      * `/api/changelog` alone. AGENTS.md §4.7 forbids loading anything from
      * a third-party origin, so the GitHub raw file the fallback used is
@@ -456,6 +478,15 @@ open class DashboardApi(
          * it cannot drift.
          */
         internal fun versionStatusUrl(): String = "/api/version/status"
+
+        /**
+         * The gateway's login-gate route, as the gateway registers it
+         * (`internal/handlers/router.go`: `GET /api/settings/require-login`,
+         * mounted in the public group so it answers before any session
+         * exists). Built here, beside [versionUrl], so the test that pins
+         * the request and the read that makes it cannot drift.
+         */
+        internal fun requireLoginUrl(): String = "/api/settings/require-login"
 
         /**
          * The gateway's database-maintenance routes
@@ -1016,6 +1047,38 @@ data class GatewayVersion(
             latestVersion = body.optString("latestVersion", ""),
             hasUpdate = body.optBoolean("hasUpdate", false),
         )
+    }
+}
+
+/**
+ * What `GET /api/settings/require-login` answers: whether the dashboard
+ * gates its routes behind a login, as the gateway itself sees it.
+ *
+ * One flag, not the settings row: the route is public, so a screen asks it
+ * before any session exists instead of fetching a 60-field auth-gated row
+ * for one answer. `tunnelDashboardAccess` and `authenticated` are written
+ * beside it by the handler
+ * (`internal/handlers/dashboard/auth.go`: `HandleRequireLogin`) and are
+ * deliberately not read — the first governs a remote peer arriving through
+ * the tunnel host, and the second is false on every request this app makes,
+ * because the native screens authenticate with the derived CLI token rather
+ * than a session cookie (`auto_login_hint`: the session cookie is
+ * unreadable by the app).
+ */
+data class LoginGate(val requireLogin: Boolean) {
+    /**
+     * True when the gateway refuses to activate a tunnel: its safety gate
+     * requires "Require login" on before a connector may publish it
+     * (`internal/handlers/dashboard/tunnel.go`: `tunnelSafetyGate` answers
+     * "security required: enable \u201cRequire login\u201d and set a custom
+     * password before activating the tunnel" while it is off).
+     */
+    val tunnelRefused: Boolean
+        get() = !requireLogin
+
+    companion object {
+        fun from(body: JSONObject): LoginGate =
+            LoginGate(requireLogin = body.optBoolean("requireLogin", true))
     }
 }
 
