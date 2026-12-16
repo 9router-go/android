@@ -292,7 +292,10 @@
     <string name="log_filter_info">Info</string>
     <string name="log_filter_debug">Debug</string>
     <string name="log_search_hint">Search the log</string>
-    <string name="log_filter_count">%1$d of %2$d lines</string>
+    <plurals name="log_filter_count">
+        <item quantity="one">%1$d of %2$d line</item>
+        <item quantity="other">%1$d of %2$d lines</item>
+    </plurals>
     <string name="log_filter_empty">No line matches this filter. Clear the search or pick another level.</string>
     <!--
         Startup. Two switches, because the two triggers are independent: the

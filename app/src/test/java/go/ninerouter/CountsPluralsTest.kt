@@ -1,6 +1,8 @@
 package go.ninerouter.app
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -75,6 +77,22 @@ class CountsPluralsTest {
         assertEquals(
             "7 entries · 42 tokens saved",
             res.getQuantityString(R.plurals.cache_summary, 7, 7, 42),
+        )
+    }
+
+    @Test
+    fun `the log filter counter has both quantities`() {
+        // The noun keys on the total the counter names, so a one-line log reads
+        // "1 of 1 line" while a filtered read of it reads "0 of 1 line".
+        assertTrue(res.getQuantityString(R.plurals.log_filter_count, 1).contains("line"))
+        assertFalse(res.getQuantityString(R.plurals.log_filter_count, 1).contains("lines"))
+        assertEquals(
+            "1 of 1 line",
+            res.getQuantityString(R.plurals.log_filter_count, 1, 1, 1),
+        )
+        assertEquals(
+            "3 of 10 lines",
+            res.getQuantityString(R.plurals.log_filter_count, 10, 3, 10),
         )
     }
 }
