@@ -210,13 +210,41 @@ jobs:
             # into exit 22, and a runner that also writes to /dev/null across a
             # mounted filesystem can surface that as 23. The status is what
             # the branch below actually means by "already published".
-            STATUS=$(curl -sS --retry 3 --retry-delay 2 --retry-all-errors --retry-max-time 60 \
-                 -o /dev/null -w "%{http_code}" \
-                 "${AUTH[@]}" \
-                 "https://api.github.com/repos/${{ github.repository }}/releases/tags/$TAG" || echo 000)
-            if [ "$STATUS" = "200" ]; then
-              PUBLISH=false
-            fi
+            #
+            # 000 is what the `|| echo 000` fallback writes when the probe was
+            # never answered at all - DNS, a reset connection, a TLS failure -
+            # and it says nothing about the release. Reading it as "absent"
+            # publishes over a tag that exists: `gh release create` then answers
+            # HTTP 422 already_exists and the daily release reds after the whole
+            # build and sign already ran. An unanswered probe is retried a
+            # bounded number of times and then fails the resolve naming itself,
+            # because a release the run cannot see is not a release it may write.
+            #
+            # Any other status (403 rate limit, 5xx) is an answer about this
+            # probe, not about the tag, so it fails for the same reason: the only
+            # status that means "publish" is a 404.
+            STATUS=000
+            for ATTEMPT in 1 2 3; do
+              STATUS=$(curl -sS --retry 3 --retry-delay 2 --retry-all-errors --retry-max-time 60 \
+                   -o /dev/null -w "%{http_code}" \
+                   "${AUTH[@]}" \
+                   "https://api.github.com/repos/${{ github.repository }}/releases/tags/$TAG" || echo 000)
+              if [ "$STATUS" != 000 ]; then
+                break
+              fi
+              sleep "$ATTEMPT"
+            done
+            case "$STATUS" in
+              200)
+                PUBLISH=false
+                ;;
+              404)
+                ;;
+              *)
+                echo "the already-published probe for $TAG was not answered (status $STATUS after 3 attempts); only a 404 means the tag is unpublished, and a 403 or a 5xx says nothing about the release" >&2
+                exit 1
+                ;;
+            esac
             MATRIX=$(echo "$MATRIX" | jq -c \
               --arg tag "$TAG" --arg channel "$CHANNEL" \
               --argjson publish "$PUBLISH" \
