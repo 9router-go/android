@@ -103,4 +103,39 @@ class TelemetryLocaleTest {
             texts[1].contains("42.5%"),
         )
     }
+
+    /**
+     * A gateway whose RSS is over a gigabyte reads in gigabytes.
+     *
+     * The telemetry card carried its own byte formatter, which divided by
+     * 1024*1024 once and always suffixed MB - so a 2 GB gateway printed
+     * `2048 MB` in the diagnostics row while Home's own `humanBytes` (the
+     * helper the Settings database row uses) prints `2.0 GB`. The row now
+     * goes through that shared helper.
+     */
+    @Test
+    fun `rss over a gigabyte reads in gigabytes`() {
+        val context = Robolectric.buildActivity(android.app.Activity::class.java).setup().get()
+        val section = TelemetrySection(context) {}
+        val list = LinearLayout(context)
+
+        section.render(
+            TelemetrySection.Telemetry(
+                rssBytes = 2_147_483_648L,
+                cpuPercent = 42.5,
+                pid = 1234,
+                uptimeMs = 60_000L,
+            ),
+            list,
+            R.string.telemetry_rss,
+            R.string.telemetry_cpu,
+            R.string.telemetry_pid,
+        )
+
+        val texts = (0 until list.childCount).map { (list.getChildAt(it) as android.widget.TextView).text.toString() }
+        assertTrue(
+            "RSS row must read in gigabytes, got: ${texts[0]}",
+            texts[0].endsWith("GB"),
+        )
+    }
 }
