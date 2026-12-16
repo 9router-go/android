@@ -9,6 +9,8 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
+import android.os.Handler
+import android.os.Looper
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -19,6 +21,7 @@ import android.widget.EditText
 import android.widget.ImageView
 import android.widget.ProgressBar
 import android.widget.TextView
+import android.widget.Toast
 import androidx.fragment.app.Fragment
 
 /**
@@ -348,13 +351,38 @@ class DashboardFragment : Fragment() {
         val store = DashboardPasswordStore(app)
         if (!store.hasCredential()) return
         val client = DashboardAuthClient(app)
-        when (kotlinx.coroutines.runBlocking { client.login(store.password) }) {
+        when (val result = kotlinx.coroutines.runBlocking { client.login(store.password) }) {
             is DashboardAuthClient.LoginResult.Done -> Unit
             is DashboardAuthClient.LoginResult.Rejected -> {
                 AppLog.w(TAG, "auto-login rejected, dropping the stored password")
                 store.clear()
             }
-            else -> Unit
+            // A refusal is not a wrong password. SSO-only and
+            // transport-closed gates, a login lockout and a gateway that
+            // could not be reached are all fixed by something other than
+            // retyping the credential, so it stays stored — and the reason
+            // reaches the operator, who otherwise watched the gateway's own
+            // login form load with no line saying the app had already tried.
+            is DashboardAuthClient.LoginResult.Forbidden ->
+                noticeAutoLogin(app, result.message)
+            is DashboardAuthClient.LoginResult.Unreachable ->
+                noticeAutoLogin(app, result.reason)
+        }
+    }
+
+    /**
+     * Tells the operator why the automatic sign-in did not happen.
+     *
+     * This runs on the dashboard's waiter thread, and a [Toast] needs a
+     * looper, so the paint is handed to the main thread rather than being
+     * attempted here. The context is the application context the waiter
+     * already carries: the fragment view may be gone by the time the gateway
+     * answers, and the operator still needs to know.
+     */
+    private fun noticeAutoLogin(app: Context, reason: String) {
+        AppLog.w(TAG, "auto-login did not sign in: $reason")
+        android.os.Handler(Looper.getMainLooper()).post {
+            Toast.makeText(app, reason, Toast.LENGTH_LONG).show()
         }
     }
 

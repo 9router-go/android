@@ -14,8 +14,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowToast
+import android.os.Looper
+import androidx.fragment.app.FragmentActivity
 
 /**
  * What a sign-in answers when the gateway has the client banned.
@@ -191,5 +196,102 @@ class DashboardLoginLockoutTest {
             41,
             (result as LoginResult.Forbidden).retryAfterSeconds,
         )
+    }
+
+    /**
+     * A sign-in the gateway refuses reaches the operator.
+     *
+     * [DashboardFragment.signInIfNeeded] runs `runBlocking { client.login() }`
+     * and its `else -> Unit` branch once discarded the two outcomes that are
+     * not the password: Forbidden (SSO-only, a transport-closed login gate, or
+     * a lockout) and Unreachable. The dashboard then loaded the gateway's own
+     * login form with nothing anywhere saying the app had already tried and
+     * been turned away, so an operator whose dashboard is SSO-only retyped a
+     * password that could never work.
+     *
+     * The proof is the message, not the branch: the fragment is launched
+     * against a loopback gateway that answers the sign-in 403, and the
+     * gateway's own sentence has to reach the operator. The stored credential
+     * is asserted intact at the same time — a refusal is not a wrong password,
+     * and the one action that must not follow it is dropping the password.
+     */
+    @Test
+    fun `an auto-login the gateway refuses reaches the operator`() {
+        serveGrant(gateReply = """{"error":"Dashboard access via tunnel is disabled"}""")
+        val app = org.robolectric.RuntimeEnvironment.getApplication()
+        GatewayConfig(app).host = "127.0.0.1"
+        GatewayConfig(app).port = "$port"
+        DashboardFragment.waiterPollPasses = 0
+        DashboardPasswordStore(app).password = "hunter2"
+        DashboardFragment.clearLastUrl(app)
+
+        val controller = Robolectric.buildActivity(FragmentActivity::class.java).setup()
+        controller.get().supportFragmentManager.beginTransaction()
+            .add(android.R.id.content, DashboardFragment(), "dashboard")
+            .commitNowAllowingStateLoss()
+
+        // The fragment polls on a daemon thread and posts what the sign-in
+        // found back to the main thread, so the looper is idled until the
+        // answer lands. The bound is this test's patience, not the fragment's
+        // 20 s budget: a wait that never resolves fails here.
+        repeat(1000) {
+            shadowOf(Looper.getMainLooper()).idle()
+            if (notice() != null) return@repeat
+            Thread.sleep(10)
+        }
+
+        assertTrue(
+            "the gateway's refusal never reached the operator (latest toast: ${notice()})",
+            notice()?.contains("tunnel is disabled") == true,
+        )
+        assertTrue(
+            "a refusal dropped the stored dashboard password",
+            DashboardPasswordStore(app).hasCredential(),
+        )
+        controller.pause().stop().destroy()
+    }
+
+    /** The latest toast the fragment has shown, or null when it has shown none. */
+    private fun notice(): String? =
+        shadowOf(Looper.getMainLooper()).let { ShadowToast.getTextOfLatestToast()?.toString() }
+
+    /**
+     * Answers `health` with 200 and the sign-in with [gateReply].
+     *
+     * The dashboard waits for the readiness probe before it signs in, so a
+     * 403-for-everything harness (what [serve] does) never gets past the poll
+     * loop. The route is answered by the request line, which is the only part
+     * of the request the gateway's own gate depends on.
+     */
+    private fun serveGrant(gateReply: String) {
+        executor.execute {
+            while (acceptLoop) {
+                val conn = try {
+                    server.accept()
+                } catch (_: Exception) {
+                    return@execute
+                }
+                conn.use { sock ->
+                    val head = StringBuilder()
+                    val inb = sock.getInputStream()
+                    while (!head.contains("\r\n\r\n")) {
+                        val c = inb.read()
+                        if (c < 0) break
+                        head.append(c.toChar())
+                    }
+                    val path = head.lineSequence().firstOrNull()?.split(" ")?.get(1).orEmpty()
+                    val login = path.endsWith("api/auth/login")
+                    val body = if (login) gateReply else "{}"
+                    val bytes = body.toByteArray()
+                    val status = if (login) 403 else 200
+                    sock.getOutputStream().write(
+                        ("HTTP/1.1 $status X\r\n" +
+                            "Content-Type: application/json\r\n" +
+                            "Content-Length: ${bytes.size}\r\n" +
+                            "Connection: close\r\n\r\n").toByteArray() + bytes,
+                    )
+                }
+            }
+        }
     }
 }
