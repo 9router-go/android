@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Fixture test for the release workflow's newest-tag selector, a syntax gate
-# for every shell block the workflow runs, and a least-privilege gate for the
-# token each workflow job's steps hold.
+# for every shell block the workflow runs, a least-privilege gate for the
+# token each workflow job's steps hold, and a one-invocation gate for the
+# Gradle tasks ci.yml's build job runs.
 #
 # The resolve step ranks gateway tags with a jq selector, and a key that
 # compares the patch alone picks v1.9.30 over v1.10.0 (0 < 30) and v1.99.99
@@ -365,6 +366,94 @@ if [ "$mirror_bad" != 0 ]; then
   exit 1
 fi
 echo "every ./gradlew job installs the mirror"
+
+# --- one Gradle invocation gate ---------------------------------------------
+#
+# Every ./gradlew invocation re-runs the whole configuration phase, and this
+# project's configuration is not free: the root build.gradle reads
+# gateway-version.txt, app/build.gradle evaluates the versionCode derivation
+# closure, and AGP configures itself. ci.yml ran five separate invocations -
+# compile, tests, lint, both APK assembles - so the job paid that phase five
+# times on a run that had already spent its budget on the SDK install, the Go
+# build and the Robolectric cache restore, and the standalone Compile step was
+# pure duplication (testDebugUnitTest compiles main anyway). The build job now
+# runs one invocation carrying every task, so the phase runs once while Gradle
+# still names the failing task in its exception and attribution survives. This
+# gate is what keeps a later edit from splitting the job back into per-check
+# invocations.
+gradle_bad=0
+python3 - "$ROOT" <<'PY' || gradle_bad=1
+import os, re, sys
+
+root = sys.argv[1]
+
+def jobs_of(path):
+    """{job name: its raw YAML body lines} for every job under jobs:."""
+    out, current, in_jobs = {}, None, False
+    for line in open(path).read().split("\n"):
+        if re.match(r"^jobs:\s*$", line):
+            in_jobs = True
+            continue
+        # The next top-level key ends the jobs section.
+        if in_jobs and line and not line.startswith(" "):
+            in_jobs = False
+        m = re.match(r"^  ([A-Za-z0-9_-]+):\s*$", line) if in_jobs else None
+        if m:
+            current = m.group(1)
+            out.setdefault(current, [])
+        elif current is not None:
+            out[current].append(line)
+    return out
+
+def steps_of(body):
+    """Each step of a job as one text block; a step starts at its list dash.
+
+    YAML comments at the step-list indent are dropped rather than glued to
+    the step above them: a prose comment between two steps naming another
+    step's command is not an invocation, and counting one reddens the gate
+    for a comment.
+    """
+    chunks, cur = [], None
+    for line in body:
+        if re.match(r"^      #", line):
+            continue
+        if re.match(r"^      - ", line):
+            if cur is not None:
+                chunks.append(cur)
+            cur = [line]
+            continue
+        if cur is not None:
+            cur.append(line)
+    if cur is not None:
+        chunks.append(cur)
+    return ["\n".join(chunk) for chunk in chunks]
+
+def step_name(text):
+    m = re.search(r"^\s*- name: (\S.*)$", text, re.M)
+    return m.group(1).strip() if m else "<unnamed step>"
+
+CI = os.path.join(root, ".github", "workflows", "ci.yml")
+if not os.path.exists(CI):
+    print("no ci.yml under %s/.github/workflows" % root)
+    sys.exit(1)
+
+bad = 0
+for name, body in sorted(jobs_of(CI).items()):
+    hits = [s for s in steps_of(body) if "./gradlew" in s]
+    if len(hits) > 1:
+        for step in hits:
+            print("ci.yml job '%s' step '%s' runs ./gradlew on its own" % (name, step_name(step)))
+        print("ci.yml job '%s' pays the configuration phase %d times, once per invocation" % (name, len(hits)))
+        bad = 1
+    elif hits:
+        print("ci.yml job '%s': one Gradle invocation (%s)" % (name, step_name(hits[0])))
+sys.exit(bad)
+PY
+if [ "$gradle_bad" != 0 ]; then
+  echo "ci.yml's build job re-runs the configuration phase once per Gradle invocation" >&2
+  exit 1
+fi
+echo "ci.yml runs every Gradle task in one invocation"
 
 # --- job timeout-minutes gate -------------------------------------------------
 #
