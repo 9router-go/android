@@ -87,6 +87,36 @@ object DataDirMigrator {
         written.filterNot { it.preexisting }.asReversed().map { it.path }
 
     /**
+     * The refusal [migrate] gives a pair of paths, or null when it accepts them.
+     *
+     * A directory moved onto itself has not moved, and the callers believe a
+     * Moved: SettingsFragment.runMigration deletes the "source" in its Moved
+     * branch, which here is the destination itself - the live installation.
+     * A spelling is not a place either: two paths that are different strings
+     * can resolve to one directory - `/sdcard` is a symlink to
+     * `/storage/emulated/0` - and a string compare cannot see that, so that
+     * delete destroys the installation the operator just switched to, and the
+     * copy itself copies every file onto itself through the second spelling,
+     * which truncates it to zero bytes. A destination nested inside the source
+     * is the same disaster through the same caller. All four cases are
+     * resolved paths, so the guard holds for the place, not the spelling.
+     *
+     * [wouldMove] shares it, so the warning the operator reads and the
+     * refusal the copy gives cannot disagree.
+     */
+    internal fun refusalReason(from: File, to: File): String? {
+        val fromResolved = from.canonicalFile
+        val toResolved = to.canonicalFile
+        if (fromResolved == toResolved) {
+            return "the source and destination are the same directory"
+        }
+        if (toResolved.path.startsWith(fromResolved.path + File.separator)) {
+            return "the destination is inside the source directory"
+        }
+        return null
+    }
+
+    /**
      * Copies the installation at [from] to [to].
      *
      * Copy rather than move, and deliberately so. A move that fails halfway
@@ -103,37 +133,14 @@ object DataDirMigrator {
      * needs a sentence, not a stack trace.
      */
     fun migrate(from: File, to: File): Result {
-        if (from == to) {
-            // A directory moved onto itself has not moved, and the callers
-            // believe a Moved: SettingsFragment.runMigration deletes the
-            // "source" in its Moved branch, which here is the destination
-            // itself - the live installation. Refuse, so the failure mode
-            // stays "nothing happened".
-            return Result.Failed("the source and destination are the same directory")
-        }
         val sourceDb = File(from, "db")
         val moved = mutableListOf<String>()
         val written = mutableListOf<Written>()
         try {
-            // A spelling is not a place. Two paths that are different strings
-            // can resolve to one directory - `/sdcard` is a symlink to
-            // `/storage/emulated/0` - and the check above, being a string
-            // compare, cannot see that. The caller deletes the source after a
-            // Moved, so two spellings of one directory make that delete
-            // destroy the installation the operator just switched to; worse,
-            // the copy itself copies every file onto itself through the
-            // second spelling, which truncates it to zero bytes and then
-            // copies nothing back. A destination nested inside the source is
-            // the same disaster through the same caller. Both are resolved
-            // paths here, so the guard holds for the place, not the spelling.
-            val fromResolved = from.canonicalFile
-            val toResolved = to.canonicalFile
-            if (fromResolved == toResolved) {
-                return Result.Failed("the source and destination are the same directory")
-            }
-            if (toResolved.path.startsWith(fromResolved.path + File.separator)) {
-                return Result.Failed("the destination is inside the source directory")
-            }
+            // The guard the dialogs' warning is built from, answered by the
+            // same predicate wouldMove asks, so the refusal and the promise
+            // cannot disagree. See [refusalReason].
+            refusalReason(from, to)?.let { return Result.Failed(it) }
             if (!sourceDb.isDirectory) {
                 // A folder that was picked but never used. There is nothing to
                 // carry over, and saying so is better than silently creating an
@@ -194,10 +201,12 @@ object DataDirMigrator {
      * The destination a switch would create, before anything is written.
      *
      * Used by the UI to warn the operator that a move is about to happen, and
-     * by tests to assert the source is untouched on failure.
+     * by tests to assert the source is untouched on failure. It refuses the
+     * pairs [migrate] refuses, so the warning never promises a move the copy
+     * will not make.
      */
     fun wouldMove(context: Context, from: File, to: File): Boolean =
-        from != to && File(from, "db").isDirectory
+        refusalReason(from, to) == null && File(from, "db").isDirectory
 
     /** True when [dir] looks like an installation the gateway has already used. */
     fun hasInstallation(dir: File): Boolean = File(dir, "db").isDirectory
