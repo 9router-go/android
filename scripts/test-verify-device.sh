@@ -228,3 +228,77 @@ if [ "$fgs_fail" != 0 ]; then
   exit 1
 fi
 echo "the foreground-service check holds the ongoing notification"
+
+# --- the crash check measures this run, not the buffer's history -------------
+# The crash buffer holds tombstones and Java crashes since device boot, so
+# `logcat -d -b crash` answers about history: one crash from an earlier install
+# of this package - or a previous --no-install run - reddens the check below on
+# a binary whose own run crashed nothing. The script clears the buffer once
+# before it starts the app, so the check measures this run only.
+#
+# The fixture: a stub adb whose crash dump is pre-seeded with a line naming the
+# package. STUB_CLEAR=1 is what the script does - it wipes the dump on
+# `logcat -b crash -c` and the check passes; STUB_CLEAR=0 skips the wipe and the
+# same run fails the check. The pair is the difference the clear makes,
+# measured rather than asserted.
+crash_fail=0
+stub_adb_crash() { # stub_adb_crash -> a fake adb with a stateful crash buffer
+  cat > "$STUB_DIR/adb" <<'STUB'
+#!/usr/bin/env bash
+case "$*" in
+  "get-state") echo device ;;
+  "shell getprop ro.product.device") echo rolex ;;
+  "shell getprop ro.build.version.release") echo 10 ;;
+  install*) exit 0 ;;
+  "shell am start"*) exit 0 ;;
+  *"wget -q -O-"*) echo '{"status":"ok"}' ;;
+  *wget*) exit 0 ;;
+  *"ps -A"*) echo "u0_a123  1234  987 9router-go" ;;
+  *"dumpsys activity services"*) echo "ServiceRecord{... go.ninerouter.app}" ;;
+  *"dumpsys notification"*) printf 'NotificationRecord(...)\n    pkg=go.ninerouter.app\n' ;;
+  "logcat -b crash -c")
+    if [ "${STUB_CLEAR:-1}" = 1 ]; then : > "${STUB_CRASH_FILE:?}"; fi ;;
+  "logcat -d -b crash") cat "${STUB_CRASH_FILE:-/dev/null}" ;;
+  *logcat*) exit 0 ;;
+  "shell am force-stop"*) exit 0 ;;
+  *) exit 0 ;;
+esac
+STUB
+  chmod +x "$STUB_DIR/adb"
+}
+
+CRASH_FILE="$(mktemp "${TMPDIR:-/tmp}/crash-dump.XXXXXX")"
+printf '08-01 12:00:00.000  1234  1234 F FATAL EXCEPTION in go.ninerouter.app\n' > "$CRASH_FILE"
+CRASH_APK="$(mktemp "${TMPDIR:-/tmp}/crash-apk.XXXXXX")"
+printf 'not an apk\n' > "$CRASH_APK"
+STUB_DIR="$(mktemp -d "${TMPDIR:-/tmp}/stub-crash.XXXXXX")"
+stub_adb_crash
+
+CLEARED_OUT="$(STUB_CRASH_FILE="$CRASH_FILE" STUB_CLEAR=1 PATH="$STUB_DIR:$PATH" bash "$VERIFY" --apk "$CRASH_APK" 2>&1; echo "rc=$?")"
+case "$CLEARED_OUT" in
+  *"ok   no crash this run"*rc=0)
+    echo "stub device with a pre-seeded crash buffer, cleared before the checks: no crash this run ok" ;;
+  *)
+    echo "run with the crash clear held an unexpected result:" >&2
+    printf '%s\n' "$CLEARED_OUT" >&2
+    crash_fail=1 ;;
+esac
+
+printf '08-01 12:00:00.000  1234  1234 F FATAL EXCEPTION in go.ninerouter.app\n' > "$CRASH_FILE"
+STALE_OUT="$(STUB_CRASH_FILE="$CRASH_FILE" STUB_CLEAR=0 PATH="$STUB_DIR:$PATH" bash "$VERIFY" --apk "$CRASH_APK" 2>&1; echo "rc=$?")"
+case "$STALE_OUT" in
+  *"FAIL no crash this run"*rc=1)
+    echo "the same pre-seeded buffer without the clear fails the check, and the script exits 1" ;;
+  *)
+    echo "run without the crash clear held an unexpected result:" >&2
+    printf '%s\n' "$STALE_OUT" >&2
+    crash_fail=1 ;;
+esac
+
+rm -rf "$STUB_DIR" "$CRASH_APK" "$CRASH_FILE"
+
+if [ "$crash_fail" != 0 ]; then
+  echo "crash buffer regression" >&2
+  exit 1
+fi
+echo "the crash check measures this run, not the device's crash history"

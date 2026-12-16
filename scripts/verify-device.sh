@@ -140,6 +140,14 @@ if [ "$INSTALL" = 1 ]; then
   }
 fi
 
+# The crash buffer holds tombstones and Java crashes since device boot, so
+# `logcat -d -b crash` answers about history, not this run: one crash from an
+# earlier install of this package - or a previous --no-install run - reddens
+# the check below on a binary whose own run crashed nothing. Clearing here,
+# after install and before the start, makes the window the check measures
+# begin with this run.
+"${ADB[@]}" logcat -b crash -c
+
 # The gateway's own log, printed when the gateway did not come up.
 #
 # `2>/dev/null` used to sit on the cat: run-as needs a debuggable package, so
@@ -230,7 +238,7 @@ check "gateway process"        [ -n "$("${ADB[@]}" shell "ps -A -o PID,PPID,NAME
 check "foreground service"     fgs_running \
   "$("${ADB[@]}" shell dumpsys activity services "$PKG")" \
   "$("${ADB[@]}" shell dumpsys notification --noredact)"
-check "no crash"               [ -z "$("${ADB[@]}" logcat -d -b crash | grep "$PKG")" ]
+check "no crash this run"      [ -z "$("${ADB[@]}" logcat -d -b crash | grep "$PKG")" ]
 
 if [ "$KEEP" = 0 ]; then
   say "== stop =="
