@@ -1,6 +1,7 @@
 package go.ninerouter.app
 
 import java.io.IOException
+import java.net.BindException
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
@@ -72,12 +73,25 @@ class DnsProxy(
      *
      * `ReuseAddress` before the bind, so an operator who restarts the tunnel
      * does not wait out a `TIME_WAIT` on the port this forwarder just held.
+     * A taken [PORT] falls back to an ephemeral one, because its own contract
+     * with the consumer says an unbound proxy is 0 — which is "no
+     * nameserver", and the tunnel dies silently on `[::1]:53`.
      */
     fun start(): Result<Int> = runCatching {
         if (socket != null) return@runCatching port
         val server = DatagramSocket(null)
         server.reuseAddress = true
-        server.bind(InetSocketAddress("127.0.0.1", PORT))
+        try {
+            server.bind(InetSocketAddress("127.0.0.1", PORT))
+        } catch (_: BindException) {
+            // Some other listener holds 5353, and a refused bind used to fail
+            // the whole start: the consumer got 0, TUNNEL_DNS_RESOLVER_ADDRS
+            // was omitted, and cloudflared dialled [::1]:53 again. The port
+            // the forwarder actually holds is the answer either way — which
+            // is the same thing bind(null) asks for.
+            AppLog.w("DnsProxy", "port $PORT is taken; falling back to an ephemeral port")
+            server.bind(InetSocketAddress("127.0.0.1", 0))
+        }
         socket = server
         port = server.localPort
         Thread({ serve(server) }, "dns-proxy").apply {
