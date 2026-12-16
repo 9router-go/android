@@ -545,7 +545,9 @@ class GatewayService : Service() {
                     runCatching { api.disable() }
                         .onFailure { AppLog.w(TAG, "tunnel teardown failed", it) }
                         .onSuccess { r ->
-                            if (r is TunnelApiClient.Result.Unreachable) {
+                            if (r is TunnelApiClient.Result.Unreachable ||
+                                r is TunnelApiClient.Result.Unreadable
+                            ) {
                                 AppLog.w(TAG, "cloudflare teardown not acknowledged")
                             } else {
                                 AppLog.i(TAG, "cloudflare tunnel stopped with gateway")
@@ -554,7 +556,9 @@ class GatewayService : Service() {
                     runCatching { api.tailscaleDisable() }
                         .onFailure { AppLog.w(TAG, "tailscale teardown failed", it) }
                         .onSuccess { r ->
-                            if (r is TunnelApiClient.Result.Unreachable) {
+                            if (r is TunnelApiClient.Result.Unreachable ||
+                                r is TunnelApiClient.Result.Unreadable
+                            ) {
                                 AppLog.w(TAG, "tailscale teardown not acknowledged")
                             } else {
                                 AppLog.i(TAG, "tailscale stopped with gateway")

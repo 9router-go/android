@@ -48,6 +48,17 @@ open class TunnelApiClient(context: Context) {
         /** The gateway could not be reached at all. */
         data class Unreachable(val reason: String) : Result()
         /**
+         * The gateway answered, and the answer is not usable.
+         *
+         * A 200 whose body is not JSON - a truncated stream, or an error page a
+         * middlebox put in its place. Mapped from [ApiClient.Result.Unreadable]
+         * rather than folded into [Unreachable]: the gateway was up and did
+         * answer, so the "start the gateway first" sentence every caller draws
+         * for [Unreachable] is the wrong one. [status] in the same file already
+         * kept the two apart; the write path now does too.
+         */
+        data class Unreadable(val reason: String) : Result()
+        /**
          * The gateway answered, and the answer is "not yet, do this first".
          *
          * A 200 whose body says `success: false` - the tunnel calling for a
@@ -251,7 +262,7 @@ open class TunnelApiClient(context: Context) {
                 "The gateway no longer accepts this device's token.",
             )
             is ApiClient.Result.Unreachable -> Result.Unreachable(r.reason)
-            is ApiClient.Result.Unreadable -> Result.Unreachable(r.reason)
+            is ApiClient.Result.Unreadable -> Result.Unreadable(r.reason)
         }
 }
 

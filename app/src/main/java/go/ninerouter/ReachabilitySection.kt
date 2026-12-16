@@ -339,6 +339,13 @@ class ReachabilitySection(
                     showError(host.getString(R.string.tunnel_unreachable))
                     AppLog.w("Reachability", "quick tunnel: enable unreachable")
                 }
+                is TunnelApiClient.Result.Unreadable -> {
+                    // The gateway was up and answered; the answer was not
+                    // usable. Its own reason is shown because "start the
+                    // gateway" would name the wrong step.
+                    showError(result.reason)
+                    AppLog.w("Reachability", "quick tunnel: enable unreadable — ${result.reason}")
+                }
             }
             busy = false
             // Whatever the outcome, the "Starting…" label was a promise about
@@ -508,6 +515,10 @@ class ReachabilitySection(
                         showTailscaleError(r.reason)
                         renderTailscaleOff()
                     }
+                    is TunnelApiClient.Result.Unreadable -> {
+                        showTailscaleError(r.reason)
+                        renderTailscaleOff()
+                    }
                 }
             } finally {
                 busy = false
@@ -533,6 +544,7 @@ class ReachabilitySection(
                     is TunnelApiClient.Result.Refused -> showTailscaleError(r.message)
                     is TunnelApiClient.Result.Unauthorized -> showTailscaleError(r.message)
                     is TunnelApiClient.Result.Unreachable -> showTailscaleError(r.reason)
+                    is TunnelApiClient.Result.Unreadable -> showTailscaleError(r.reason)
                     is TunnelApiClient.Result.NeedsAction -> showTailscaleError(r.message)
                 }
             } finally {
@@ -605,6 +617,12 @@ class ReachabilitySection(
             }
             is TunnelApiClient.Result.Unreachable -> {
                 AppLog.w("Reachability", "tunnel: disable unreachable — ${result.reason}")
+                showError(result.reason)
+            }
+            is TunnelApiClient.Result.Unreadable -> {
+                // The gateway answered the disable with a body no reader could
+                // use: it is not the "gateway is down" the line above names.
+                AppLog.w("Reachability", "tunnel: disable unreadable — ${result.reason}")
                 showError(result.reason)
             }
         }
@@ -719,6 +737,12 @@ class ReachabilitySection(
                     showError(host.getString(R.string.tunnel_unreachable))
                     AppLog.w("Reachability", "tunnel: enable unreachable (mode=$mode)")
                 }
+                is TunnelApiClient.Result.Unreadable -> {
+                    // Answered, but not usable: show what came back instead of
+                    // the "start the gateway" sentence above.
+                    showError(result.reason)
+                    AppLog.w("Reachability", "tunnel: enable unreadable (mode=$mode) — ${result.reason}")
+                }
             }
             busy = false
             // Same reason as the auto-start path: "Starting…" outlived its
@@ -802,6 +826,7 @@ class ReachabilitySection(
                 is TunnelApiClient.Result.Unauthorized ->
                     showError(host.getString(R.string.tunnel_unauthorized))
                 is TunnelApiClient.Result.Unreachable -> showError(r.reason)
+                is TunnelApiClient.Result.Unreadable -> showError(r.reason)
             }
             busy = false
             refresh(autoStart = false)
@@ -1008,6 +1033,7 @@ class ReachabilitySection(
                 is TunnelApiClient.Result.Unauthorized ->
                     showError(host.getString(R.string.tunnel_unauthorized))
                 is TunnelApiClient.Result.Unreachable -> showError(result.reason)
+                is TunnelApiClient.Result.Unreadable -> showError(result.reason)
             }
             busy = false
             refresh(autoStart = false)
