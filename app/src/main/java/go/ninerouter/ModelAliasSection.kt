@@ -3,6 +3,8 @@ package go.ninerouter.app
 import android.content.Context
 import android.view.Gravity
 import android.view.View
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -55,6 +57,18 @@ class ModelAliasSection(
 
     init {
         addButton.setOnClickListener { add() }
+        // The model field itself declares `imeOptions=actionDone`
+        // (`fragment_settings.xml`), so its action key is the write's other
+        // door: the pair leaves the phone the same way the button sends it,
+        // and the keyboard closes behind it. An action that is not the one
+        // the field declares stays unhandled.
+        modelInput.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId != EditorInfo.IME_ACTION_DONE) return@setOnEditorActionListener false
+            add()
+            val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+            imm?.hideSoftInputFromWindow(modelInput.windowToken, 0)
+            true
+        }
     }
 
     /** Reads the map and paints the card. */
