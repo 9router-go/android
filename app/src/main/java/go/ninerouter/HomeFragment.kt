@@ -993,7 +993,15 @@ class HomeFragment : Fragment() {
         addConfigRow(
             configList,
             getString(R.string.active_config_theme),
-            ThemeController(requireContext()).mode,
+            // The label, not the stored key: the switcher on Settings names
+            // the same three modes with strings, and a monospace "dark" reads
+            // like a value the gateway sent rather than a choice the operator
+            // made here.
+            when (ThemeController(requireContext()).mode) {
+                ThemeController.MODE_LIGHT -> getString(R.string.theme_light)
+                ThemeController.MODE_DARK -> getString(R.string.theme_dark)
+                else -> getString(R.string.theme_system)
+            },
         )
         addConfigRow(
             configList,
