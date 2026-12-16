@@ -101,6 +101,27 @@ class NotificationActionTest {
     }
 
     /**
+     * Both actions carry an icon.
+     *
+     * SystemUI draws an action's icon beside its title. Two bare text
+     * buttons on a notification whose own small icon is set read as an
+     * oversight, and the drawables already ship with the app.
+     */
+    @Test
+    fun `both actions carry an icon`() {
+        val actions = build().actions
+        assert(actions != null && actions.size >= 2) {
+            "the notification should carry both actions; it carries ${actions?.size ?: 0}"
+        }
+        assert(actions!![0].icon != 0) {
+            "the copy action carries no icon (icon=0)"
+        }
+        assert(actions[1].icon != 0) {
+            "the stop action carries no icon (icon=0)"
+        }
+    }
+
+    /**
      * The copy action opens the menu activity, with a new task.
      *
      * A notification's PendingIntent has no activity to start from, so

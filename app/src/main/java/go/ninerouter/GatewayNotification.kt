@@ -66,8 +66,8 @@ object GatewayNotification {
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setContentIntent(contentIntent)
-            .addAction(0, context.getString(R.string.notif_copy_url), copyUrlIntent)
-            .addAction(0, context.getString(R.string.stop), stopIntent)
+            .addAction(R.drawable.ic_content_copy, context.getString(R.string.notif_copy_url), copyUrlIntent)
+            .addAction(R.drawable.ic_stop, context.getString(R.string.stop), stopIntent)
             .build()
     }
 
