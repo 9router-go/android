@@ -8,7 +8,7 @@ import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
-import androidx.appcompat.app.AlertDialog
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -524,7 +524,7 @@ class DashboardSettingsSection(
     private fun confirmDiscard() {
         val count = dirtyCount()
         if (count == 0) return
-        AlertDialog.Builder(activity)
+        MaterialAlertDialogBuilder(activity)
             .setMessage(activity.resources.getQuantityString(R.plurals.ds_discard_message, count, count))
             .setNegativeButton(android.R.string.cancel, null)
             .setPositiveButton(R.string.ds_action_discard) { _, _ -> discard() }

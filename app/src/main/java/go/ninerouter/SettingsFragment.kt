@@ -904,7 +904,7 @@ class SettingsFragment : Fragment() {
                 append(getString(R.string.update_apk_body_no_checksum))
             }
         }
-        androidx.appcompat.app.AlertDialog.Builder(requireContext())
+        MaterialAlertDialogBuilder(requireContext())
             .setTitle(getString(R.string.update_apk_title, update.version))
             .setMessage(
                 buildString {
@@ -948,7 +948,7 @@ class SettingsFragment : Fragment() {
      */
     private fun updateBinary() {
         val update = pendingBinary ?: return
-        androidx.appcompat.app.AlertDialog.Builder(requireContext())
+        MaterialAlertDialogBuilder(requireContext())
             .setTitle(getString(R.string.update_binary_title, update.version))
             .setMessage(getString(R.string.update_binary_body_restart))
             .setPositiveButton(R.string.update_action_install) { _, _ ->
