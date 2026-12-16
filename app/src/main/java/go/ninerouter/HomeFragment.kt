@@ -125,6 +125,7 @@ class HomeFragment : Fragment() {
     private lateinit var addressList: LinearLayout
     /** The CLI Tools card's row list; chips are rows in [addConfigRow]'s style. */
     private lateinit var cliToolsList: LinearLayout
+    private lateinit var cliToolsEmpty: TextView
     /**
      * The Active Configuration card's three parts: the always-visible rows,
      * the disclosure row that opens the second tier, and the rows it opens.
@@ -244,6 +245,7 @@ class HomeFragment : Fragment() {
         }
         addressList = view.findViewById(R.id.address_list)
         cliToolsList = view.findViewById(R.id.cli_tools_list)
+        cliToolsEmpty = view.findViewById(R.id.cli_tools_empty)
         configList = view.findViewById(R.id.active_config_list)
         configBody = view.findViewById(R.id.active_config_body)
         configChevron = view.findViewById(R.id.active_config_chevron)
@@ -1089,9 +1091,8 @@ class HomeFragment : Fragment() {
      * One read on the same edges the key list uses: the binaries are installed
      * on the gateway's host, so the answer changes when the operator (or an
      * updater) installs one there, and a re-read on resume is what keeps the
-     * chips honest. Nothing is drawn until the answer lands — an empty card on
-     * a failed read is a card that has not been filled yet, not a gateway with
-     * no CLIs.
+     * chips honest. Nothing is drawn until the answer lands — an empty answer
+     * then paints the card's empty state rather than a box that looks broken.
      */
     private fun loadCliTools() {
         val api = DashboardApi(requireContext())
@@ -1113,6 +1114,7 @@ class HomeFragment : Fragment() {
      */
     private fun renderCliTools(tools: List<CliToolStatus>) {
         cliToolsList.removeAllViews()
+        cliToolsEmpty.visibility = if (tools.isEmpty()) View.VISIBLE else View.GONE
         tools.forEach { tool ->
             addConfigRow(
                 cliToolsList,
@@ -1124,6 +1126,9 @@ class HomeFragment : Fragment() {
             )
         }
     }
+
+    /** [renderCliTools] under its own name, for the test only. */
+    internal fun renderCliToolsForTest(tools: List<CliToolStatus>) = renderCliTools(tools)
 
     private fun loadApiKeys() {
         val api = DashboardApi(requireContext())
