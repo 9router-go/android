@@ -161,6 +161,12 @@ object DataDirBackup {
      * destructive, so the failure mode has to be "nothing happened".
      */
     fun restore(input: InputStream, dbDir: File): Result {
+        // Staging directories an interrupted run left behind. The catch below
+        // deletes only this run's own staging, so without this prune the copy
+        // a restore cut off by a force-stop had already written stays inside
+        // the gateway's data directory and nothing ever removes it. This runs
+        // before this run's staging name exists, so every match is a leftover.
+        pruneStaging(dbDir)
         // A sibling, not a child of dbDir: the staging directory must survive the
         // replacement of dbDir itself, and a name the zip cannot influence.
         val staging = File(dbDir.parentFile, "${dbDir.name}.restore-${System.nanoTime()}")
@@ -280,6 +286,21 @@ object DataDirBackup {
             // all that can be asked of it.
             length() >= pageSize && length() % pageSize == 0L
         }
+    }
+
+    /**
+     * Deletes the staging directories older runs left beside [dbDir].
+     *
+     * Directories only, and never the `restore-old` aside slot: that name is
+     * where the swap parks the live database, and after a rename it could not
+     * put back, it holds the only copy of that database.
+     */
+    private fun pruneStaging(dbDir: File) {
+        val parent = dbDir.parentFile ?: return
+        val prefix = "${dbDir.name}.restore-"
+        parent.listFiles { file ->
+            file.isDirectory && file.name.startsWith(prefix) && file.name != "$prefix" + "old"
+        }?.forEach { it.deleteRecursively() }
     }
 
     /**

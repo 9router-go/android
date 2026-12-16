@@ -410,6 +410,38 @@ class DataDirBackupTest {
         assertFalse("restore closed the caller's stream", input.closed)
     }
 
+    @Test
+    fun `an interrupted restore leaves no staging copy for the next run to inherit`() {
+        // A restore cut off by a force-stop: the catch deletes only the run's
+        // own staging directory, so the copy an interrupted restore had
+        // already written stays in the gateway's data directory and nothing
+        // ever prunes it.
+        val root = uniqueDir("dst-leftover")
+        val target = dbDir(root)
+        File(target, "data.sqlite").writeText("current-database")
+        val stale = File(root, "${target.name}.restore-1").apply { mkdirs() }
+        File(stale, "data.sqlite").writeText(db("interrupted-copy"))
+        // The swap's aside slot. A run stopped after moving the live database
+        // aside never reaches the delete at the end, and the matching staging
+        // is gone, so an empty `restore-old` is what is left of it.
+        File(root, "${target.name}.restore-old").mkdirs()
+
+        val source = dbDir(uniqueDir("src-leftover"))
+        val archive = ByteArrayOutputStream()
+        DataDirBackup.export(source, archive)
+
+        val result = DataDirBackup.restore(ByteArrayInputStream(archive.toByteArray()), target)
+
+        assertEquals(DataDirBackup.Result.Restored, result)
+        assertEquals(db("database-bytes"), File(target, "data.sqlite").readText())
+        // One interrupted restore must not accumulate copies inside the
+        // gateway's data directory: the next restore prunes what it left.
+        assertEquals(
+            listOf("db"),
+            root.listFiles()!!.map { it.name }.sorted(),
+        )
+    }
+
     @After
     fun tearDown() {
         made.forEach { it.deleteRecursively() }
