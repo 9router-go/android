@@ -32,9 +32,10 @@ jobs:
     name: Build and test
     runs-on: ubuntu-latest
     # 45 minutes: this job installs the SDK, builds cloudflared from source
-    # and runs four Gradle passes - the measured worst case plus headroom. A
-    # hung step (the `yes | sdkmanager` bootstrap) should red the run here,
-    # not squat on the runner for GitHub's 360-minute default.
+    # and runs one Gradle pass carrying the tests, lint and both APK
+    # assemblies - the measured worst case plus headroom. A hung step (the
+    # `yes | sdkmanager` bootstrap) should red the run here, not squat on the
+    # runner for GitHub's 360-minute default.
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -92,7 +93,8 @@ jobs:
       #
       # Gradle runs every script in this directory for every build on the
       # runner, so it has to be in place before the first step below runs
-      # Gradle - which is "Compile", not any of the setup steps.
+      # Gradle - which is the combined test/lint/assemble run, not any of the
+      # setup steps.
       - name: Take what Gradle downloads from Maven Central from its mirror
         run: |
           mkdir -p ~/.gradle/init.d
@@ -240,17 +242,19 @@ jobs:
             exit 1
           fi
 
-      - name: Compile
-        run: ./gradlew :app:compileDebugKotlin --no-daemon
-
-      - name: Unit tests
-        run: ./gradlew :app:testDebugUnitTest --no-daemon
-
-      - name: Lint
-        run: ./gradlew :app:lintDebug --no-daemon
-
-      - name: Assemble the APK
-        run: ./gradlew :app:assembleDebug --no-daemon
+      # One invocation, one configuration phase. Five separate ./gradlew runs -
+      # compile, tests, lint, both APK assembles - each paid the whole
+      # configuration phase again (gateway-version.txt, the versionCode
+      # derivation closure, AGP itself) on a job that had already spent its
+      # budget on the SDK install, the Go build and the Robolectric cache
+      # restore. The standalone Compile step was pure duplication:
+      # testDebugUnitTest compiles main anyway. Gradle names the failing task
+      # in its exception, so a red run still attributes to
+      # :app:testDebugUnitTest, :app:lintDebug, :app:assembleDebug or
+      # :app:assembleRelease exactly as the separate steps did, and
+      # scripts/test-release-tag-sort.sh gates against splitting it back.
+      - name: Test, lint and assemble in one run
+        run: ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleRelease --no-daemon
 
       # v7 follows v4's Node 20 runtime being forced onto Node 24. The inputs
       # this workflow uses - name, path, if-no-files-found - are unchanged.
@@ -278,13 +282,12 @@ jobs:
       # ever appears here. A debug-signed release APK is installable and is the
       # exact packaging a release build produces; only the signature differs.
       #
-      # It runs in this job rather than a second one because the gateway
-      # binary, the cloudflared build and the SDK setup this needs are already
-      # here - a separate job would re-download ~90 MB of Robolectric jars and
-      # re-fetch the gateway for one extra Gradle invocation.
-      - name: Assemble the release APK
-        run: ./gradlew :app:assembleRelease --no-daemon
-
+      # The release proof runs in this job rather than a second one because
+      # the gateway binary, the cloudflared build and the SDK setup this needs
+      # are already here - a separate job would re-download ~90 MB of
+      # Robolectric jars and re-fetch the gateway for one extra Gradle
+      # invocation. The release assembly itself is part of the combined run
+      # above.
       # What must be true of the artifact operators download: both executables
       # survive R8 and packaging, and the signature is the throwaway key.
       - name: Assert the release APK
