@@ -82,6 +82,21 @@ class CliToken(private val context: Context) {
         }
     }
 
+    /**
+     * Drops this data directory's cached tokens, so the next call re-derives.
+     *
+     * A 401 is the gateway saying the token this app just presented is not the
+     * one it derives now. The rotation that does it usually moves a stamp or
+     * a size and the key moves with it, but a same-length rewrite that lands
+     * inside one mtime tick moves nothing [cliTokenCacheKey] reads, and the
+     * rejection itself is the only signal left. The caller drops the entry on
+     * seeing [ApiClient.Result.Unauthorized] rather than re-presenting a
+     * credential the gateway has already refused.
+     */
+    fun invalidate(dataDir: File) {
+        CACHE.keys.removeAll { it.startsWith(dataDir.absolutePath + KEY_FIELD_SEPARATOR) }
+    }
+
     private fun readHex(file: File): String =
         try {
             if (!file.isFile) "" else file.readText().trim()
@@ -118,6 +133,15 @@ private fun tokenFiles(dataDir: File): Pair<File, File> = Pair(
 )
 
 /**
+ * Separates the fields of [cliTokenCacheKey].
+ *
+ * NUL rather than anything printable: the key concatenates a data directory
+ * path with numbers, and a path can contain every character a filesystem
+ * allows.
+ */
+private const val KEY_FIELD_SEPARATOR = "\u0000"
+
+/**
  * The cache key for a derived CLI token: the data directory plus the
  * `lastModified` and `length` of the two files the token is derived from, in
  * the order `machine-id`, `auth/cli-secret`.
@@ -138,7 +162,7 @@ private fun tokenFiles(dataDir: File): Pair<File, File> = Pair(
 internal fun cliTokenCacheKey(dataDir: File): String =
     dataDir.absolutePath +
         tokenFiles(dataDir).toList()
-            .joinToString("") { "\u0000" + it.lastModified() + "\u0000" + it.length() }
+            .joinToString("") { KEY_FIELD_SEPARATOR + it.lastModified() + KEY_FIELD_SEPARATOR + it.length() }
 
 /**
  * The CLI token derivation, as a pure function.

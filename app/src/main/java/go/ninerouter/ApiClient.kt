@@ -253,8 +253,13 @@ class ApiClient private constructor(
                         // 401 goes first, like [call] and [getArray]: it says
                         // the CLI token is stale, which is the one non-2xx the
                         // operator can act on and the reason download reports
-                        // Refused otherwise.
-                        if (resp.code == 401) return@withContext Result.Unauthorized
+                        // Refused otherwise. Dropping the cached entry here
+                        // means the next call re-derives instead of presenting
+                        // the credential the gateway just refused.
+                        if (resp.code == 401) {
+                            CliToken(appContext).invalidate(dataDir)
+                            return@withContext Result.Unauthorized
+                        }
                         // A 3xx is a page-route or SSO redirect the app does
                         // not follow: streaming the followed page into the
                         // sink would be an export that answers with a login
@@ -300,7 +305,10 @@ class ApiClient private constructor(
                 val text = resp.body?.string().orEmpty()
                 when {
                     resp.isSuccessful -> parseArray(text, resp.code)
-                    resp.code == 401 -> ArrayResult.Unauthorized
+                    resp.code == 401 -> {
+                        CliToken(appContext).invalidate(dataDir)
+                        ArrayResult.Unauthorized
+                    }
                     resp.code in 300..399 ->
                         ArrayResult.Refused(resp.code, redirectReason(resp.header("Location")))
                     else -> ArrayResult.Refused(resp.code, errorText(text, resp.code))
@@ -355,7 +363,10 @@ class ApiClient private constructor(
                 val text = resp.body?.string().orEmpty()
                 when {
                     resp.isSuccessful -> parseBody(text, resp.code)
-                    resp.code == 401 -> Result.Unauthorized
+                    resp.code == 401 -> {
+                        CliToken(appContext).invalidate(dataDir)
+                        Result.Unauthorized
+                    }
                     // The app never follows a redirect, so a 3xx is a refusal
                     // that names where it pointed.
                     resp.code in 300..399 ->

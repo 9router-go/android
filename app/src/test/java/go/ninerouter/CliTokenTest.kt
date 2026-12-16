@@ -225,6 +225,37 @@ class CliTokenTest {
         File(dir, "auth/cli-secret").setLastModified(cliSecretMtime)
         return dir
     }
+
+    /**
+     * A 401 drops the entry, because a same-length rotation moves neither
+     * stamp nor size.
+     *
+     * The rotated secret is the same 64 hex characters, and a rewrite that
+     * lands inside one mtime tick leaves every input the key reads alone, so
+     * [cliTokenCacheKey] cannot see this rotation: the stale token keeps
+     * being served until the process restarts. The gateway's rejection is
+     * then the only signal left, so the caller drops the entry on seeing
+     * `Result.Unauthorized` and the next call re-derives from disk.
+     */
+    @Test
+    fun `an unauthorized answer drops the cached token`() {
+        val dataDir = java.nio.file.Files.createTempDirectory("cli-token").toFile()
+        File(dataDir, "auth").mkdirs()
+        File(dataDir, "machine-id").writeText("0123456789abcdef")
+        val secret = File(dataDir, "auth/cli-secret")
+        secret.writeText("fedcba9876543210".repeat(4))
+        val cliToken = CliToken(RuntimeEnvironment.getApplication())
+        assertEquals("9f0c1508f12f88f9", cliToken.token(dataDir))
+
+        val secretMtime = secret.lastModified()
+        secret.writeText("0".repeat(64))
+        secret.setLastModified(secretMtime)
+        // Same length, same stamp: no key input moved.
+        assertEquals("9f0c1508f12f88f9", cliToken.token(dataDir))
+
+        cliToken.invalidate(dataDir)
+        assertEquals("074c3cda87887487", cliToken.token(dataDir))
+    }
 /**
  * The graceful stop derives its credential through the same function as every
  * native screen.
