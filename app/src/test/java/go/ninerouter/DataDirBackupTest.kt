@@ -3,6 +3,8 @@ package go.ninerouter.app
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.InputStream
+import java.io.OutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
@@ -378,9 +380,66 @@ class DataDirBackupTest {
         assertEquals("shm-bytes", File(target, "data.sqlite-shm").readText())
     }
 
+    @Test
+    fun `an export leaves the caller's stream open`() {
+        // The class doc says the caller closes the stream: the activity opens
+        // it against a document URI and reuse after the call dies on a handle
+        // that is already closed.
+        val db = dbDir(uniqueDir("caller-out"))
+        val out = TrackingOutputStream()
+
+        val result = DataDirBackup.export(db, out)
+
+        assertTrue("expected an export, got $result", result is DataDirBackup.Result.Exported)
+        assertFalse("export closed the caller's stream", out.closed)
+    }
+
+    @Test
+    fun `a restore leaves the caller's stream open`() {
+        val source = dbDir(uniqueDir("caller-src"))
+        val archive = ByteArrayOutputStream()
+        DataDirBackup.export(source, archive)
+
+        val target = dbDir(uniqueDir("caller-dst"))
+        File(target, "data.sqlite").writeText("current-database")
+        val input = TrackingInputStream(ByteArrayInputStream(archive.toByteArray()))
+
+        val result = DataDirBackup.restore(input, target)
+
+        assertEquals(DataDirBackup.Result.Restored, result)
+        assertFalse("restore closed the caller's stream", input.closed)
+    }
+
     @After
     fun tearDown() {
         made.forEach { it.deleteRecursively() }
         made.clear()
+    }
+}
+
+/** An OutputStream that records whether close() reached it. */
+private class TrackingOutputStream : OutputStream() {
+    private val bytes = ByteArrayOutputStream()
+    var closed = false
+        private set
+
+    fun toByteArray(): ByteArray = bytes.toByteArray()
+
+    override fun write(b: Int) = bytes.write(b)
+    override fun write(b: ByteArray, off: Int, len: Int) = bytes.write(b, off, len)
+    override fun close() {
+        closed = true
+    }
+}
+
+/** An InputStream that records whether close() reached it. */
+private class TrackingInputStream(private val delegate: InputStream) : InputStream() {
+    var closed = false
+        private set
+
+    override fun read(): Int = delegate.read()
+    override fun read(b: ByteArray, off: Int, len: Int): Int = delegate.read(b, off, len)
+    override fun close() {
+        closed = true
     }
 }
