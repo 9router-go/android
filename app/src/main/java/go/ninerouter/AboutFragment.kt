@@ -153,6 +153,10 @@ class AboutFragment : Fragment() {
         row.visibility = View.VISIBLE
         if (!info.hasNewer) {
             row.text = getString(R.string.about_gateway_up_to_date)
+            // This state links nowhere — the Settings row only helps when a
+            // newer release exists — so the layout's tap ripple is cleared:
+            // a ripple promises a tap that does nothing.
+            row.background = null
             return
         }
         row.text = getString(R.string.about_gateway_newer, info.latestVersion)
