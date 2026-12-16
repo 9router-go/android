@@ -208,8 +208,8 @@
               rather than anything this app installed.
 
               Rows are added at runtime by HomeFragment.renderCliTools(); a
-              gateway that could not be read leaves the card empty rather than
-              showing a tool as missing it never checked.
+              gateway with no tools paints the empty state below them, and a
+              tool the gateway could not probe is never claimed missing.
             -->
             <LinearLayout
                 android:id="@+id/cli_tools_card"
@@ -240,6 +240,16 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
                     android:orientation="vertical" />
+
+                <TextView
+                    android:id="@+id/cli_tools_empty"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="@string/cli_tools_empty"
+                    android:textAppearance="?attr/textAppearanceBodySmall"
+                    android:textColor="?attr/colorOnSurfaceVariant"
+                    android:visibility="gone" />
             </LinearLayout>
 
             <!--

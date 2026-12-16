@@ -363,6 +363,44 @@ class HomeLayoutTest {
     }
 
     /**
+     * The CLI Tools card answers "why does my CLI hit the gateway's key and
+     * not mine", so a gateway hosting no CLIs has to say so: an empty box
+     * under a hint that promises rows reads as a card that failed to load,
+     * and every other list card on this screen has its own empty state.
+     *
+     * The empty note stays out until a read lands — a card whose gateway has
+     * not answered yet is one that has not been filled, not one with no
+     * tools, which is the same way the other cards keep the two apart.
+     */
+    @Test
+    fun `the cli tools card names its empty state`() {
+        withHome { root, fragment ->
+            val empty = root.findViewById<TextView>(R.id.cli_tools_empty)
+            check(empty != null) { "the CLI tools card has no empty state" }
+            check(empty.visibility == View.GONE) {
+                "the CLI tools empty state shows before the gateway answers"
+            }
+            fragment.renderCliToolsForTest(emptyList())
+            check(empty.visibility == View.VISIBLE) {
+                "an empty CLI tools list paints no empty state"
+            }
+            fragment.renderCliToolsForTest(
+                listOf(
+                    CliToolStatus(
+                        id = "codex",
+                        installed = true,
+                        version = "1.0",
+                        has9Router = false,
+                    ),
+                ),
+            )
+            check(empty.visibility == View.GONE) {
+                "a CLI tools list hides the empty state"
+            }
+        }
+    }
+
+    /**
      * Every row that answers a tap is tall enough to be hit.
      *
      * A 32dp or 40dp row is a mis-tap on a phone, and the mis-tap lands on the

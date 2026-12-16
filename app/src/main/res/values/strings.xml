@@ -358,6 +358,7 @@
     <string name="cli_tools_installed">Installed</string>
     <string name="cli_tools_missing">Not installed</string>
     <string name="cli_tools_unknown">Unknown</string>
+    <string name="cli_tools_empty">No CLI tools found on the gateway\'s host.</string>
     <string name="nav_settings">Settings</string>
     <string name="nav_logs">Logs</string>
     <!-- Dashboard browser bar. -->
