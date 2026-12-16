@@ -543,7 +543,7 @@ class HomeLayoutTest {
             "an armed vault does not read Locked: ${painted[0]}"
         }
         check(painted[0].any { (label, value) ->
-            label == "Credential health" && value == "3 of 15 awaiting sealing"
+            label == "Credential health" && value == "3 of 15 credentials awaiting sealing"
         }) {
             "the health line does not count the slots still in plaintext: ${painted[0]}"
         }
@@ -552,7 +552,7 @@ class HomeLayoutTest {
         check(painted[1].any { (_, value) -> value == "Unlocked (plaintext)" }) {
             "an unarmed vault does not read Unlocked: ${painted[1]}"
         }
-        check(painted[1].any { (_, value) -> value == "5 of 5 awaiting sealing" }) {
+        check(painted[1].any { (_, value) -> value == "5 of 5 credentials awaiting sealing" }) {
             "the health line hides the plaintext slots on an unarmed vault: ${painted[1]}"
         }
         // Armed with nothing left plaintext is the healthy end state.

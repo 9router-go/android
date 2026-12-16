@@ -853,8 +853,12 @@ class HomeFragment : Fragment() {
             if (status.allSealed) {
                 getString(R.string.active_config_vault_all_sealed)
             } else {
-                getString(
-                    R.string.active_config_vault_awaiting,
+                // Keyed on the plaintext count, the number that says whether
+                // a rotate is still owed: the noun in the line is the count of
+                // credentials awaiting sealing, so it agrees with that count.
+                resources.getQuantityString(
+                    R.plurals.active_config_vault_awaiting,
+                    status.plaintextCount,
                     status.plaintextCount,
                     status.sealedCount + status.plaintextCount,
                 )

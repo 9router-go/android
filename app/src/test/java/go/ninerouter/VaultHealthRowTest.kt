@@ -6,6 +6,7 @@ import android.widget.TextView
 import androidx.appcompat.view.ContextThemeWrapper
 import go.ninerouter.app.R
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -134,8 +135,31 @@ class VaultHealthRowTest {
             )
 
             assertEquals(
-                "40 of 40 awaiting sealing",
+                "40 of 40 credentials awaiting sealing",
                 valueOfRow(list, healthLabel),
+            )
+        }
+    }
+
+    @Test
+    fun `one credential awaiting sealing reads singular`() {
+        withHome { _, fragment ->
+            val list = LinearLayout(themedContext())
+            fragment.renderVaultRowsForTest(
+                list,
+                VaultStatus(enabled = true, sealedCount = 1, plaintextCount = 1),
+            )
+
+            val health = valueOfRow(list, healthLabel)
+            assertFalse(
+                "the singular row must not read '1 awaiting' with no noun to carry it",
+                health.contains("1 awaiting"),
+            )
+            assertEquals(
+                "one credential awaiting sealing counts in the singular noun, keyed " +
+                    "on the plaintext count the rotate still owes",
+                "1 of 2 credential awaiting sealing",
+                health,
             )
         }
     }
