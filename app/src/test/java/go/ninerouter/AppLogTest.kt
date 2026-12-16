@@ -156,6 +156,27 @@ class AppLogTest {
         }
     }
 
+    /**
+     * Verbose never reaches the file.
+     *
+     * [AppLog.v] is documented forward-only, because logcat is the audience:
+     * a verbose line written to the file lands at `DBG`, and the operator's
+     * log is then polluted at a level that carries no information.
+     */
+    @Test
+    fun `verbose appends no line to the file`() {
+        val before = file.length()
+
+        AppLog.v(TAG, "verbose line")
+
+        assertEquals(
+            "AppLog.v must forward to logcat only; app.log gained " +
+                "${file.length() - before} bytes",
+            before,
+            file.length(),
+        )
+    }
+
     private companion object {
         const val TAG = "pad"
 

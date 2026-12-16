@@ -18,8 +18,9 @@ import java.util.Locale
  *
  * The gateway's log is written by the gateway itself through
  * `ProcessBuilder.Redirect.appendTo`, which the JVM owns. The app has no such
- * pipe, so the mirror is explicit: [v], [d], [i], [w] and [e] each write one
- * line to the file and forward to logcat, so the two outputs never disagree.
+ * pipe, so the mirror is explicit: [d], [i], [w] and [e] each write one
+ * line to the file and forward to logcat, so the two outputs never
+ * disagree, while [v] forwards to logcat only.
  *
  * Bounded the same way the gateway's log is bounded by the gateway: the file
  * is capped at [MAX_BYTES] and truncated from the front once it passes it. A
@@ -136,7 +137,7 @@ object AppLog {
     }
 
     /** Verbose: forward only, because logcat is the audience. */
-    fun v(tag: String, message: String): Unit = write(Log.VERBOSE, tag, message, null)
+    fun v(tag: String, message: String): Unit = Log.println(Log.VERBOSE, tag, message).let { }
 
     /** Debug: forward only, because logcat is the audience. */
     fun d(tag: String, message: String): Unit = write(Log.DEBUG, tag, message, null)
