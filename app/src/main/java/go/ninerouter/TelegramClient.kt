@@ -52,23 +52,34 @@ class TelegramClient(private val prefs: TelegramPrefs) {
      * halves failed — an unconfigured bot is a Settings problem, a rejected
      * send is a token or chat-id problem — because the two have different fixes.
      */
-    suspend fun sendDocument(file: File, caption: String): Result = withRequest {
-        val request = Request.Builder()
-            .url("$baseUrl${prefs.token}/sendDocument")
-            .post(
-                MultipartBody.Builder()
-                    .setType(MultipartBody.FORM)
-                    .addFormDataPart("chat_id", prefs.chatId)
-                    .addFormDataPart("caption", caption)
-                    .addFormDataPart(
-                        "document",
-                        file.name,
-                        file.asRequestBody("application/zip".toMediaType()),
-                    )
-                    .build(),
+    suspend fun sendDocument(file: File, caption: String): Result {
+        // The Bot API enforces its 50 MB document ceiling server-side, after
+        // the whole body has been sent, so an over-ceiling backup costs a full
+        // upload over the phone's connection and is then refused anyway. The
+        // ceiling is checked here, where the refusal costs nothing.
+        if (file.length() > MAX_DOCUMENT_BYTES) {
+            return Result.Rejected(
+                "Document is ${humanBytes(file.length())}; the Bot API takes 50 MB at most",
             )
-            .build()
-        execute(request)
+        }
+        return withRequest {
+            val request = Request.Builder()
+                .url("$baseUrl${prefs.token}/sendDocument")
+                .post(
+                    MultipartBody.Builder()
+                        .setType(MultipartBody.FORM)
+                        .addFormDataPart("chat_id", prefs.chatId)
+                        .addFormDataPart("caption", caption)
+                        .addFormDataPart(
+                            "document",
+                            file.name,
+                            file.asRequestBody("application/zip".toMediaType()),
+                        )
+                        .build(),
+                )
+                .build()
+            execute(request)
+        }
     }
 
     /** Sends a text-only message, for a credential that has no file attached. */
@@ -143,6 +154,13 @@ class TelegramClient(private val prefs: TelegramPrefs) {
          */
         @JvmStatic
         var baseUrl: String = "https://api.telegram.org/bot"
+
+        /**
+         * The Bot API's ceiling on a document upload, bytes. Anything larger
+         * is refused by Telegram after the whole body has been sent, so the
+         * check that saves the upload lives on this side.
+         */
+        private const val MAX_DOCUMENT_BYTES = 50L * 1024 * 1024
     }
 }
 
