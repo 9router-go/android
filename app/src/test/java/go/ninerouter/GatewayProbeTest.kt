@@ -122,6 +122,67 @@ class GatewayProbeTest {
         log.delete()
     }
 
+    /**
+     * A gateway that answers `health` with an error status is not a gateway
+     * that did not answer.
+     *
+     * A booted process with a failed dependency answers 500, and the probe
+     * answered `false` — the same verdict a closed port answers, so the
+     * dashboard told the operator "the gateway did not answer on <url>"
+     * about a gateway that answered. The probe must report the status code
+     * the gateway gave, which is the only thing that separates the two
+     * falses; the readiness verdict itself stays strict: 500 is not ready.
+     */
+    @Test
+    fun `an answered health error reports the code the gateway gave`() {
+        // A port this test binds, so nothing depends on the dev box's own
+        // gateway (AGENTS.md §7: tests are deterministic and offline).
+        val server = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))
+        GatewayConfig(context).apply {
+            host = "127.0.0.1"
+            port = server.localPort.toString()
+        }
+        val serving = answerHealthThread(server, "500 Internal Server Error")
+        try {
+            assertEquals(
+                "the probe collapsed an answered 500 into the no-answer verdict",
+                500,
+                GatewayProbe.statusBlocking(context),
+            )
+            assertFalse(
+                "500 is not a ready gateway: the readiness verdict stays strict",
+                GatewayProbe.answersBlocking(context),
+            )
+        } finally {
+            server.close()
+            serving.interrupt()
+        }
+    }
+
+    /** Answers every accepted connection's health request with [statusLine]. */
+    private fun answerHealthThread(server: ServerSocket, statusLine: String) = Thread {
+        try {
+            while (!Thread.currentThread().isInterrupted) {
+                server.accept().use { socket ->
+                    socket.getInputStream().bufferedReader().let { reader ->
+                        // Drain the request head; the body is not used.
+                        var line = reader.readLine()
+                        while (!line.isNullOrEmpty()) line = reader.readLine()
+                    }
+                    socket.getOutputStream().apply {
+                        write(
+                            "HTTP/1.1 $statusLine\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                                .toByteArray(),
+                        )
+                        flush()
+                    }
+                }
+            }
+        } catch (_: Exception) {
+            // The socket closed under us: the server is being torn down.
+        }
+    }.apply { isDaemon = true; start() }
+
     @After
     fun leaveTheGatewayPortAsItWas() {
         // The preferences are shared with every test class in this JVM, so the

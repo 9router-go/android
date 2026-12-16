@@ -30,11 +30,25 @@ internal object GatewayProbe {
     private const val CONNECT_TIMEOUT_MS = 500
     private const val READ_TIMEOUT_MS = 500
 
+    /**
+     * The status code the gateway answered `health` with, or null when it
+     * gave no answer at all: a closed port, or a probe that threw.
+     *
+     * [answers] reduces this to "is it 200", which is the readiness
+     * question — but a gateway answering 500 (a booted process with a
+     * failed dependency) and a closed port are not the same thing to the
+     * operator, and a boolean cannot say which false it was.
+     */
+    suspend fun status(
+        context: Context,
+        dispatcher: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.IO,
+    ): Int? = withContext(dispatcher) { statusBlocking(context) }
+
     /** True when the gateway answers `health` with 200. */
     suspend fun answers(
         context: Context,
         dispatcher: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.IO,
-    ): Boolean = withContext(dispatcher) { answersBlocking(context) }
+    ): Boolean = status(context, dispatcher) == 200
 
     /**
      * The same question for a caller that is already on a worker thread.
@@ -44,7 +58,9 @@ internal object GatewayProbe {
      * request. Reaching for a dispatcher there would add a hop to an answer
      * that is already off the main thread.
      */
-    fun answersBlocking(context: Context): Boolean {
+    fun answersBlocking(context: Context): Boolean = statusBlocking(context) == 200
+
+    fun statusBlocking(context: Context): Int? {
         var conn: HttpURLConnection? = null
         // Hoisted out of the try so the catch can name the URL it was dialling:
         // a `val` declared inside the try is not in scope where the catch runs.
@@ -56,7 +72,7 @@ internal object GatewayProbe {
                 readTimeout = READ_TIMEOUT_MS
                 requestMethod = "GET"
             }
-            conn.responseCode == 200
+            conn.responseCode
         } catch (e: Exception) {
             // The verdict is `false` either way — the throwable is the only
             // thing that says which false it was. A dashboard waiter that
@@ -64,7 +80,7 @@ internal object GatewayProbe {
             // anywhere, which is the one diagnosis its log promised. No-op
             // before AppLog.install: a probe runs early enough to precede it.
             AppLog.w("GatewayProbe", "health probe of $base threw", e)
-            false
+            null
         } finally {
             conn?.disconnect()
         }

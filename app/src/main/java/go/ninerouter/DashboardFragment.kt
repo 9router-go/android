@@ -175,7 +175,7 @@ class DashboardFragment : Fragment() {
             ) {
                 if (!isAdded || getView() == null) return
                 if (request?.isForMainFrame != true) return
-                showGatewayError()
+                showGatewayError(errorResponse?.statusCode ?: 0)
             }
         }
         retryButton.setOnClickListener {
@@ -194,13 +194,20 @@ class DashboardFragment : Fragment() {
      * progress bar stops, the error view comes back and the retry button
      * offers the one recovery there is.
      */
-    private fun showGatewayError() {
+    private fun showGatewayError(statusCode: Int = 0) {
         progress.visibility = View.GONE
         errorView.visibility = View.VISIBLE
         errorText.text = buildString {
             append(getString(R.string.gateway_failed))
             append("\n\n")
-            append("The gateway did not answer on $dashboardUrl.")
+            // A gateway that answered is not a gateway that did not answer:
+            // a booted process with a failed dependency answers 500, and the
+            // code it gave is the one fact separating that from a closed port.
+            if (statusCode > 0) {
+                append("The gateway answered on $dashboardUrl with status $statusCode.")
+            } else {
+                append("The gateway did not answer on $dashboardUrl.")
+            }
             append(" Tap retry to restart it.")
         }
     }
@@ -282,15 +289,15 @@ class DashboardFragment : Fragment() {
         waiter?.interrupt()
         lateinit var threadRef: Thread
         threadRef = Thread {
-            val ready = waitForListener(app)
-            if (ready) signInIfNeeded(app)
+            val status = waitForListener(app)
+            if (status == 200) signInIfNeeded(app)
             view?.post {
                 if (waiter !== threadRef) return@post
-                if (ready) {
+                if (status == 200) {
                     progress.visibility = View.GONE
                     webView.loadUrl(target)
                 } else {
-                    showGatewayError()
+                    showGatewayError(status)
                 }
             }
         }
@@ -303,27 +310,38 @@ class DashboardFragment : Fragment() {
     /**
      * Waits for the gateway's answer, polling the shared readiness probe.
      *
-     * The readiness rule itself lives in [GatewayProbe.answersBlocking]; this
+     * The readiness rule itself lives in [GatewayProbe.statusBlocking]; this
      * loop owns only the budget. It used to carry a second copy of the probe
      * inline, and the two drifted: a fix to one left the dashboard — the screen
      * operators look at — running the stale one.
+     *
+     * The answer is the status code the gateway gave: 200 when the load may
+     * proceed, the code it answered with when it answered broken (a booted
+     * process with a failed dependency answers 500, and waiting the budget
+     * out cannot fix that), and 0 when it never answered at all. Collapsing
+     * the answered-with-error case into the same verdict as a closed port is
+     * what used to tell the operator "did not answer" about a gateway that
+     * answered every poll.
      */
-    private fun waitForListener(app: Context, timeoutMs: Long = 20_000): Boolean {
+    private fun waitForListener(app: Context, timeoutMs: Long = 20_000): Int {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {
-            if (GatewayProbe.answersBlocking(app)) return true
+            // An answered gateway is up, even when its answer is an error:
+            // only no answer keeps polling.
+            val status = GatewayProbe.statusBlocking(app)
+            if (status != null) return status
             try {
                 Thread.sleep(250)
             } catch (_: InterruptedException) {
                 Thread.currentThread().interrupt()
-                return false
+                return 0
             }
             // A completed pass, and a pass is what re-reads the fragment:
             // counting them is how a test waits on the crash instead of
             // sleeping past an interval and hoping to catch one.
             waiterPollPasses++
         }
-        return false
+        return 0
     }
 
     private fun signInIfNeeded(app: Context) {
