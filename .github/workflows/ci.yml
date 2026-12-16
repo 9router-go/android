@@ -240,6 +240,18 @@ jobs:
             exit 1
           fi
 
+      # The GATEWAY_VERSION pin is the one input a release job (or an operator
+      # reproducing a build) types by hand, and a malformed one only fails
+      # where the URL is used: a space dies inside curl with an URL-shaped
+      # error, and a `-exp` tag with no number dies in the version-code
+      # derivation after the fetch, the cloudflared build and the keystore
+      # decode already ran. The step runs the fixture against the script with
+      # a curl stub on PATH, so it also proves the guard fires before any
+      # download starts - and that the pin this very workflow passes
+      # (gradle.properties, v<tag>) still clears it.
+      - name: Test the gateway version pin
+        run: bash scripts/test-fetch-gateway-version.sh
+
       - name: Compile
         run: ./gradlew :app:compileDebugKotlin --no-daemon
 

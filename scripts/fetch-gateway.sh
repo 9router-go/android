@@ -20,6 +20,20 @@ DEST="$ROOT/app/src/main/jniLibs/arm64-v8a"
 # a new app build. GATEWAY_VERSION overrides the lookup for a reproducible
 # build (a release job, or reproducing a report against an older tag).
 if [ -n "${GATEWAY_VERSION:-}" ]; then
+  # The pin is interpolated into the download URL and into the version code the
+  # build derives from it, so the shape is checked here: a value with a space
+  # fails inside curl with an URL-shaped error, and a `-exp` tag with no number
+  # fails in tagToVersionCode (app/build.gradle) after the whole release job
+  # already fetched, built cloudflared and decoded the keystore - a late,
+  # expensive failure whose message names the version, not this variable.
+  # The release workflow pins v1.9.18-exp.10, so an experimental tag with its
+  # number stays legal; the v prefix stays optional, as the tag itself may
+  # carry it or not.
+  if ! printf '%s' "$GATEWAY_VERSION" | grep -Eq '^v?[0-9]+\.[0-9]+\.[0-9]+(-exp\.[0-9]+)?$'; then
+    echo "GATEWAY_VERSION must match ^v?[0-9]+\.[0-9]+\.[0-9]+(-exp\.[0-9]+)?$, got '$GATEWAY_VERSION'" >&2
+    echo "set GATEWAY_VERSION=v<major>.<minor>.<patch>[-exp.<n>] to override the gateway release" >&2
+    exit 1
+  fi
   TAG="$GATEWAY_VERSION"
 else
   # Unauthenticated api.github.com answers 60 requests per hour per egress IP,
