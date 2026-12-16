@@ -1010,6 +1010,7 @@
     <string name="changelog_search_count">%1$d of %2$d</string>
     <string name="changelog_loading">Loading change log…</string>
     <string name="changelog_error_title">Failed to load change log</string>
+    <string name="changelog_error_offline">The gateway did not answer, and no cached copy is on this phone.</string>
     <string name="changelog_view_github">View on GitHub</string>
     <string name="changelog_close">Close</string>
     <!-- Donate modal (mirrors the dashboard TopBar Donate modal) -->
