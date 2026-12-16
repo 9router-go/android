@@ -4,6 +4,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 import java.io.File
 
 /**
@@ -21,7 +25,13 @@ import java.io.File
  * (`internal/auth/clitoken.go`: `sha256(machineId + "9r-cli-auth" +
  * cliSecret).hex[:16]`), not by this implementation, so the test fails when the
  * two drift apart rather than when this file changes.
+ *
+ * The cache-key cases run against real files rather than the synthetic stamps
+ * the function used to take, because a rotation the clock cannot see is a
+ * filesystem event and only a filesystem can produce one.
  */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
 class CliTokenTest {
     /**
      * Pins the full formula against a vector produced by the Go side.
@@ -98,11 +108,8 @@ class CliTokenTest {
      */
     @Test
     fun `cache key is stable when nothing moves`() {
-        val dir = File("/data/user/0/go.ninerouter.app/files/data")
-        assertEquals(
-            cliTokenCacheKey(dir, longArrayOf(1_700_000_000_000L, 1_700_000_000_500L)),
-            cliTokenCacheKey(dir, longArrayOf(1_700_000_000_000L, 1_700_000_000_500L)),
-        )
+        val dir = tokenDir(1_700_000_000_000L, 1_700_000_000_500L)
+        assertEquals(cliTokenCacheKey(dir), cliTokenCacheKey(dir))
     }
 
     /**
@@ -113,29 +120,51 @@ class CliTokenTest {
      */
     @Test
     fun `cache key changes when either token file moves`() {
-        val dir = File("/data/user/0/go.ninerouter.app/files/data")
-        val base = cliTokenCacheKey(dir, longArrayOf(1_700_000_000_000L, 1_700_000_000_500L))
+        val base = cliTokenCacheKey(tokenDir(1_700_000_000_000L, 1_700_000_000_500L))
         assertNotEquals(
             base,
-            cliTokenCacheKey(dir, longArrayOf(1_700_000_001_000L, 1_700_000_000_500L)),
+            cliTokenCacheKey(tokenDir(1_700_000_001_000L, 1_700_000_000_500L)),
         )
         assertNotEquals(
             base,
-            cliTokenCacheKey(dir, longArrayOf(1_700_000_000_000L, 1_700_000_001_500L)),
+            cliTokenCacheKey(tokenDir(1_700_000_000_000L, 1_700_000_001_500L)),
         )
     }
 
     /**
-     * The two mtimes are order-sensitive: machine-id first, then cli-secret.
+     * A rotation the clock cannot see must still move the key.
+     *
+     * FAT32 stamps two seconds, so a rewritten file can carry the
+     * `lastModified` its predecessor had - and a key built from the timestamp
+     * alone then serves the pre-rotation token until the clock next moves. The
+     * length is what catches that rewrite.
+     */
+    @Test
+    fun `cache key changes when a rotated file keeps its mtime`() {
+        val dir = java.nio.file.Files.createTempDirectory("cli-token").toFile()
+        File(dir, "machine-id").writeText("0123456789abcdef")
+        File(dir, "auth").mkdirs()
+        val secret = File(dir, "auth/cli-secret")
+        secret.writeText("0123456789abcdef".repeat(4))
+        val mtime = secret.lastModified()
+        val base = cliTokenCacheKey(dir)
+
+        secret.writeText("fedcba9876543210".repeat(2))
+        secret.setLastModified(mtime)
+
+        assertNotEquals(base, cliTokenCacheKey(dir))
+    }
+
+    /**
+     * The two files are order-sensitive: machine-id first, then cli-secret.
      * A key that could not tell them apart would treat a swapped pair as the
      * same generation.
      */
     @Test
     fun `cache key tells the two token files apart`() {
-        val dir = File("/data/user/0/go.ninerouter.app/files/data")
         assertNotEquals(
-            cliTokenCacheKey(dir, longArrayOf(1_700_000_000_000L, 1_700_000_000_500L)),
-            cliTokenCacheKey(dir, longArrayOf(1_700_000_000_500L, 1_700_000_000_000L)),
+            cliTokenCacheKey(tokenDir(1_700_000_000_000L, 1_700_000_000_500L)),
+            cliTokenCacheKey(tokenDir(1_700_000_000_500L, 1_700_000_000_000L)),
         )
     }
 
@@ -147,9 +176,54 @@ class CliTokenTest {
     @Test
     fun `cache key changes when the data dir changes`() {
         assertNotEquals(
-            cliTokenCacheKey(File("/data/dir-one"), longArrayOf(1_700_000_000_000L, 1_700_000_000_500L)),
-            cliTokenCacheKey(File("/data/dir-two"), longArrayOf(1_700_000_000_000L, 1_700_000_000_500L)),
+            cliTokenCacheKey(tokenDir(1_700_000_000_000L, 1_700_000_000_500L)),
+            cliTokenCacheKey(tokenDir(1_700_000_000_000L, 1_700_000_000_500L)),
         )
+    }
+
+    /**
+     * The symptom the cache exists to prevent, end to end: a rotated
+     * `cli-secret` the clock cannot see must reach the caller as a new token.
+     *
+     * A volume with coarse mtime granularity - FAT32 stamps two seconds - hands
+     * the rewritten file the `lastModified` its predecessor had, so a key built
+     * from the timestamp alone serves the pre-rotation token: every native
+     * screen answers 401 and it reads as "the app is not logged in".
+     */
+    @Test
+    fun `a rotated secret is re-derived when the clock cannot see it`() {
+        val dataDir = java.nio.file.Files.createTempDirectory("cli-token").toFile()
+        File(dataDir, "machine-id").writeText("0123456789abcdef")
+        File(dataDir, "auth").mkdirs()
+        val secret = File(dataDir, "auth/cli-secret")
+        secret.writeText("fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210")
+        val mtime = secret.lastModified()
+
+        val before = CliToken(RuntimeEnvironment.getApplication()).token(dataDir)
+
+        // A shorter secret: what the length half of the key catches.
+        secret.writeText("00112233445566778899aabbccddeeff")
+        secret.setLastModified(mtime)
+
+        assertNotEquals(
+            before,
+            CliToken(RuntimeEnvironment.getApplication()).token(dataDir),
+        )
+    }
+
+    /**
+     * A data directory carrying both token files, each stamped with the mtime
+     * the case needs: the key is a filesystem reading, so a generation is built
+     * by writing the files rather than by naming a number.
+     */
+    private fun tokenDir(machineIdMtime: Long, cliSecretMtime: Long): File {
+        val dir = java.nio.file.Files.createTempDirectory("cli-token").toFile()
+        File(dir, "machine-id").writeText("0123456789abcdef")
+        File(dir, "auth").mkdirs()
+        File(dir, "auth/cli-secret").writeText("0123456789abcdef".repeat(4))
+        File(dir, "machine-id").setLastModified(machineIdMtime)
+        File(dir, "auth/cli-secret").setLastModified(cliSecretMtime)
+        return dir
     }
 /**
  * The graceful stop derives its credential through the same function as every
