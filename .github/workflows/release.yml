@@ -244,12 +244,10 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      # Same locate step ci.yml uses, from the one shared definition, so a
+      # runner-image move is fixed once for both workflows.
       - name: Locate the Android SDK
-        run: |
-          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
-          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
-          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
-          test -d "$SDK" || { echo "no Android SDK at $SDK"; exit 1; }
+        uses: ./.github/actions/locate-sdk
 
       - name: Install SDK packages
         run: |

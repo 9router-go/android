@@ -1,0 +1,18 @@
+# The ubuntu-latest image ships an Android SDK, so this points at it instead
+# of bootstrapping a second one. android-actions/setup-android failed with
+# "Failed to find package 'tools'" here once already, which is its own
+# bootstrap step rather than anything this repository needs. When the runner
+# image moves the SDK again this file is the single place to fix, and both
+# workflows reference it so a release-only edit cannot drift from the CI one.
+name: Locate the Android SDK
+description: Point ANDROID_HOME and ANDROID_SDK_ROOT at the SDK the runner image ships.
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+        echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+        echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+        test -d "$SDK" || { echo "no Android SDK at $SDK"; exit 1; }
