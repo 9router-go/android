@@ -90,8 +90,9 @@ class CacheSection(
      */
     internal fun render(page: CacheEntriesPage) {
         summary.text = if (page.total > page.entries.size) {
-            context.getString(
-                R.string.cache_summary_page,
+            context.resources.getQuantityString(
+                R.plurals.cache_summary_page,
+                page.entries.size,
                 page.entries.size,
                 page.total,
                 page.tokensSaved,
