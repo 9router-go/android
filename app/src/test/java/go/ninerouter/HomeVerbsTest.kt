@@ -273,6 +273,25 @@ class HomeVerbsTest {
         }
     }
 
+    /**
+     * A gateway up more than a day reads in days.
+     *
+     * [HomeFragment]'s uptime formatter spelled hours only, so a gateway up
+     * 27 hours read "Up 27h 5m" where the rest of the screen's durations
+     * carry their days. The hero line is the one place an operator watches a
+     * long uptime, and an hours-only count past a day is the number that
+     * makes a week-old gateway look like a tired one.
+     */
+    @Test
+    fun `a day of uptime reads in days`() {
+        // 97_500_000 ms is one day, three hours and five minutes.
+        val text = withHome { _, fragment -> fragment.formatUptimeForTest(97_500_000L) }
+        assertEquals(
+            RuntimeEnvironment.getApplication().getString(R.string.hero_uptime_days, 1, 3),
+            text,
+        )
+    }
+
     /** The setting names of a configuration card, one per row: the left column. */
     private fun rowLabels(list: LinearLayout): List<String> =
         (0 until list.childCount)

@@ -34,6 +34,7 @@
          error counter to read, and a permanent "0 err" would be a number the
          operator cannot trust. -->
     <string name="hero_uptime">Up %1$s</string>
+    <string name="hero_uptime_days">%1$dd %2$dh</string>
     <string name="hero_uptime_hours">%1$dh %2$dm</string>
     <string name="hero_uptime_minutes">%1$dm</string>
     <string name="hero_uptime_seconds">%1$ds</string>
