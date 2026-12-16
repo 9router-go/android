@@ -96,7 +96,7 @@ class ApiClientDownloadTest {
     }
 
     private fun download(path: String): ApiClient.Result =
-        runBlocking { ApiClient(app).download(path) { } }
+        runBlocking { ApiClient(app).download(path, sink = { }) }
 
     /**
      * The defect: the export route answered with the gateway's own 401 words
