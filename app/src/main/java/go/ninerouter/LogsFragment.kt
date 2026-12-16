@@ -637,7 +637,12 @@ private class LogPageHolder(view: View) : RecyclerView.ViewHolder(view) {
         scrollView.visibility = View.VISIBLE
         countView.visibility = if (total > 0) View.VISIBLE else View.GONE
         if (total > 0) {
-            countView.text = itemView.context.getString(R.string.log_filter_count, shown, total)
+            countView.text = itemView.context.resources.getQuantityString(
+                R.plurals.log_filter_count,
+                total,
+                shown,
+                total,
+            )
         }
         if (shown > 0) {
             logView.text = body
