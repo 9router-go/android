@@ -9,6 +9,8 @@ import android.text.TextWatcher
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import android.widget.ArrayAdapter
 import android.widget.AutoCompleteTextView
 import android.widget.Button
@@ -358,6 +360,18 @@ class SettingsFragment : Fragment() {
             override fun afterTextChanged(s: android.text.Editable?) = refreshValidation()
         }
         portInput.addTextChangedListener(bindWatcher)
+        portInput.setOnEditorActionListener { field, actionId, _ ->
+            // The keyboard's action key is the edit's end: an operator who
+            // typed a port expects the keyboard down and focus gone, not a
+            // field still focused behind a hidden keyboard.
+            if (actionId == EditorInfo.IME_ACTION_DONE) {
+                field.clearFocus()
+                hideKeyboard(field)
+                true
+            } else {
+                false
+            }
+        }
         // The address is written straight to the config rather than through a
         // dialog, because the change is not destructive: the gateway keeps
         // serving on the old port until it is restarted, and the toast says so.
@@ -636,6 +650,13 @@ class SettingsFragment : Fragment() {
         ).show()
         bindPortPill.text = config.portOrDefault().toString()
         refreshValidation()
+    }
+
+    /** Drops the soft keyboard when an edit is finished on the [view] it typed into. */
+    private fun hideKeyboard(view: View) {
+        val manager = requireContext().getSystemService(Context.INPUT_METHOD_SERVICE)
+            as? InputMethodManager
+        manager?.hideSoftInputFromWindow(view.windowToken, 0)
     }
 
     /**
