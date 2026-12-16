@@ -129,9 +129,18 @@ class TelegramClient(private val prefs: TelegramPrefs) {
      * deliberate: the Settings row reports "bot connected", which is what the
      * token question asks, and a failed send reports the chat problem at the
      * moment it matters.
+     *
+     * A dropped connection is retried once, because the read is idempotent:
+     * one phone moving between cells must not leave the row reporting a live
+     * bot token as broken.
      */
     suspend fun verify(): Result = withRequest {
-        execute(Request.Builder().url("$baseUrl${prefs.token}/getMe").get().build())
+        val request = Request.Builder().url("$baseUrl${prefs.token}/getMe").get().build()
+        try {
+            execute(request)
+        } catch (e: IOException) {
+            execute(request)
+        }
     }
 
     private suspend fun withRequest(block: suspend () -> String): Result {

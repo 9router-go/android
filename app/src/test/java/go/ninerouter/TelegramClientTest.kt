@@ -61,8 +61,14 @@ class TelegramClientTest {
      */
     private val pastDefaultReadTimeoutMs = 11_000L
 
-    /** Answers every request with [reply] and status [code]. */
-    private fun serve(code: Int, reply: String, delayMs: Long = 0) {
+    /**
+     * Answers every request with [reply] and status [code].
+     *
+     * [delayMs] holds the answer, [dropFirstConnection] closes the first
+     * accepted connection without one — the way a phone moving between cells
+     * leaves a request in flight; the connection after it is answered.
+     */
+    private fun serve(code: Int, reply: String, delayMs: Long = 0, dropFirstConnection: Boolean = false) {
         // No-op the first time; safe afterwards. A second listener is only
         // needed by the refusal test, which must not reuse the accept thread
         // the previous server already closed.
@@ -71,11 +77,19 @@ class TelegramClientTest {
         server = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))
         acceptLoop = true
         executor.execute {
+            var dropNext = dropFirstConnection
             while (acceptLoop) {
                 val conn = try {
                     server.accept()
                 } catch (_: Exception) {
                     return@execute
+                }
+                if (dropNext) {
+                    // The request was read and sent; the answer never is.
+                    dropNext = false
+                    readRequest(conn)
+                    conn.close()
+                    continue
                 }
                 conn.use { sock ->
                     try {
@@ -374,5 +388,30 @@ class TelegramClientTest {
 
         assertTrue("unconfigured is its own outcome", result is TelegramClient.Result.NotConfigured)
         assertEquals("no request must reach the wire", null, requestLine)
+    }
+
+    /**
+     * A phone mid-sale drops its connection for a moment. `getMe` is an
+     * idempotent read with nothing sent behind it, so one dropped connection
+     * must not leave the Settings row reporting a live bot token as broken —
+     * the check is retried once, and the answer of that retry is the one the
+     * row reports.
+     */
+    @Test
+    fun `a dropped connection on the token check is retried once`() = runBlocking {
+        // The first connection is accepted and closed without an answer; the
+        // retry lands on a connection that is answered.
+        serve(code = 200, reply = """{"ok":true,"result":{"message_id":7}}""", dropFirstConnection = true)
+
+        val result = TelegramClient(prefs).verify()
+
+        assertTrue(
+            "a dropped token check must be retried, not reported as broken",
+            result is TelegramClient.Result.Sent,
+        )
+        assertTrue(
+            "the retry must reach getMe for the real token",
+            requestLine?.contains("GET /bottest-token/getMe") == true,
+        )
     }
 }
