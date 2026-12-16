@@ -79,7 +79,7 @@ class RequestDetailsSection(
         if (page.rows.isNotEmpty()) {
             count.text =
                 if (page.hasMore) {
-                    context.getString(R.string.request_details_count_page, page.rows.size, page.total)
+                    context.resources.getQuantityString(R.plurals.request_details_count_page, page.total, page.rows.size, page.total)
                 } else {
                     context.resources.getQuantityString(R.plurals.request_details_count_all, page.rows.size, page.rows.size)
                 }
