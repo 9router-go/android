@@ -102,8 +102,18 @@ jobs:
       # reported, so drift between the two is visible rather than silent.
       # main keeps resolving: its pushes are what validate the newest tag.
       - name: Resolve the gateway version
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
+          # Unauthenticated api.github.com answers 60 requests per hour per
+          # egress IP, a limit GitHub Actions runners share with every other
+          # tenant's jobs, so the calls below carry the token when it is
+          # present and fall back to an unauthenticated request when it is not.
+          AUTH=()
+          if [ -n "${GITHUB_TOKEN:-}" ]; then
+            AUTH=(-H "Authorization: Bearer $GITHUB_TOKEN")
+          fi
           EVENT="${{ github.event_name }}"
           if [ "$EVENT" = "pull_request" ]; then
             PIN="$(sed -n 's/^gatewayVersion=//p' gradle.properties | tr -d '[:space:]')"
@@ -112,7 +122,7 @@ jobs:
               exit 1
             fi
             echo "pinning v$PIN for the pull_request event"
-            NEWEST="$(curl -fsSL "https://api.github.com/repos/luqman-v1/9router-go/releases?per_page=1" | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -1 || true)"
+            NEWEST="$(curl -fsSL "${AUTH[@]}" "https://api.github.com/repos/luqman-v1/9router-go/releases?per_page=1" | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -1 || true)"
             if [ -n "$NEWEST" ] && [ "v$PIN" != "$NEWEST" ]; then
               echo "::notice::newest upstream gateway is $NEWEST, this PR pins v$PIN (gradle.properties)"
               echo "note: newest upstream is $NEWEST, this build tests v$PIN"

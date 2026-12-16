@@ -22,10 +22,18 @@ DEST="$ROOT/app/src/main/jniLibs/arm64-v8a"
 if [ -n "${GATEWAY_VERSION:-}" ]; then
   TAG="$GATEWAY_VERSION"
 else
+  # Unauthenticated api.github.com answers 60 requests per hour per egress IP,
+  # a limit GitHub Actions runners share with every other tenant's jobs, so
+  # the lookup carries the token when one is present (CI exports it) and falls
+  # back to an unauthenticated request when it is not (a local run).
+  AUTH=()
+  if [ -n "${GITHUB_TOKEN:-}" ]; then
+    AUTH=(-H "Authorization: Bearer $GITHUB_TOKEN")
+  fi
   # /releases, not /releases/latest: the gateway publishes experimental tags
   # as prereleases, and "latest" skips those - it answered v1.9.17 while
   # v1.9.18-exp.6 was the newest tag. The first entry of the list is the newest.
-  TAG="$(curl -fsSL "https://api.github.com/repos/$REPO/releases?per_page=1" \
+  TAG="$(curl -fsSL "${AUTH[@]}" "https://api.github.com/repos/$REPO/releases?per_page=1" \
     | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -1)"
   if [ -z "$TAG" ]; then
     echo "could not resolve the latest release on $REPO" >&2
