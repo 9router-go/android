@@ -1283,8 +1283,9 @@ class SettingsFragment : Fragment() {
         dataDirFilterCount.visibility =
             if (dataDirQuery.isNotBlank() && visible < filterable) View.VISIBLE else View.GONE
         if (dataDirFilterCount.visibility != View.VISIBLE) return
-        dataDirFilterCount.text = getString(
-            R.string.data_dir_filter_count,
+        dataDirFilterCount.text = resources.getQuantityString(
+            R.plurals.data_dir_filter_count,
+            filterable,
             visible,
             filterable,
         )

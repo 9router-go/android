@@ -253,7 +253,7 @@ class ChangelogDialog : DialogFragment() {
             count.text = getString(R.string.changelog_search_none)
         } else {
             count.visibility = View.VISIBLE
-            count.text = getString(R.string.changelog_search_count, matchPos, matchTotal)
+            count.text = resources.getQuantityString(R.plurals.changelog_search_count, matchTotal, matchPos, matchTotal)
         }
     }
 

@@ -103,7 +103,7 @@ class RequestDetailsSectionTest {
         // The count names the page it is showing and the window it came from:
         // the dashboard's table holds the other seventeen.
         val count = card.findViewById<TextView>(R.id.request_details_count)
-        check(count.text.toString() == "2 of 37") { "count reads ${count.text}, want 2 of 37" }
+        check(count.text.toString() == "2 of 37 requests") { "count reads ${count.text}, want 2 of 37 requests" }
 
         val first = list.getChildAt(0) as LinearLayout
         val title = (first.getChildAt(0) as TextView).text.toString()

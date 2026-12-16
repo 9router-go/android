@@ -95,4 +95,32 @@ class CountsPluralsTest {
             res.getQuantityString(R.plurals.log_filter_count, 10, 3, 10),
         )
     }
+
+    @Test
+    fun `each N-of-M counter has both quantities`() {
+        assertEquals(
+            "1 of 1 request",
+            res.getQuantityString(R.plurals.request_details_count_page, 1, 1, 1),
+        )
+        assertEquals(
+            "5 of 42 requests",
+            res.getQuantityString(R.plurals.request_details_count_page, 42, 5, 42),
+        )
+        assertEquals(
+            "1 of 1 match",
+            res.getQuantityString(R.plurals.changelog_search_count, 1, 1, 1),
+        )
+        assertEquals(
+            "3 of 7 matches",
+            res.getQuantityString(R.plurals.changelog_search_count, 7, 3, 7),
+        )
+        assertEquals(
+            "1 of 1 row shown",
+            res.getQuantityString(R.plurals.data_dir_filter_count, 1, 1, 1),
+        )
+        assertEquals(
+            "2 of 3 rows shown",
+            res.getQuantityString(R.plurals.data_dir_filter_count, 3, 2, 3),
+        )
+    }
 }

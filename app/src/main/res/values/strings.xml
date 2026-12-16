@@ -646,7 +646,10 @@
 <string name="request_details_error">The gateway did not answer.</string>
 <string name="request_details_error_reason">The gateway did not answer: %1$s</string>
 <string name="request_details_retry">Try again</string>
-<string name="request_details_count_page">%1$d of %2$d</string>
+<plurals name="request_details_count_page">
+    <item quantity="one">%1$d of %2$d request</item>
+    <item quantity="other">%1$d of %2$d requests</item>
+</plurals>
 <plurals name="request_details_count_all">
     <item quantity="one">%1$d request</item>
     <item quantity="other">%1$d requests</item>
@@ -1020,7 +1023,10 @@
     <string name="changelog_title">Change Log</string>
     <string name="changelog_search_hint">Search changelog…</string>
     <string name="changelog_search_none">No matches</string>
-    <string name="changelog_search_count">%1$d of %2$d</string>
+    <plurals name="changelog_search_count">
+        <item quantity="one">%1$d of %2$d match</item>
+        <item quantity="other">%1$d of %2$d matches</item>
+    </plurals>
     <string name="changelog_loading">Loading change log…</string>
     <string name="changelog_error_title">Failed to load change log</string>
     <string name="changelog_error_offline">The gateway did not answer, and no cached copy is on this phone.</string>
@@ -1071,7 +1077,10 @@
          something. An operator who typed a folder name and got two rows has no
          way to know whether those two are the whole list or two of seven, and
          choosing one is choosing where the gateway keeps its database. -->
-    <string name="data_dir_filter_count">%1$d of %2$d shown</string>
+    <plurals name="data_dir_filter_count">
+        <item quantity="one">%1$d of %2$d row shown</item>
+        <item quantity="other">%1$d of %2$d rows shown</item>
+    </plurals>
     <!-- The third line of a saved location's row. The prefix carries the label so
          the durations below stay plain nouns in every language. -->
     <string name="data_dir_used_prefix">Last used %1$s</string>
