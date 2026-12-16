@@ -33,7 +33,11 @@ else
   # /releases, not /releases/latest: the gateway publishes experimental tags
   # as prereleases, and "latest" skips those - it answered v1.9.17 while
   # v1.9.18-exp.6 was the newest tag. The first entry of the list is the newest.
-  TAG="$(curl -fsSL "${AUTH[@]}" "https://api.github.com/repos/$REPO/releases?per_page=1" \
+  # Every call below retries a transient failure (5xx, 429, a socket timeout):
+  # a runner sharing an egress IP meets those hourly, and the diff under a red
+  # run is then blameless. The budget caps the total time the retries may take.
+  TAG="$(curl -fsSL --retry 3 --retry-delay 2 --retry-all-errors --retry-max-time 60 \
+    "${AUTH[@]}" "https://api.github.com/repos/$REPO/releases?per_page=1" \
     | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -1)"
   if [ -z "$TAG" ]; then
     echo "could not resolve the latest release on $REPO" >&2
@@ -47,7 +51,8 @@ mkdir -p "$DEST"
 URL="https://github.com/$REPO/releases/download/$TAG/9router-go-android-arm64"
 
 echo "gateway $VERSION from $REPO ($TAG)"
-if ! curl -fsSL -o "$DEST/lib9router.so" "$URL"; then
+if ! curl -fsSL --retry 3 --retry-delay 2 --retry-all-errors --retry-max-time 60 \
+     -o "$DEST/lib9router.so" "$URL"; then
   # curl writes what arrived before the connection died (measured: 844 KB of
   # 134 MB on an interrupted fetch), so the destination has to go: a later
   # build would otherwise ship a truncated gateway binary, and on the device
@@ -73,7 +78,8 @@ chmod +x "$DEST/lib9router.so" 2>/dev/null || \
 # phone, which is where an unverified image would otherwise surface.
 SUMS="$(mktemp)"
 trap 'rm -f "$SUMS"' EXIT
-if curl -fsSL -o "$SUMS" "https://github.com/$REPO/releases/download/$TAG/SHA256SUMS.txt"; then
+if curl -fsSL --retry 3 --retry-delay 2 --retry-all-errors --retry-max-time 60 \
+   -o "$SUMS" "https://github.com/$REPO/releases/download/$TAG/SHA256SUMS.txt"; then
   WANT="$(grep ' 9router-go-android-arm64$' "$SUMS" | awk '{print $1}' | head -1 || true)"
   if [ -n "$WANT" ]; then
     # sha256sum is coreutils, shasum is perl; a machine has one or the other.
