@@ -83,7 +83,10 @@ class AboutFragment : Fragment() {
             val api = DashboardApi(requireContext())
             val info = api.gatewayVersion()
             val status = api.gatewayUpdateStatus()
-            if (view == null) return@launch
+            // The parameter can never be null: getView() is what says the
+            // read outlived this fragment's view (a rotation), and the paint
+            // behind it requireView()s.
+            if (getView() == null) return@launch
             showGatewayUpdate(info, status)
         }
     }

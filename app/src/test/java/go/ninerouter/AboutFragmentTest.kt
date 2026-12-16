@@ -1,11 +1,20 @@
 package go.ninerouter.app
 
+import android.os.Looper
 import android.widget.TextView
 import androidx.fragment.app.FragmentActivity
 import java.io.File
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -111,5 +120,102 @@ class AboutFragmentTest {
         val row = fragment.requireView().findViewById<TextView>(R.id.about_gateway_update)
         assertFalse(row.isClickable)
         assertNull(row.background)
+    }
+
+    /**
+     * The version read is dropped when the fragment's view is gone.
+     *
+     * The rotation window: the two reads are in flight when the operator
+     * rotates, the view the paint lands on is destroyed, and the coroutine
+     * behind the read is view-scoped — so nothing paints a dead card. This
+     * drives exactly that shape with both reads held on a listener until the
+     * activity is gone: the answer must not reach `requireView()`.
+     */
+    @Test
+    fun `the version read is dropped when the view is gone`() {
+        val listener = ServerSocket(0, 8, InetAddress.getByName("127.0.0.1"))
+        val gate = CountDownLatch(1)
+        val accepted = AtomicInteger(0)
+        val answering = Executors.newSingleThreadExecutor()
+        answering.submit {
+            val version = listener.accept()
+            accepted.incrementAndGet()
+            // Hold both answers until the activity is destroyed, so the
+            // reads land after the view they paint into went away.
+            gate.await(2, TimeUnit.SECONDS)
+            answer(version)
+            answer(listener.accept())
+        }
+        GatewayConfig(context()).apply {
+            host = "127.0.0.1"
+            port = listener.localPort.toString()
+        }
+        try {
+            val controller = Robolectric.buildActivity(FragmentActivity::class.java).setup()
+            val fragment = AboutFragment()
+            controller.get().supportFragmentManager.beginTransaction()
+                .add(android.R.id.content, fragment, "about")
+                .commitNowAllowingStateLoss()
+
+            val deadline = System.currentTimeMillis() + 5_000
+            while (System.currentTimeMillis() < deadline && accepted.get() == 0) {
+                shadowOf(Looper.getMainLooper()).idle()
+                Thread.sleep(25)
+            }
+
+            // The rotation: the view goes away before either read lands.
+            controller.pause().stop().destroy()
+            gate.countDown()
+            shadowOf(Looper.getMainLooper()).idle()
+        } finally {
+            listener.close()
+            answering.shutdownNow()
+        }
+    }
+
+    /** Answers one held request with an empty JSON object and closes. */
+    private fun answer(socket: java.net.Socket) {
+        socket.getOutputStream().write(
+            (
+                "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}"
+                ).toByteArray(),
+        )
+        socket.close()
+    }
+
+    /**
+     * The version read's guard asks the fragment's own view, not the
+     * parameter.
+     *
+     * `if (view == null)` on the `onViewCreated` parameter can never fire -
+     * the parameter is non-null by contract — so the guard it looks like is
+     * dead, and the read it protects paints through `requireView()` the
+     * moment the fragment outlives its view. `getView()` is the question
+     * that answers it.
+     */
+    @Test
+    fun `the view read guards the fragment's own view, not the parameter`() {
+        val source = File(moduleDir(), "src/main/java/go/ninerouter/AboutFragment.kt").readText()
+
+        assertTrue(
+            "the read's guard must not compare the onViewCreated parameter " +
+                "(it is never null): found ${Regex("""if\s*\(view\s*==\s*null\)""").find(source)?.value}",
+            Regex("""if\s*\(view\s*==\s*null\)""").containsMatchIn(source).not(),
+        )
+        assertTrue(
+            "the read's guard must ask the fragment's own view or attachment",
+            Regex("""if\s*\((!isAdded|getView\(\)\s*==\s*null)\)\s*return@launch""")
+                .containsMatchIn(source),
+        )
+    }
+
+    /** The module directory, found by walking up to the source tree. */
+    private fun moduleDir(): File {
+        var dir: File? = File("").absoluteFile
+        while (dir != null && !File(dir, "src/main/java/go/ninerouter").isDirectory) {
+            dir = dir.parentFile
+        }
+        return dir
+            ?: error("cannot find the module tree from ${File("").absolutePath}")
     }
 }
