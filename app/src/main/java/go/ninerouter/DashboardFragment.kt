@@ -227,8 +227,13 @@ class DashboardFragment : Fragment() {
         dashUrl.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_GO) {
                 navigateFromInput()
+                true
+            } else {
+                // An action that is not GO belongs to whoever sent it - the
+                // IME's own handler or an accessibility action. Consumed here,
+                // it reaches neither and the operator gets no feedback.
+                false
             }
-            true
         }
         dashAppBtn.setOnClickListener { onExitListener?.invoke() }
     }

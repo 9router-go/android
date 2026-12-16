@@ -8,6 +8,7 @@ import android.widget.EditText
 import androidx.test.core.app.ApplicationProvider
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -71,6 +72,22 @@ class DashboardNavigationTest {
         val bar = activity.findViewById<EditText>(R.id.dash_url_input)
         bar.setText(address)
         bar.onEditorAction(EditorInfo.IME_ACTION_GO)
+    }
+
+    @Test
+    fun `a non-Go action is not consumed`() {
+        val bar = activity.findViewById<EditText>(R.id.dash_url_input)
+        bar.setText("http://localhost:1111/")
+
+        // TextView.onEditorAction is void, so the action goes through the
+        // listener the fragment wired: the shape the framework itself uses.
+        val listener = shadowOf(bar).onEditorActionListener
+        val consumed = listener.onEditorAction(bar, EditorInfo.IME_ACTION_NONE, null)
+
+        // An action that is not GO belongs to whoever sent it - the IME's own
+        // handler or the accessibility service. Consumed, it reaches neither
+        // and the operator gets no feedback either.
+        assertFalse("a non-Go IME action was consumed", consumed)
     }
 
     @Test
