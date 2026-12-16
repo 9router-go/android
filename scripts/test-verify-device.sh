@@ -463,3 +463,73 @@ if [ "$one_fail" != 0 ]; then
 fi
 echo "the one-device rule the header claims is enforced"
 
+# --- the summary names the APK the checks actually ran -----------------------
+# The downgrade branch continues past INSTALL_FAILED_VERSION_DOWNGRADE and
+# tests the package already on the device, and --no-install skips the install
+# entirely - but the summary printed `apk: $APK`, the path of the APK that was
+# refused (or never installed). An operator reading only the summary believes
+# the newly built binary passed every check. The stub's install emits the
+# refusal and its pm path answers a device path: the summary must name that
+# path, not the --apk argument.
+tested_fail=0
+stub_adb_tested() { # stub_adb_tested -> a fake adb refusing the downgrade install
+  cat > "$STUB_DIR/adb" <<'STUB'
+#!/usr/bin/env bash
+case "$*" in
+  "get-state") echo device ;;
+  "shell getprop ro.product.device") echo rolex ;;
+  "shell getprop ro.build.version.release") echo 10 ;;
+  "install -r "*)
+    printf 'Failure [INSTALL_FAILED_VERSION_DOWNGRADE]\n' >&2; exit 1 ;;
+  "shell pm path "*) printf 'package:/data/app/~~dQ9r3g==/go.ninerouter.app-xY7==/base.apk\r\n' ;;
+  "shell dumpsys package "*) printf '    versionName=2.0.0\r\n' ;;
+  "shell am start"*) exit 0 ;;
+  *"wget -q -O-"*) echo '{"status":"ok"}' ;;
+  *wget*) exit 0 ;;
+  *"ps -A"*) echo "u0_a123  1234  987 9router-go" ;;
+  *"dumpsys activity services"*) echo "ServiceRecord{... go.ninerouter.app}" ;;
+  *"dumpsys notification"*) printf 'NotificationRecord(...)\n    pkg=go.ninerouter.app\n' ;;
+  *logcat*) exit 0 ;;
+  "shell am force-stop"*) exit 0 ;;
+  *) exit 0 ;;
+esac
+STUB
+  chmod +x "$STUB_DIR/adb"
+}
+
+expect_tested() { # expect_tested LABEL OUT APK -> the summary names the device path
+  local out="$1" apk="$2"
+  case "$out" in
+    *"apk: package:/data/app/~~dQ9r3g==/go.ninerouter.app-xY7==/base.apk"*rc=0)
+      echo "the summary names the device path the checks ran against" ;;
+    *)
+      echo "run held an unexpected result:" >&2
+      printf '%s\n' "$out" >&2
+      tested_fail=1
+      return ;;
+  esac
+  case "$out" in
+    *"apk: $apk"*)
+      echo "the summary still names the APK that was not installed" >&2
+      tested_fail=1 ;;
+  esac
+}
+
+TESTED_APK_FILE="$(mktemp "${TMPDIR:-/tmp}/tested-apk.XXXXXX")"
+printf 'newer build bytes\n' > "$TESTED_APK_FILE"
+STUB_DIR="$(mktemp -d "${TMPDIR:-/tmp}/stub-tested.XXXXXX")"
+stub_adb_tested
+
+DOWNGRADE_OUT="$(PATH="$STUB_DIR:$PATH" bash "$VERIFY" --apk "$TESTED_APK_FILE" 2>&1; echo "rc=$?")"
+expect_tested "$DOWNGRADE_OUT" "$TESTED_APK_FILE"
+
+SKIP_OUT="$(PATH="$STUB_DIR:$PATH" bash "$VERIFY" --apk "$TESTED_APK_FILE" --no-install 2>&1; echo "rc=$?")"
+expect_tested "$SKIP_OUT" "$TESTED_APK_FILE"
+
+rm -rf "$STUB_DIR" "$TESTED_APK_FILE"
+
+if [ "$tested_fail" != 0 ]; then
+  echo "tested-apk summary regression" >&2
+  exit 1
+fi
+echo "the summary names the installed APK when the build was refused or skipped"
