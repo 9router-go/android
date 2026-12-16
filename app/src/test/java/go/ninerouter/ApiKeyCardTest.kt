@@ -2,6 +2,7 @@ package go.ninerouter.app
 
 import android.view.View
 import android.widget.Button
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.view.ContextThemeWrapper
@@ -466,5 +467,34 @@ class ApiKeyCardTest {
             (titleView?.text?.toString() ?: shadowOf(dialog).title?.toString()).orEmpty()
         }
         check(title.contains("Revoke this key?")) { "revoke asked \"$title\"" }
+    }
+
+    /**
+     * The copy affordance names the action, not its result.
+     *
+     * TalkBack reads an ImageView's contentDescription before any tap, so a
+     * label spelling the outcome ("Key copied") announces a copy that has not
+     * happened and answers the operator's "what does this do?" with a
+     * sentence about something it did not do. The address card's copy glyph
+     * already names the action ([R.string.action_copy]); the key row's copy
+     * names the action too. The toast keeps the result sentence — a toast is
+     * what is read after the tap.
+     */
+    @Test
+    fun `the copy affordance names the action`() {
+        val description = withHome { root, fragment ->
+            fragment.renderApiKeysForTest(
+                // Only a row whose plaintext secret is on it carries the copy
+                // affordance: a masked key has nothing to copy.
+                listOf(aKey("k1", "reseller-a").copy(key = "sk-livekey")),
+                UsageByKey.empty("24h"),
+            )
+            val row = root.findViewById<LinearLayout>(R.id.api_keys_list).getChildAt(0) as LinearLayout
+            (row.getChildAt(0) as LinearLayout).let { head ->
+                (head.getChildAt(2) as ImageView).contentDescription
+            }.toString()
+        }
+        assertEquals(themedContext().getString(R.string.api_key_copy), description)
+        assertFalse(description == themedContext().getString(R.string.api_keys_copied))
     }
 }

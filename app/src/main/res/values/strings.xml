@@ -560,6 +560,10 @@
     <string name="proxy_pools_row_ok"> · ok %1$d ms</string>
     <string name="proxy_pools_row_failed"> · failed: %1$s</string>
     <string name="api_keys_row_inactive">Inactive</string>
+    <!-- The copy affordance's label names the action; the toast below
+         reports the result, which is the only sentence read after the
+         tap. -->
+    <string name="api_key_copy">Copy key</string>
     <string name="api_keys_copied">Key copied</string>
     <string name="api_keys_created">Key created</string>
     <string name="api_keys_create_failed">The gateway did not return a key</string>
