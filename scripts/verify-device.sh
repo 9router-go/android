@@ -59,6 +59,17 @@ fi
 
 ADB=(adb)
 
+# The binary the checks below exercise is not always the APK passed in: the
+# downgrade branch continues past the refusal, and --no-install skips the
+# install entirely, so both test the package already on the device. Naming
+# the tested path in the summary is the difference between "the newly built
+# APK passed five checks" and "the installed one did" for the operator who
+# reads only the summary.
+TESTED_APK="$APK"
+installed_apk() { # installed_apk -> the device's path for $PKG, or nothing
+  "${ADB[@]}" shell pm path "$PKG" 2>/dev/null | tr -d '\r' | head -1
+}
+
 PASS=()
 FAIL=()
 check() { # check NAME  ->  runs the command group, appends to PASS/FAIL
@@ -169,13 +180,18 @@ if [ "$INSTALL" = 1 ]; then
       say "      (uninstall with \`adb uninstall $PKG\` first to test this one)"
       INSTALLED_NAME="$("${ADB[@]}" shell dumpsys package "$PKG" | sed -n 's/.*versionName=\([^ ]*\).*/\1/p' | tr -d '\r' | head -1)"
       [ -n "$INSTALLED_NAME" ] && say "      installed versionName: $INSTALLED_NAME"
+      TESTED_APK="$(installed_apk || true)"
     else
       say "install failed:" >&2
       say "$INSTALL_OUT" >&2
       exit 1
     fi
   }
+else
+  # --no-install: the checks run against whatever the device already carries.
+  TESTED_APK="$(installed_apk || true)"
 fi
+[ -n "$TESTED_APK" ] || TESTED_APK="$APK"
 
 # The crash buffer holds tombstones and Java crashes since device boot, so
 # `logcat -d -b crash` answers about history, not this run: one crash from an
@@ -294,7 +310,7 @@ fi
 say "== summary =="
 for p in "${PASS[@]:-}"; do [ -n "$p" ] && say "  ok   $p"; done
 for f in "${FAIL[@]:-}"; do [ -n "$f" ] && say "  FAIL $f"; done
-say "  apk: $APK"
+say "  apk: $TESTED_APK"
 say "  port: $PORT"
 
 # A red check is a red script: CI has no device, but a person running this does
