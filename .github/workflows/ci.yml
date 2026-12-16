@@ -37,7 +37,26 @@ jobs:
     # not squat on the runner for GitHub's 360-minute default.
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      # A tag is a name, not the bytes: actions/checkout@v7 resolves to
+      # whatever the tag points at on the day the runner fetches it, so a
+      # moved or retagged action silently changes the code that runs in the
+      # release-signing path, and the repo's only provenance is the tag string
+      # in the diff rather than the code itself. Every uses: therefore carries
+      # the full 40-char commit SHA of the release it names, with the tag as a
+      # trailing comment so the next bump is greppable - and this step answers
+      # any new uses: that does not, before the job spends its budget on it.
+      - name: Assert every action is pinned to a commit SHA
+        run: |
+          set -euo pipefail
+          BAD="$(grep -nE '^[[:space:]]*(-[[:space:]]+)?uses: ' .github/workflows/*.yml \
+                 | grep -vE '@[0-9a-f]{40}([[:space:]]|$)' || true)"
+          if [ -n "$BAD" ]; then
+            printf '%s\n' "$BAD" >&2
+            echo "every uses: must name a 40-char commit SHA, with the release tag as a trailing comment" >&2
+            exit 1
+          fi
 
       # Robolectric fetches its android runtime jar from Maven Central at test
       # *runtime*, not build time, so a Gradle dependency cache does not cover
@@ -53,7 +72,7 @@ jobs:
       - name: Cache the Robolectric Maven artifacts
         # v6, same reason as checkout/upload-artifact: the v4 line ran on
         # Node 20, which the runners force onto Node 24 and warn about.
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.m2/repository/org/robolectric
           key: robolectric-${{ runner.os }}-${{ hashFiles('app/build.gradle') }}
@@ -83,7 +102,7 @@ jobs:
         # v6: the v4 line ran on Node 20, which the runners force onto Node 24
         # and warn about on every run. `cache` and `gpg` were removed from the
         # input list in the same major, neither of which this workflow uses.
-        uses: actions/setup-java@v6
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
           distribution: temurin
           java-version: '17'
@@ -215,7 +234,7 @@ jobs:
       # v7 follows v4's Node 20 runtime being forced onto Node 24. The inputs
       # this workflow uses - name, path, if-no-files-found - are unchanged.
       - name: Upload the APK
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: app-debug
           path: app/build/outputs/apk/debug/*.apk

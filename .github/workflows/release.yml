@@ -233,11 +233,11 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.resolve.outputs.matrix) }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Set up JDK 17
         id: java
-        uses: actions/setup-java@v6
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
           distribution: temurin
           java-version: '17'
@@ -272,7 +272,7 @@ jobs:
       # re-downloads ~90 MB without the ~/.m2 step below. Both go in before
       # "Compile and test", the first step that runs Gradle here.
       - name: Cache the Robolectric Maven artifacts
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.m2/repository/org/robolectric
           key: robolectric-${{ runner.os }}-${{ hashFiles('app/build.gradle') }}
@@ -418,7 +418,7 @@ jobs:
           done
           echo "both executables are in $DST"
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: apk-${{ matrix.channel }}
           path: |
@@ -446,12 +446,12 @@ jobs:
       # and the publish job died on a release that had already been built. A
       # full checkout is not needed; the metadata it wants is a .git directory,
       # which this puts there.
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           sparse-checkout: .
           sparse-checkout-cone-mode: false
 
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: apk-${{ matrix.channel }}
           path: out
