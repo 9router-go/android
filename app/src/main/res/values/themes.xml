@@ -249,6 +249,12 @@
         <item name="android:windowIsFloating">false</item>
         <item name="android:windowBackground">@android:color/transparent</item>
         <item name="android:windowContentOverlay">@null</item>
+        <!--
+          Sheets hold text fields (dialog_plan_edit) with Save below them;
+          adjustResize keeps the save reachable when the IME opens, the mode
+          AppHostActivity declares for itself.
+        -->
+        <item name="android:windowSoftInputMode">adjustResize</item>
     </style>
     <!-- The proxy pool row's badge: the dashboard's `Badge size="sm"` — 11sp,
          tight horizontal padding, a neutral fill the fragment recolours per
