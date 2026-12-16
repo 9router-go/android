@@ -6,8 +6,10 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.view.ContextThemeWrapper
+import androidx.fragment.app.FragmentActivity
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
@@ -319,6 +321,47 @@ class SettingsLayoutTest {
         val gaps = cards.drop(1).map { (it.layoutParams as LinearLayout.LayoutParams).topMargin }
         check(gaps.distinct().size == 1) {
             "the cards carry ${gaps.distinct().size} different top gaps (${gaps.distinct()}px)"
+        }
+    }
+
+    /**
+     * The port field's action key finishes the edit.
+     *
+     * The field carried inputType=number with no imeOptions, so the
+     * keyboard's action key did nothing: focus and the keyboard stayed put
+     * until the operator found Save by hand. The action is asserted twice -
+     * as the IME flag the keyboard reads, and as the focus drop the operator
+     * actually feels when the key is pressed.
+     */
+    @Test
+    fun `the port field carries a done action`() {
+        val view = android.view.LayoutInflater.from(themedContext())
+            .inflate(R.layout.fragment_settings, null)
+        val port = view.findViewById<com.google.android.material.textfield.TextInputEditText>(
+            R.id.input_port,
+        )
+        check((port.imeOptions and android.view.inputmethod.EditorInfo.IME_ACTION_DONE) != 0) {
+            "the port field's action key has no done action to send"
+        }
+        val controller = Robolectric.buildActivity(FragmentActivity::class.java).setup()
+        try {
+            val fragment = SettingsFragment()
+            controller.get().supportFragmentManager.beginTransaction()
+                .add(android.R.id.content, fragment, "settings")
+                .commitNowAllowingStateLoss()
+            val field = controller.get().findViewById<
+                com.google.android.material.textfield.TextInputEditText
+                >(R.id.input_port)
+            field.requestFocus()
+            check(field.isFocused) {
+                "the port field took no focus, so dispatching the action proves nothing"
+            }
+            field.onEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_DONE)
+            check(!field.isFocused) {
+                "the action key left focus in the port field"
+            }
+        } finally {
+            controller.close()
         }
     }
 
