@@ -163,6 +163,13 @@ class TunnelModelConfig(context: Context) {
      * a device whose operator has been running the stock gateway already holds
      * a shortId that a buyer may have been given, and minting a second one
      * would silently invalidate it.
+     *
+     * Null means only "the gateway has no identity to inherit" — the file is
+     * absent, unreadable, or carries no shortId. A non-null id is the
+     * gateway's own even when [TunnelModel.isValid] rejects it, exactly as the
+     * gateway keeps it verbatim (`ResolveShortID` gates what an operator types,
+     * never the stored value). Never mint over a non-null read: consult
+     * [TunnelModel.isValid] only to decide how to render or reuse the id.
      */
     fun inheritedShortId(dataDir: String): String? = tunnel(dataDir)?.shortId
 
@@ -175,6 +182,12 @@ class TunnelModelConfig(context: Context) {
      * the tunnel URL the app last saw, because a URL is not an identity — it
      * rotates, and writing the rotating half into the identity file would make
      * a stale URL look like a different tunnel.
+     *
+     * Null is reserved for the genuinely absent case: no file, no parseable
+     * JSON, or no `shortId` in it. A shortId the app's own validator rejects
+     * is still returned — it is the gateway's identity, and dropping it here is
+     * what let a caller read "no tunnel" and mint a second id over a buyer's
+     * live address.
      */
     fun tunnel(dataDir: String): TunnelModel? {
         val file = File(File(dataDir, "tunnel"), "state.json")
@@ -185,7 +198,7 @@ class TunnelModelConfig(context: Context) {
                 shortId = o.optString("shortId"),
                 tunnelUrl = o.optString("tunnelUrl"),
                 rotatedAt = o.optString("rotatedAt"),
-            ).takeIf { it.shortId.isNotEmpty() && TunnelModel.isValid(it.shortId) }
+            ).takeIf { it.shortId.isNotEmpty() }
         }.getOrNull()
     }
 
