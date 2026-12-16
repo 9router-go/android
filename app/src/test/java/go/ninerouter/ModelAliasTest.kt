@@ -1,6 +1,8 @@
 package go.ninerouter.app
 
+import android.os.Looper
 import android.view.View
+import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -8,16 +10,25 @@ import androidx.appcompat.view.ContextThemeWrapper
 import com.google.android.material.button.MaterialButton
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.After
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 
 /**
  * Pins the model-alias surface: the map `GET /api/models/alias` answers, the
@@ -35,6 +46,65 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class ModelAliasTest {
+
+    private lateinit var app: android.content.Context
+    private lateinit var server: ServerSocket
+    private lateinit var executor: ExecutorService
+    private var acceptLoop = true
+
+    @Before
+    fun startServer() {
+        app = RuntimeEnvironment.getApplication()
+        executor = Executors.newSingleThreadExecutor()
+        server = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))
+        acceptLoop = true
+    }
+
+    @After
+    fun stopServer() {
+        acceptLoop = false
+        server.close()
+        executor.shutdownNow()
+        // Leave the production defaults behind: these preferences are shared
+        // with every other test class in this JVM.
+        GatewayConfig(app).apply {
+            host = GatewayConfig.DEFAULT_HOST
+            port = GatewayConfig.DEFAULT_PORT.toString()
+        }
+    }
+
+    /** Answers every request — the write and its re-read — with [reply]. */
+    private fun serve(code: Int, reply: String, sink: MutableList<String>) {
+        executor.execute {
+            while (acceptLoop) {
+                val conn = try {
+                    server.accept()
+                } catch (_: Exception) {
+                    return@execute
+                }
+                conn.use { sock ->
+                    sock.getInputStream().bufferedReader().let { reader ->
+                        while (true) {
+                            val line = reader.readLine() ?: break
+                            if (line.isEmpty()) break
+                            sink.add(line.substringBefore(" HTTP/"))
+                        }
+                    }
+                    val bytes = reply.toByteArray()
+                    sock.getOutputStream().write(
+                        ("HTTP/1.1 $code X\r\n" +
+                            "Content-Type: application/json\r\n" +
+                            "Content-Length: ${bytes.size}\r\n" +
+                            "Connection: close\r\n\r\n").toByteArray() + bytes,
+                    )
+                }
+            }
+        }
+        GatewayConfig(app).apply {
+            host = "127.0.0.1"
+            port = server.localPort.toString()
+        }
+    }
 
     /**
      * `GET /api/models/alias` answers `{"aliases":{alias:model}}`: the alias
@@ -208,6 +278,60 @@ class ModelAliasTest {
         assertTrue(alias.text.isNullOrEmpty())
         assertTrue(model.text.isNullOrEmpty())
         assertTrue(add.isEnabled)
+    }
+
+    /**
+     * The model field declares `imeOptions=actionDone`
+     * (`fragment_settings.xml`), so the keyboard's action key is the
+     * operator's way out of the field - the Add button is three rows
+     * below it. The dispatched action must send the same write the button
+     * sends: `PUT /api/models/alias` with both halves, with the card
+     * repainting from the re-read that follows it.
+     *
+     * Nothing on the base handles the action: the dispatch returns false
+     * and no request ever leaves the phone.
+     */
+    @Test
+    fun `the action key adds the pair`() = runBlocking {
+        val requests = CopyOnWriteArrayList<String>()
+        serve(200, """{"aliases":{}}""", requests)
+
+        val view = android.view.LayoutInflater.from(themedContext())
+            .inflate(R.layout.fragment_settings, null)
+        val card = view.findViewById<View>(R.id.model_alias_card)
+        check(card != null) { "the model alias card is missing from the settings layout" }
+
+        // The section's constructor is what wires the action key under test.
+        ModelAliasSection(
+            themedContext(),
+            // Main.immediate, not the Unconfined scope the render tests use:
+            // the card repaints on the thread the coroutine resumes on, and
+            // the looper the poll below idles is that thread.
+            CoroutineScope(Dispatchers.Main.immediate),
+            card,
+            DashboardApi(themedContext()),
+        )
+        val alias = card.findViewById<EditText>(R.id.model_alias_alias)
+        val model = card.findViewById<EditText>(R.id.model_alias_model)
+        alias.setText("fast")
+        model.setText("gpt-4o-mini")
+
+        // The dispatch is what the keyboard's action key sends.
+        model.onEditorAction(EditorInfo.IME_ACTION_DONE)
+
+        // The write runs on the section's own scope, so the request is polled
+        // for rather than assumed: the dispatch returns before its coroutine
+        // does.
+        val deadline = System.currentTimeMillis() + 5_000
+        val put = "PUT /api/models/alias"
+        while (requests.none { it == put } && System.currentTimeMillis() < deadline) {
+            shadowOf(Looper.getMainLooper()).idle()
+            if (requests.none { it == put }) Thread.sleep(5)
+        }
+        assertTrue(
+            "the action key never sent the alias write; requests: $requests",
+            requests.contains(put),
+        )
     }
 
     private fun themedContext() = ContextThemeWrapper(
