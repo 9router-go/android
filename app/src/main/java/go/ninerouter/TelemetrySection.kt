@@ -160,7 +160,7 @@ class TelemetrySection(
         // overload reads the device's default, and a locale that writes 42,5
         // for 42.5 rendered this row with a comma beside the US-dot figures
         // every other card on the same screen shows.
-        upsertRow(list, rssLabel, telemetry.rssBytes?.let { formatBytes(it) } ?: TELEMETRY_DASH)
+        upsertRow(list, rssLabel, telemetry.rssBytes?.let { humanBytes(it) } ?: TELEMETRY_DASH)
         upsertRow(list, cpuLabel, telemetry.cpuPercent?.let { String.format(Locale.US, "%.1f%%", it) } ?: TELEMETRY_DASH)
         upsertRow(list, pidLabel, telemetry.pid?.toString() ?: TELEMETRY_DASH)
     }
@@ -195,13 +195,6 @@ class TelemetrySection(
             setPadding(0, pad / 2, 0, pad / 2)
         }
         list.addView(row)
-    }
-
-    private fun formatBytes(bytes: Long): String {
-        val mb = bytes.toDouble() / (1024 * 1024)
-        // Locale.US, for the same reason the CPU row pins it: the default-locale
-        // overload spelled a German or French phone's RSS with a comma.
-        return if (mb < 10) String.format(Locale.US, "%.1f MB", mb) else String.format(Locale.US, "%.0f MB", mb)
     }
 
     /**

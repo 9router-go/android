@@ -2776,9 +2776,9 @@ internal fun spendLine(spend: UsageKeyRow): String =
  * A byte count in the unit an operator reads: plain bytes under a KiB, one
  * decimal below ten of a unit and none above.
  *
- * Top-level because two screens state sizes — Home's system rows and the
- * Settings database row — and a private copy per screen is how two rows end
- * up spelling the same file two ways.
+ * Top-level because three screens state sizes — Home's system rows, the
+ * Settings database row and the telemetry card — and a private copy per
+ * screen is how two rows end up spelling the same file two ways.
  */
 internal fun humanBytes(bytes: Long): String {
     if (bytes < 1024) return "$bytes B"
