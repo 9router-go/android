@@ -16,8 +16,10 @@ import org.robolectric.annotation.Config
  * switches to dark, while light keeps them at the face's own weight. Light sets no
  * `textStyle` on these styles, so night must not either.
  *
- * The night label's `regular` + `bold` is a different defect on a different style
- * and is tracked separately; this scan covers the headings only.
+ * The night label's face is the one defect the heading scan leaves out:
+ * LabelMedium sets `regular` + `bold` at night and the real `medium` face by
+ * day, so the same 12sp eyebrow reads two weights. The label test below pins
+ * that style's face and its lack of a synthetic bold.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -28,11 +30,8 @@ class NightThemeParityTest {
         val module = moduleDir()
         val night = File(module, "src/main/res/values-night/themes.xml").readText()
         val offenders = HEADINGS.mapNotNull { name ->
-            val body = Regex("""<style name="$name"[^>]*>(.*?)</style>""", RegexOption.DOT_MATCHES_ALL)
-                .find(night)
-                ?.groupValues
-                ?.get(1)
-            if (body != null && body.contains("android:textStyle")) {
+            val body = styleBody(night, name)
+            if (body.contains("android:textStyle")) {
                 "$name declares android:textStyle at night"
             } else {
                 null
@@ -44,6 +43,36 @@ class NightThemeParityTest {
             offenders.isEmpty(),
         )
     }
+
+    @Test
+    fun `night and light agree on the label face`() {
+        val module = moduleDir()
+        val night = File(module, "src/main/res/values-night/themes.xml").readText()
+        val light = File(module, "src/main/res/values/themes.xml").readText()
+
+        val nightFace = fontFace(styleBody(night, LABEL))
+        val lightFace = fontFace(styleBody(light, LABEL))
+        assertTrue(
+            "$LABEL must wear light's face ($lightFace) at night; night declares $nightFace",
+            nightFace != null && nightFace == lightFace,
+        )
+        assertTrue(
+            "$LABEL must not layer a synthetic bold on that face at night; light sets no android:textStyle",
+            !styleBody(night, LABEL).contains("android:textStyle"),
+        )
+    }
+
+    /** One style's inner XML, or empty when the style is absent. */
+    private fun styleBody(xml: String, name: String): String =
+        Regex("""<style name="$name"[^>]*>(.*?)</style>""", RegexOption.DOT_MATCHES_ALL)
+            .find(xml)
+            ?.groupValues
+            ?.get(1)
+            .orEmpty()
+
+    /** The font resource a style body points at, or null when it names none. */
+    private fun fontFace(body: String): String? =
+        Regex("""android:fontFamily">([^<]+)<""").find(body)?.groupValues?.get(1)
 
     /** The module directory, found by walking up to a res tree. */
     private fun moduleDir(): File {
@@ -62,3 +91,6 @@ private val HEADINGS = listOf(
     "TextAppearance.App.TitleMedium",
     "TextAppearance.App.TitleSmall",
 )
+
+/** The label text appearance whose face must agree across the two themes. */
+private val LABEL = "TextAppearance.App.LabelMedium"

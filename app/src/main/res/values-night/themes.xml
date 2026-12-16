@@ -121,11 +121,16 @@
         <item name="android:textSize">12sp</item>
     </style>
     <style name="TextAppearance.App.LabelMedium" parent="TextAppearance.Material3.LabelMedium">
-        <item name="android:fontFamily">@font/plus_jakarta_sans_regular</item>
+        <!--
+          `medium` (500) rather than `regular` + a synthetic bold, for the same
+          reason the button styles carry: a real face at the intended weight
+          measures what it looks like, so a label beside a semibold heading
+          lands one step lighter instead of racing it.
+        -->
+        <item name="android:fontFamily">@font/plus_jakarta_sans_medium</item>
         <item name="android:textColor">#DEC0B8</item>
         <item name="android:textSize">12sp</item>
         <item name="android:letterSpacing">0.04</item>
-        <item name="android:textStyle">bold</item>
     </style>
     <style name="TextAppearance.App.LabelSmall" parent="TextAppearance.Material3.LabelSmall">
         <item name="android:fontFamily">@font/plus_jakarta_sans_medium</item>
