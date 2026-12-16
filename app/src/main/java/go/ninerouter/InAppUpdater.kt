@@ -30,8 +30,17 @@ import java.util.concurrent.TimeUnit
  * is reported as "no update", not as an error, because a release that ships
  * only desktop binaries is a release this device legitimately cannot take.
  */
-class InAppUpdater(private val context: Context) {
+class InAppUpdater(
+    private val context: Context,
+    /**
+     * The release feed URL. Defaults to GitHub's; a seam for the test's
+     * loopback stand-in, so a stall does not have to be produced against the
+     * real feed.
+     */
+    private val releasesUrl: String = DEFAULT_RELEASES_URL,
+) {
     private val client = OkHttpClient.Builder()
+        .callTimeout(CALL_TIMEOUT_SECONDS, TimeUnit.SECONDS)
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .build()
@@ -353,7 +362,7 @@ class InAppUpdater(private val context: Context) {
 
     internal fun fetchReleases(): List<Release> {
         val request = Request.Builder()
-            .url("https://api.github.com/repos/$REPO/releases?per_page=20")
+            .url(releasesUrl)
             .header("Accept", "application/vnd.github+json")
             .build()
         client.newCall(request).execute().use { response ->
@@ -368,6 +377,22 @@ class InAppUpdater(private val context: Context) {
 
         /** The repository whose releases carry the APK. */
         const val REPO = "9router-go/android"
+
+        /** The release feed [InAppUpdater.check] reads by default. */
+        internal const val DEFAULT_RELEASES_URL =
+            "https://api.github.com/repos/$REPO/releases?per_page=20"
+
+        /**
+         * The deadline for one whole update call, read included.
+         *
+         * The read timeout bounds a single silent read, not the read as a
+         * whole: a peer that answers with headers and then trickles the body
+         * one byte at a time resets it on every byte and holds the caller —
+         * the update-check button's disabled state with it — for as long as it
+         * chooses. This is the deadline [check] cannot run past, whatever the
+         * connection does in between.
+         */
+        internal const val CALL_TIMEOUT_SECONDS = 30L
 
         /**
          * What a channel whose releases carry no APK has to offer this install.
