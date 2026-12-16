@@ -69,8 +69,34 @@ object DataDirBackup {
      */
     private const val ENTRY_CAP_FACTOR = 8
 
-    /** The copy buffer for the bounded entry copy. */
+    /**
+     * The copy buffer for the bounded entry copy. */
     private const val COPY_CHUNK = 64 * 1024
+
+    /**
+     * An [OutputStream] that drops [close]:
+     * [export] documents that the caller owns the stream, but `use` on the
+     * zip wrapper closes whatever it wraps. The guard lets the zip still be
+     * finished - the central directory written, the deflater's own buffers
+     * flushed - without the handle the activity opened being closed under it.
+     */
+    private class NotClosingOut(private val delegate: OutputStream) : OutputStream() {
+        override fun write(b: Int) = delegate.write(b)
+        override fun write(b: ByteArray, off: Int, len: Int) = delegate.write(b, off, len)
+        override fun flush() = delegate.flush()
+        override fun close() = Unit
+    }
+
+    /**
+     * An [InputStream] guard for [restore], the input side of the ownership
+     * [export] documents: the zip wrapper's close reaches the guard, not the
+     * stream the caller opened against its document Uri.
+     */
+    private class NotClosingIn(private val delegate: InputStream) : InputStream() {
+        override fun read(): Int = delegate.read()
+        override fun read(b: ByteArray, off: Int, len: Int): Int = delegate.read(b, off, len)
+        override fun close() = Unit
+    }
 
     /** The outcome of an export or restore, for the caller to report. */
     sealed interface Result {
@@ -104,7 +130,7 @@ object DataDirBackup {
         var bytes = 0L
         var files = 0
         try {
-            ZipOutputStream(out).use { zip ->
+            ZipOutputStream(NotClosingOut(out)).use { zip ->
                 DB_FILES.forEach { name ->
                     val file = File(dbDir, name)
                     if (file.isFile) {
@@ -144,7 +170,7 @@ object DataDirBackup {
             // One bound for every entry, measured once against the database
             // this restore replaces.
             val cap = entryCap(dbDir)
-            ZipInputStream(input).use { zip ->
+            ZipInputStream(NotClosingIn(input)).use { zip ->
                 var entry = zip.nextEntry
                 while (entry != null) {
                     // Only the names this class wrote. Anything else is either a
