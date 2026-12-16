@@ -4,6 +4,8 @@ import android.widget.TextView
 import androidx.fragment.app.FragmentActivity
 import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -84,5 +86,30 @@ class AboutFragmentTest {
         fragment.requireView().findViewById<TextView>(R.id.about_url_repo).performClick()
 
         controller.pause().stop().destroy()
+    }
+
+    /**
+     * The up-to-date gateway row links nowhere, so it must not ripple.
+     *
+     * The layout draws the row with `selectableItemBackground` for the tap
+     * that opens Settings, but the click listener is attached only in the
+     * hasNewer branch — so 'Gateway up to date' promised a tap that does
+     * nothing. The row carries no listener and no ripple in that state.
+     */
+    @Test
+    fun `an up-to-date row is not tappable`() {
+        val controller = Robolectric.buildActivity(FragmentActivity::class.java).setup()
+        val fragment = AboutFragment()
+        controller.get().supportFragmentManager.beginTransaction()
+            .add(android.R.id.content, fragment, "about")
+            .commitNowAllowingStateLoss()
+
+        fragment.showGatewayUpdate(
+            GatewayVersion(currentVersion = "v1.9.18", latestVersion = "v1.9.18", hasUpdate = false),
+        )
+
+        val row = fragment.requireView().findViewById<TextView>(R.id.about_gateway_update)
+        assertFalse(row.isClickable)
+        assertNull(row.background)
     }
 }

@@ -69,8 +69,10 @@
 
             <!-- Whether a newer gateway release exists, read from
                  GET /api/version. Hidden until the gateway answers: no row
-                 is the honest state for a gateway that said nothing. Tapping
-                 it goes to Settings, where the binary update itself lives. -->
+                 is the honest state for a gateway that said nothing. When it
+                 links, tapping goes to Settings, where the binary update
+                 itself lives; the ripple this background draws is cleared
+                 in the up-to-date state, which links nowhere. -->
             <TextView
                 android:id="@+id/about_gateway_update"
                 android:layout_width="match_parent"
