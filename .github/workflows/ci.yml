@@ -158,6 +158,18 @@ jobs:
       - name: Test the release tag selector
         run: bash scripts/test-release-tag-sort.sh
 
+      # The release workflow writes the signed APK and SHA256SUMS.txt at the
+      # repository root, and .gitignore's own header names what committing
+      # them costs - a 100 MB APK in a pull request, which the same comment
+      # says cannot be removed cheaply. A local release build followed by
+      # `git add -A` does exactly that, so the guard is the ignore rules
+      # themselves, and this step runs them the way the verification does:
+      # both artifacts ignored by .gitignore, no tracked file matching the
+      # patterns, and the checksum rule still root-anchored so a fixture
+      # elsewhere stays trackable.
+      - name: Test the release-artifact ignores
+        run: bash scripts/test-gitignore-release-artifacts.sh
+
       - name: Compile
         run: ./gradlew :app:compileDebugKotlin --no-daemon
 
