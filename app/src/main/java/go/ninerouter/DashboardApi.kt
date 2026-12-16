@@ -274,11 +274,19 @@ open class DashboardApi(
      * one that did not answer and one with no traffic in the window — so a
      * screen that must draw an error state rather than "no requests" reads
      * the result off the same single GET this method makes.
+     *
+     * The period rides encoded, the way `compressionUrl` and
+     * `usageStatsUrl` build theirs: a label carrying `&` or `+` survives
+     * the transport as itself, and a query parser then reads a shorter
+     * period plus a parameter nobody asked for.
      */
     suspend fun usageRequestDetailsRead(
         period: String = "24h", offset: Int = 0, limit: Int = DETAILS_LIMIT,
     ): RequestDetailsRead =
-        when (val r = api.get("/api/usage/request-details?period=$period&limit=$limit&offset=$offset")) {
+        when (
+            val r =
+            api.get("/api/usage/request-details?period=${urlEnc(period)}&limit=$limit&offset=$offset")
+        ) {
             is ApiClient.Result.Ok -> RequestDetailsRead(page = RequestDetailsPage.from(r.body), result = r)
             else -> RequestDetailsRead(page = RequestDetailsPage.empty(), result = r)
         }
