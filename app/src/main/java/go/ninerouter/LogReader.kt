@@ -61,6 +61,16 @@ object LogReader {
         // RandomAccessFile, not readLines(): the latter reads the whole file to
         // give back its lines, which is the cost this class exists to avoid.
         return java.io.RandomAccessFile(file, "r").use { raf ->
+            // The cut lands mid-line only when the byte before it is not a
+            // terminator: a cut that falls exactly after a newline starts on a
+            // complete line, and dropping that line hides an entry the
+            // operator needs to see.
+            val startsMidLine = if (from > 0L) {
+                raf.seek(from - 1)
+                raf.read() != '\n'.code
+            } else {
+                false
+            }
             raf.seek(from)
             val bytes = ByteArray((length - from).toInt())
             raf.readFully(bytes)
@@ -69,9 +79,9 @@ object LogReader {
             // to a character rather than failing the whole read.
             val text = String(bytes, Charsets.UTF_8)
             val lines = text.split('\n')
-            // Drop the first element when the read started mid-line: it is a
-            // fragment, not a line.
-            val start = if (from > 0L && lines.isNotEmpty()) 1 else 0
+            // Drop the first element only when the read started mid-line: then
+            // it is a fragment, not a line.
+            val start = if (startsMidLine && lines.isNotEmpty()) 1 else 0
             lines.drop(start).filter { it.isNotBlank() }
         }
     }

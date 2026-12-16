@@ -155,6 +155,24 @@ class LogReaderTest {
     }
 
     @Test
+    fun `a cut that lands on a line boundary keeps that line whole`() {
+        val files = dir("boundary")
+        val file = LogReader.logFile(files)
+        // The first line plus its terminator is exactly one tail window long,
+        // so a file of two windows cuts at the second line's first byte: the
+        // read starts on a complete line rather than inside one.
+        val onTheBoundary = "s".repeat(LogReader.TAIL_BYTES - 1)
+        file.writeText("f".repeat(LogReader.TAIL_BYTES - 1) + "\n" + onTheBoundary + "\n")
+
+        val lines = LogReader.tail(file)
+
+        assertTrue(
+            "the line the cut lands on must survive, tail held ${lines.size} lines",
+            lines.any { it == onTheBoundary },
+        )
+    }
+
+    @Test
     fun `a formatted line separates level from message`() {
         val files = dir("format")
         LogReader.logFile(files).writeText(
