@@ -9,6 +9,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 import org.json.JSONObject
 
 /**
@@ -75,8 +76,16 @@ class DashboardAuthClient(private val context: Context) {
          * lockout (429) that expires on its own. Carries the message, because
          * each of those has a different fix and the operator cannot tell them
          * apart from the status code.
+         *
+         * [retryAfterSeconds] is the wait the gateway named for a lockout
+         * (`Retry-After`, or the body's `retryAfter`), so a caller can draw
+         * the countdown instead of a static sentence. Null unless the
+         * gateway named one.
          */
-        data class Forbidden(val message: String) : LoginResult()
+        data class Forbidden(
+            val message: String,
+            val retryAfterSeconds: Int? = null,
+        ) : LoginResult()
 
         /** The password is wrong. Never retried automatically - see [login]. */
         data class Rejected(val message: String) : LoginResult()
@@ -196,6 +205,7 @@ class DashboardAuthClient(private val context: Context) {
                         // shows the gateway's lockout sentence instead.
                         resp.code == 403 || resp.code == 429 -> LoginResult.Forbidden(
                             message(text).ifBlank { "Rejected (HTTP ${resp.code})" },
+                            retryAfterSeconds = retryAfter(resp, text),
                         )
                         else -> LoginResult.Rejected(
                             message(text).ifBlank { "Rejected (HTTP ${resp.code})" },
@@ -223,6 +233,21 @@ class DashboardAuthClient(private val context: Context) {
             ?: json.optJSONObject("error")?.optString("message")?.ifBlank { null }
             ?: body
     }.getOrDefault(body)
+
+    /**
+     * The wait the gateway named for a lockout.
+     *
+     * The 429 answer sends it twice — the `Retry-After` header and the body's
+     * `retryAfter` — so the header is read first and the body stands in. A
+     * 403 gate names neither, and the answer is null there: no countdown is
+     * drawn for a state that expires on the operator's action instead of the
+     * clock.
+     */
+    private fun retryAfter(resp: Response, body: String): Int? =
+        resp.header("Retry-After")?.trim()?.toIntOrNull()
+            ?: runCatching { JSONObject(body).optInt("retryAfter") }
+                .getOrDefault(0)
+                .takeIf { it > 0 }
 
     private companion object {
         const val TAG = "DashboardAuthClient"

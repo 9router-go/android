@@ -9,6 +9,7 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.util.concurrent.Executors
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -59,7 +60,7 @@ class DashboardLoginLockoutTest {
     private val port: Int get() = server.localPort
 
     /** Answers one request with [code] and [reply], then keeps listening. */
-    private fun serve(code: Int, reply: String) {
+    private fun serve(code: Int, reply: String, extraHeaders: String = "") {
         executor.execute {
             while (acceptLoop) {
                 val conn = try {
@@ -74,6 +75,7 @@ class DashboardLoginLockoutTest {
                         ("HTTP/1.1 $code X\r\n" +
                             "Content-Type: application/json\r\n" +
                             "Content-Length: ${bytes.size}\r\n" +
+                            extraHeaders +
                             "Connection: close\r\n\r\n").toByteArray() + bytes,
                     )
                 }
@@ -143,6 +145,51 @@ class DashboardLoginLockoutTest {
         assertTrue(
             (result as LoginResult.Forbidden).message
                 .contains("tunnel is disabled"),
+        )
+    }
+
+    /**
+     * A lockout carries the wait the gateway named, so a caller can draw the
+     * countdown instead of a static sentence.
+     *
+     * The gateway answers the lockout with `Retry-After` and the same value in
+     * the body's `retryAfter`; dropping it leaves the login form with nothing
+     * to count down from.
+     */
+    @Test
+    fun `a lockout carries the retry-after seconds out of the answer`() = runTest {
+        serve(
+            429,
+            """{"error":"Too many failed attempts. Try again in 37s.","retryAfter":37}""",
+            extraHeaders = "Retry-After: 37\r\n",
+        )
+        GatewayConfig(org.robolectric.RuntimeEnvironment.getApplication()).port = "$port"
+        val result = withContext(Dispatchers.IO) {
+            DashboardAuthClient(org.robolectric.RuntimeEnvironment.getApplication())
+                .login("hunter2")
+        }
+        assertTrue("429 came back as $result", result is LoginResult.Forbidden)
+        assertEquals(
+            "the retry-after countdown was dropped",
+            37,
+            (result as LoginResult.Forbidden).retryAfterSeconds,
+        )
+    }
+
+    /** The body's retryAfter stands in when the header is absent. */
+    @Test
+    fun `the body retry-after stands in without the header`() = runTest {
+        serve(429, """{"error":"Too many failed attempts. Try again in 41s.","retryAfter":41}""")
+        GatewayConfig(org.robolectric.RuntimeEnvironment.getApplication()).port = "$port"
+        val result = withContext(Dispatchers.IO) {
+            DashboardAuthClient(org.robolectric.RuntimeEnvironment.getApplication())
+                .login("hunter2")
+        }
+        assertTrue("429 came back as $result", result is LoginResult.Forbidden)
+        assertEquals(
+            "the body's retryAfter was not read",
+            41,
+            (result as LoginResult.Forbidden).retryAfterSeconds,
         )
     }
 }
