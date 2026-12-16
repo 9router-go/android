@@ -51,10 +51,11 @@ jobs:
         run: |
           set -euo pipefail
           BAD="$(grep -nE '^[[:space:]]*(-[[:space:]]+)?uses: ' .github/workflows/*.yml \
-                 | grep -vE '@[0-9a-f]{40}([[:space:]]|$)' || true)"
+                 | grep -vE '@[0-9a-f]{40}([[:space:]]|$)' \
+                 | grep -vE 'uses: \./' || true)"
           if [ -n "$BAD" ]; then
             printf '%s\n' "$BAD" >&2
-            echo "every uses: must name a 40-char commit SHA, with the release tag as a trailing comment" >&2
+            echo "every remote uses: must name a 40-char commit SHA, with the release tag as a trailing comment" >&2
             exit 1
           fi
 
@@ -108,15 +109,11 @@ jobs:
           java-version: '17'
 
       # The ubuntu-latest image ships an Android SDK, so this points at it
-      # instead of bootstrapping a second one. android-actions/setup-android
-      # failed here with "Failed to find package 'tools'", which is its own
-      # bootstrap step rather than anything this repository needs.
+      # instead of bootstrapping a second one. The lookup itself lives in
+      # .github/actions/locate-sdk and the release workflow references the
+      # same action, so a runner-image move is a single-edit fix.
       - name: Locate the Android SDK
-        run: |
-          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
-          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
-          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
-          test -d "$SDK" || { echo "no Android SDK at $SDK"; exit 1; }
+        uses: ./.github/actions/locate-sdk
 
       - name: Install SDK packages
         run: |
