@@ -58,7 +58,6 @@ if [ ! -f "$APK" ]; then
 fi
 
 ADB=(adb)
-[ -n "$SERIAL" ] && ADB+=( -s "$SERIAL" )
 
 PASS=()
 FAIL=()
@@ -78,6 +77,44 @@ check() { # check NAME  ->  runs the command group, appends to PASS/FAIL
 }
 
 say() { printf '%s\n' "$*"; }
+
+# >>> device-select
+# The header requires exactly one device: a multi-device `adb` answers to the
+# wrong one, and with two attached and no serial `adb` refuses the command with
+# its own "more than one device/emulator" - text that names no serial and no
+# way out, under set -e, before the first check runs. Enumerate here instead,
+# so the script is the one that says it: one device is selected and used, more
+# than one stops the run with the list and the two ways to name one, and
+# nothing attached falls through to adb's own answer, which is the honest one
+# for that case. A serial already named - by --serial or ANDROID_SERIAL -
+# skips this entirely, exactly as before.
+select_device() { # select_device -> sets SERIAL, or exits 2 listing the devices
+  [ -n "$SERIAL" ] && return 0
+  local list devices serial state rest first="" count=0
+  # A device in any non-empty state holds the transport: adb refuses to choose
+  # between an offline one and a ready one, so both count here.
+  list="$(adb devices -l 2>/dev/null || true)"
+  while read -r serial state rest; do
+    [ -n "${serial:-}" ] || continue
+    [ "$serial" = "List" ] && continue
+    [ -n "${state:-}" ] || continue
+    devices+="  $serial  $state"$'\n'
+    [ -n "$first" ] || first="$serial"
+    count=$((count + 1))
+  done <<< "$list"
+  case "$count" in
+    0) return 0 ;;
+    1) SERIAL="$first"; return 0 ;;
+  esac
+  say "$count devices attached; name the one to test:" >&2
+  printf '%s' "$devices" >&2
+  say "  pick one: --serial SN   (or ANDROID_SERIAL=SN)" >&2
+  exit 2
+}
+# <<< device-select
+
+select_device
+[ -n "$SERIAL" ] && ADB+=( -s "$SERIAL" )
 
 # 1. The listener. The gateway binds loopback on $PORT and answers /health.
 #    DNS is broken in an adb shell (/etc/resolv.conf absent, lookups go to
