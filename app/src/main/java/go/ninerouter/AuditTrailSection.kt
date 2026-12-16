@@ -99,6 +99,12 @@ class AuditTrailSection(
         summary.text = ""
         list.removeAllViews()
         empty.visibility = View.GONE
+        // The verify line outlives the read it answered about: leaving it
+        // under a card that just failed reads a verified chain over an
+        // error, and a verify on a read that did not answer has nothing
+        // to run against.
+        verify.isEnabled = false
+        verifyResult.text = ""
     }
 
     /**

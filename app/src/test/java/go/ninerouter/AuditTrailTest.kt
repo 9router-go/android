@@ -475,4 +475,44 @@ class AuditTrailTest {
             result.text.toString().contains("audit trail is not enabled on this gateway"),
         ) { "the 503 reason: ${result.text}" }
     }
+
+    /**
+     * A failed read clears the last verify line.
+     *
+     * The verify line is painted by the verify button, which survives a
+     * re-read of the card: a "Chain verified: 1204 entries" answer left in
+     * place under a card that just failed to read reads as a verified chain
+     * over an error. renderError must reset the same fields render() does,
+     * the verify line and the button included.
+     */
+    @Test
+    fun `a failed read clears the last verify line`() {
+        val view = android.view.LayoutInflater.from(themedContext())
+            .inflate(go.ninerouter.app.R.layout.fragment_home, null)
+        val card = view.findViewById<View>(go.ninerouter.app.R.id.audit_trail_card)
+        check(card != null) { "the audit trail card is missing from the home layout" }
+
+        val section = AuditTrailSection(
+            themedContext(),
+            CoroutineScope(Dispatchers.Unconfined),
+            card,
+            DashboardApi(themedContext()),
+        )
+        val result = card.findViewById<TextView>(go.ninerouter.app.R.id.audit_trail_verify_result)
+        val verifyBtn = card.findViewById<View>(go.ninerouter.app.R.id.audit_trail_verify)
+
+        section.renderVerify(
+            ApiClient.Result.Ok(
+                JSONObject("""{"ok":true,"chains":1,"entries":1204,"breaks":[]}"""),
+            ),
+        )
+        check(result.text.toString().contains("1204 entries")) { "ok line: ${result.text}" }
+
+        section.renderError("gateway refused")
+
+        check(result.text.toString().isEmpty()) {
+            "the last verify line survives the failed read: ${result.text}"
+        }
+        check(!verifyBtn.isEnabled) { "verify stays offered on a card whose read failed" }
+    }
 }
