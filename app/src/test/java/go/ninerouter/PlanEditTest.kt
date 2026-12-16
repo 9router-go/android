@@ -1,6 +1,7 @@
 package go.ninerouter.app
 
 import android.view.View
+import android.view.WindowManager
 import android.widget.TextView
 import androidx.appcompat.view.ContextThemeWrapper
 import com.google.android.material.textfield.TextInputEditText
@@ -219,6 +220,28 @@ class PlanEditTest {
             "a corrected field must reach the save, not the stale error",
             tokens.error,
         )
+    }
+
+    /**
+     * The plan sheet resizes when the IME opens.
+     *
+     * AppTheme.Modal declared no windowSoftInputMode, so the sheet's three
+     * text fields (with Save below them) sat under the keyboard with no way
+     * to reach the save. adjustResize is the same mode AppHostActivity
+     * declares for itself.
+     */
+    @Test
+    fun `the plan sheet resizes for the keyboard`() {
+        val context = ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.AppTheme_Modal)
+        val attrs = context.obtainStyledAttributes(intArrayOf(android.R.attr.windowSoftInputMode))
+        try {
+            assertEquals(
+                WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE,
+                attrs.getInt(0, -1),
+            )
+        } finally {
+            attrs.recycle()
+        }
     }
 
     /**
