@@ -431,7 +431,10 @@
     <string name="active_config_vault_unlocked">Unlocked (plaintext)</string>
     <string name="active_config_vault_health">Credential health</string>
     <string name="active_config_vault_all_sealed">All sealed</string>
-    <string name="active_config_vault_awaiting">%1$d of %2$d awaiting sealing</string>
+    <plurals name="active_config_vault_awaiting">
+        <item quantity="one">%1$d of %2$d credential awaiting sealing</item>
+        <item quantity="other">%1$d of %2$d credentials awaiting sealing</item>
+    </plurals>
     <!-- System screen. The rows are label/value pairs; the two that come from
          the gateway are absent until it answers, so a pending row says nothing
          rather than showing a dash that reads as a zero. -->
