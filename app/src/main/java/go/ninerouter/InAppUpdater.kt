@@ -361,15 +361,39 @@ class InAppUpdater(
     }
 
     internal fun fetchReleases(): List<Release> {
-        val request = Request.Builder()
-            .url(releasesUrl)
-            .header("Accept", "application/vnd.github+json")
-            .build()
-        client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) error("releases feed HTTP ${response.code}")
-            val body = response.body?.string() ?: error("empty releases body")
-            return parseReleases(body)
+        val releases = mutableListOf<Release>()
+        var url: String? = releasesUrl
+        // The feed pages: a channel whose twenty newest releases all lack an
+        // APK still carries installable ones behind rel=next. GitHub ends the
+        // chain at its last page; the cap only bounds a peer that loops the
+        // header back at itself.
+        repeat(MAX_FEED_PAGES) {
+            val current = url ?: return releases
+            val request = Request.Builder()
+                .url(current)
+                .header("Accept", "application/vnd.github+json")
+                .build()
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) error("releases feed HTTP ${response.code}")
+                val body = response.body?.string() ?: error("empty releases body")
+                releases += parseReleases(body)
+                url = nextPageUrl(response.header("Link"))
+            }
         }
+        return releases
+    }
+
+    /**
+     * The feed's next page, taken from the `Link` response header's
+     * `rel="next"` entry, or null when the page just read was the last.
+     */
+    internal fun nextPageUrl(link: String?): String? {
+        if (link == null) return null
+        for (part in link.split(',')) {
+            if (!part.contains("rel=\"next\"")) continue
+            return NEXT_PAGE_URL.find(part)?.groupValues?.get(1)
+        }
+        return null
     }
 
     companion object {
@@ -381,6 +405,12 @@ class InAppUpdater(
         /** The release feed [InAppUpdater.check] reads by default. */
         internal const val DEFAULT_RELEASES_URL =
             "https://api.github.com/repos/$REPO/releases?per_page=20"
+
+        /** Page-fetch bound for [fetchReleases]; GitHub's real feed ends well inside it. */
+        internal const val MAX_FEED_PAGES = 10
+
+        /** The `rel="next"` entry of the feed's `Link` header. */
+        private val NEXT_PAGE_URL = Regex("""<([^>]+)>;\s*rel="next"""")
 
         /**
          * The deadline for one whole update call, read included.
