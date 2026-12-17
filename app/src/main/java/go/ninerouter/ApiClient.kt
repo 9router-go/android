@@ -3,12 +3,14 @@ package go.ninerouter.app
 import android.content.Context
 
 import java.io.IOException
+import java.net.ConnectException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody
+import okhttp3.Response
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONException
@@ -217,7 +219,7 @@ class ApiClient private constructor(
         if (!absolute) builder.applyAuth()
         val request = builder.build()
         try {
-            client.newCall(request).execute().use { resp ->
+            execute(client, request).use { resp ->
                 if (!resp.isSuccessful) return@withContext null
                 resp.body?.string()?.takeIf { it.isNotBlank() }
             }
@@ -308,7 +310,7 @@ class ApiClient private constructor(
         val tokenSent = builder.applyAuth()
         val request = builder.build()
         try {
-            client.newCall(request).execute().use { resp ->
+            execute(client, request).use { resp ->
                 val text = resp.body?.string().orEmpty()
                 when {
                     resp.isSuccessful -> parseArray(text, resp.code)
@@ -364,7 +366,7 @@ class ApiClient private constructor(
         val request = builder.build()
         val callClient = clientFor(timeoutSeconds)
         try {
-            callClient.newCall(request).execute().use { resp ->
+            execute(callClient, request).use { resp ->
                 // Read the body exactly once. OkHttp streams it: a second
                 // string() on the same response returns "", and every
                 // failure would then be reported as a bare status code
@@ -423,6 +425,50 @@ class ApiClient private constructor(
 
     private fun jsonBody(body: JSONObject): RequestBody =
         body.toString().toRequestBody(JSON_MEDIA_TYPE)
+
+    /**
+     * Executes [request] on [client], once more when nothing answered it.
+     *
+     * A restarting gateway holds the port closed between the old child's
+     * exit and the new child's bind (GatewayService stop/start in the same
+     * process), so the connect is refused — or accepted and closed before
+     * the gateway answered — and the call used to end there as
+     * [Result.Unreachable]: "the gateway did not answer" in a snackbar over
+     * a gateway that answered a moment later. A GET replays safely when
+     * nothing answered, because no operation of the gateway's ran on it; a
+     * write does not, so post/put/delete stay single-shot.
+     *
+     * Only [Request.method] "GET" retries — every read this client makes
+     * (get, getArray, getText) is a GET and every write (post, put, delete)
+     * is not. The retry is immediate, which closes the restart window only
+     * when the new child already bound; a gateway still starting is answered
+     * by the same Unreachable, one attempt later.
+     */
+    private fun execute(client: OkHttpClient, request: Request): Response {
+        try {
+            return client.newCall(request).execute()
+        } catch (e: IOException) {
+            if (request.method != "GET" || !retryable(e)) throw e
+        }
+        return client.newCall(request).execute()
+    }
+
+    /**
+     * Whether [e] means nothing answered, so a GET may be replayed.
+     *
+     * OkHttp wraps the whole connect phase — refused during the restart
+     * window, no route, or a connect timeout — in one ConnectException; an
+     * accepted-then-closed connection is a bare IOException reading a
+     * response head that never arrived. A read timeout or a canceled call
+     * is not in either class: the gateway held the request, and replaying
+     * it could double the caller's whole budget over a slow gateway that
+     * was answering.
+     */
+    private fun retryable(e: IOException): Boolean = when {
+        e is ConnectException -> true
+        e.message?.startsWith("unexpected end of stream") == true -> true
+        else -> false
+    }
 
     /**
      * Parses the 2xx body of an object route as the object the route promises.
