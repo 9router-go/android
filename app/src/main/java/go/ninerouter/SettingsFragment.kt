@@ -637,10 +637,10 @@ class SettingsFragment : Fragment() {
         }
         val wasRunning = GatewayService.isRunning()
         val config = GatewayConfig(requireContext())
-        // Port only: the host is left exactly as it was. A wildcard bind stays
-        // wildcard and a loopback bind stays loopback, so pressing Set after a
-        // port edit never silently changes who can reach the gateway - the one
-        // consequence the removed host switch used to carry with it.
+        // Port only: the stored host is a leftover from an older version and
+        // the config's own migration clears it, so pressing Set after a port
+        // edit leaves the bind the way the UI can produce it - loopback - and
+        // never re-arms a wildcard bind no screen can undo.
         config.port = portInput.text.toString().trim()
         if (wasRunning) GatewayService.restart(requireContext())
         Toast.makeText(

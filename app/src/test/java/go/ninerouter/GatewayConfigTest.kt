@@ -116,6 +116,25 @@ class GatewayConfigTest {
     }
 
     /**
+     * The migration: no screen writes the host key any more, so a value still
+     * stored is a leftover from an older version - a wildcard bind the
+     * settings card cannot show or undo. Constructing the config clears it,
+     * and both readers then answer the default loopback bind the UI does
+     * produce: the stored host reads back as [GatewayConfig.DEFAULT_HOST] and
+     * the reachability row advertises nothing.
+     */
+    @Test
+    fun `a stale host from an older version migrates back to the default`() {
+        context.getSharedPreferences("gateway_config", Context.MODE_PRIVATE)
+            .edit()
+            .putString("host", "0.0.0.0")
+            .commit()
+        val config = GatewayConfig(context)
+        assertEquals(GatewayConfig.DEFAULT_HOST, config.host)
+        assertEquals("", config.reachableFromNetwork())
+    }
+
+    /**
      * The defect: a host that is not a loopback spelling stayed in the URL,
      * and the policy then refused the cleartext call - every app-to-gateway
      * read and the WebView's first load failed over a gateway that was up and

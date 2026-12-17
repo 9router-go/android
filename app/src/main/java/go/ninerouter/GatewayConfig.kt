@@ -21,6 +21,14 @@ class GatewayConfig(context: Context) {
     private val prefs: SharedPreferences =
         context.getSharedPreferences("gateway_config", Context.MODE_PRIVATE)
 
+    init {
+        // One-time migration: no screen writes the host key any more, so any
+        // value still stored is a leftover from an older version — a wildcard
+        // bind this settings card can neither show nor undo. Clear it so the
+        // bind returns to DEFAULT_HOST. Remove this if a writer returns.
+        if (prefs.contains(KEY_HOST)) prefs.edit().remove(KEY_HOST).apply()
+    }
+
 
     /**
      * The bind address. Loopback is the default and the safe one: the network
