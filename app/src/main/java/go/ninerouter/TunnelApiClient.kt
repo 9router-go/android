@@ -213,14 +213,15 @@ open class TunnelApiClient(context: Context) {
         when (val r = api.get("api/tunnel/status")) {
             is ApiClient.Result.Ok -> TunnelStatus.from(r.body)
             is ApiClient.Result.Unauthorized -> TunnelStatus(
-                error = "The gateway no longer accepts this device's token. " +
-                    "Check that the gateway is using the data directory this app is.",
+                error = TunnelStatus.TOKEN_REJECTED,
+                failure = r,
             )
             is ApiClient.Result.Refused -> TunnelStatus(
                 error = r.message.ifBlank { "HTTP ${r.code}" },
+                failure = r,
             )
-            is ApiClient.Result.Unreachable -> TunnelStatus(error = r.reason)
-            is ApiClient.Result.Unreadable -> TunnelStatus(error = r.reason)
+            is ApiClient.Result.Unreachable -> TunnelStatus(error = r.reason, failure = r)
+            is ApiClient.Result.Unreadable -> TunnelStatus(error = r.reason, failure = r)
         }
     }
 
@@ -311,6 +312,19 @@ data class TunnelStatus(
     val previousUrl: String = "",
     val rotatedAt: String = "",
     val error: String = "",
+    /**
+     * The call that produced this status, when it was not a parsed body.
+     *
+     * Carried whole rather than re-encoded into [error]: [friendlyError]
+     * used to recover the verdict by substring-matching that string
+     * ("connect", "timed out"), which answers "the gateway did not answer
+     * in time" about a gateway that answered and refused — a 502 whose
+     * reason mentions connecting is the gateway's own words, not a
+     * connectivity guess, and waiting is not the fix it asked for. Null for
+     * a status read out of a 200 body, where there is no call outcome to
+     * carry and the gateway's own `error` field is the whole story.
+     */
+    val failure: ApiClient.Result? = null,
 ) {
     /** The address to show the operator: public if there is one, else the tunnel URL. */
     val address: String get() = publicUrl.ifBlank { tunnelUrl }
@@ -338,20 +352,48 @@ data class TunnelStatus(
      * for a login gate, and naming a login screen sends the operator to a
      * password prompt when the fix is the data-directory setting. The
      * gateway answers the question itself on a public route, so the card
-     * reads it there ([DashboardApi.requireLogin]) and this line keeps the
-     * gateway's own words.
+     * reads it there ([DashboardApi.requireLogin]).
+     *
+     * The rest of the verdict is read off [failure] the same way: the call's
+     * own outcome says whether the gateway refused, could not be reached, or
+     * answered with something unusable, and matching that out of [error]'s
+     * wording answered "did not answer in time" about a refusal that had
+     * already been given. Only a status parsed from a body — no call outcome
+     * to carry — falls back to the gateway's own words.
      */
     val friendlyError: String
         get() {
+            failure?.let { f ->
+                return when (f) {
+                    is ApiClient.Result.Unauthorized -> TOKEN_REJECTED
+                    is ApiClient.Result.Refused ->
+                        f.message.ifBlank { "HTTP ${f.code}" }
+                    is ApiClient.Result.Unreachable -> UNREACHABLE
+                    is ApiClient.Result.Unreadable -> f.reason
+                    is ApiClient.Result.Ok -> ""
+                }
+            }
             val raw = error
             if (raw.isBlank()) return ""
             if (raw.contains("connect") || raw.contains("timed out")) {
-                return "The gateway did not answer in time. It may still be starting."
+                return UNREACHABLE
             }
             return raw
         }
 
     companion object {
+        /**
+         * The stale-credential sentence: the gateway's DATA_DIR moved under
+         * the app, so the derived token no longer matches.
+         */
+        const val TOKEN_REJECTED =
+            "The gateway no longer accepts this device's token. " +
+                "Check that the gateway is using the data directory this app is."
+
+        /** Nothing answered on the port — the gateway is most likely booting. */
+        const val UNREACHABLE =
+            "The gateway did not answer in time. It may still be starting."
+
         /**
          * Reads the nested status response.
          *
