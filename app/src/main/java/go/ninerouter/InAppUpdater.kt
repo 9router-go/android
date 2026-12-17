@@ -123,7 +123,8 @@ class InAppUpdater(
                 channel = config.channel,
                 binaryOnly = binaryOnly,
                 newestOnChannel = onChannel.firstOrNull()?.tagName ?: "(none)",
-                running = GatewayBinaryStage.stagedVersion(context) ?: currentVersion,
+                current = currentVersion,
+                staged = GatewayBinaryStage.stagedVersion(context),
                 arch = GatewayBinary.assetArch() ?: "",
             )
         }
@@ -132,9 +133,13 @@ class InAppUpdater(
             // Against the staged version, not only the bundled one: after a
             // binary-only update the feed's newest `-exp.N` is not newer than
             // what is already installed, and offering it again would tell the
-            // operator to download a binary they are running.
+            // operator to download a binary they are running. The version
+            // reported is still the app's own: the staged tag names the
+            // gateway binary, a different package, and travels in its own
+            // field instead of masquerading as the APK's version.
             return@withContext UpdateCheck.UpToDate(
-                GatewayBinaryStage.stagedVersion(context) ?: currentVersion,
+                currentVersion,
+                GatewayBinaryStage.stagedVersion(context),
             )
         }
 
@@ -458,45 +463,54 @@ class InAppUpdater(
          *
          * [binaryOnly] is the newest apkless release on [channel] that ships a
          * gateway binary for any ABI, or null when none did. The decision is
-         * made on the comparison against [running] rather than on the presence
+         * made on the comparison against the staged gateway's tag ([staged])
+         * when one exists and [current] otherwise, rather than on the presence
          * of a binary, because the two answers are opposite instructions to an
          * operator: a release that is not newer than what is already running is
          * [UpdateCheck.UpToDate], while one with no binary for [arch] is a
          * release-pipeline gap they can only wait out.
+         *
+         * [current] and [staged] name two different packages — the APK and the
+         * gateway binary — so the UpToDate answer carries [current] and keeps
+         * [staged] in its own field.
          */
         internal fun resolveBinaryOnly(
             channel: String,
             binaryOnly: Release?,
             newestOnChannel: String,
-            running: String,
+            current: String,
+            staged: String?,
             arch: String,
-        ): UpdateCheck = when (binaryOnly) {
-            // Nothing on this channel carries a gateway binary either, so the
-            // channel has nothing for this install at all.
-            null -> UpdateCheck.NoApkOnThisChannel(
-                channel = channel,
-                newestOnChannel = newestOnChannel,
-            )
-            // The install is already running what the channel published. Reading
-            // this as a channel gap - which it used to - told an operator the
-            // release pipeline was broken on a gateway that was up to date.
-            else -> if (!isNewer(binaryOnly.tagName, running)) {
-                UpdateCheck.UpToDate(running)
-            } else {
-                // A newer release, so the question is whether it carries a binary
-                // this device's ABI can run. No such binary is the one genuine
-                // gap: the release shipped one, just not for here.
-                binaryOnly.gatewayBinaryAsset(arch)?.let { asset ->
-                    UpdateCheck.BinaryOnly(
-                        version = binaryOnly.tagName,
-                        downloadUrl = asset.url,
-                        sizeBytes = asset.size,
-                    )
-                } ?: UpdateCheck.NoApkOnThisChannel(
+        ): UpdateCheck {
+            val running = staged ?: current
+            return when (binaryOnly) {
+                // Nothing on this channel carries a gateway binary either, so the
+                // channel has nothing for this install at all.
+                null -> UpdateCheck.NoApkOnThisChannel(
                     channel = channel,
-                    newestOnChannel = binaryOnly.tagName,
-                    gatewayOnly = binaryOnly.tagName,
+                    newestOnChannel = newestOnChannel,
                 )
+                // The install is already running what the channel published. Reading
+                // this as a channel gap - which it used to - told an operator the
+                // release pipeline was broken on a gateway that was up to date.
+                else -> if (!isNewer(binaryOnly.tagName, running)) {
+                    UpdateCheck.UpToDate(current, staged)
+                } else {
+                    // A newer release, so the question is whether it carries a binary
+                    // this device's ABI can run. No such binary is the one genuine
+                    // gap: the release shipped one, just not for here.
+                    binaryOnly.gatewayBinaryAsset(arch)?.let { asset ->
+                        UpdateCheck.BinaryOnly(
+                            version = binaryOnly.tagName,
+                            downloadUrl = asset.url,
+                            sizeBytes = asset.size,
+                        )
+                    } ?: UpdateCheck.NoApkOnThisChannel(
+                        channel = channel,
+                        newestOnChannel = binaryOnly.tagName,
+                        gatewayOnly = binaryOnly.tagName,
+                    )
+                }
             }
         }
 
@@ -602,7 +616,23 @@ sealed class UpdateCheck {
         val checksumFailure: String? = null,
     ) : UpdateCheck()
 
-    data class UpToDate(val current: String) : UpdateCheck()
+    /**
+     * The install is current on its channel.
+     *
+     * [current] is the app package's own version - the value the caller passed
+     * to [InAppUpdater.check]. It is never the staged gateway's tag: after a
+     * binary-only update the two disagree, and naming the gateway tag here
+     * read as the app's version to the operator looking at the Settings row
+     * while the installed APK was the older one.
+     *
+     * [stagedBinary] is the staged gateway binary's tag, when one exists. It
+     * travels apart from [current] because it names a different package: the
+     * gateway binary the next start runs, not this APK.
+     */
+    data class UpToDate(
+        val current: String,
+        val stagedBinary: String? = null,
+    ) : UpdateCheck()
 
     /**
      * A newer gateway binary exists, and the release carries no APK.

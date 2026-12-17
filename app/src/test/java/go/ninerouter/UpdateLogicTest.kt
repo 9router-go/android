@@ -758,6 +758,57 @@ class UpdateLogicTest {
         assertEquals("https://x/apk", available?.downloadUrl)
     }
 
+    @Test
+    fun `an up-to-date check names the app version, not the staged binary tag`() {
+        // The scenario the issue names: after a binary-only update the staged
+        // gateway tag equals the feed's newest APK, so the check answers "up to
+        // date". The APK itself is still 1.9.17 - the staged tag belongs to the
+        // gateway binary, a different package - and `current` must report the
+        // app's version, not name the gateway tag as it.
+        val app = org.robolectric.RuntimeEnvironment.getApplication()
+        UpdateConfig(app).channel = UpdateConfig.CHANNEL_EXPERIMENTAL
+        val versionFile = GatewayBinaryStage.versionFile(app)
+        versionFile.parentFile!!.mkdirs()
+        versionFile.writeText("1.9.18-exp.3")
+
+        val feed =
+            """[{"tag_name":"v1.9.18-exp.3","assets":[{"name":"9router-go.apk","browser_download_url":"https://x/apk","size":1}]}]"""
+        val server = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))
+        val port = server.localPort
+        val serving = Thread {
+            server.use { listener ->
+                val conn = listener.accept()
+                try {
+                    drainRequest(conn)
+                    conn.getOutputStream().apply {
+                        val body = feed.toByteArray()
+                        write(
+                            ("HTTP/1.1 200 OK\r\n" +
+                                "Content-Type: application/json\r\n" +
+                                "Content-Length: ${body.size}\r\n\r\n").toByteArray(),
+                        )
+                        write(body)
+                        flush()
+                    }
+                } finally {
+                    conn.close()
+                }
+            }
+        }
+        serving.isDaemon = true
+        serving.start()
+        val result = runBlocking(Dispatchers.IO) {
+            InAppUpdater(app, "http://127.0.0.1:$port/releases?per_page=20").check("1.9.17")
+        }
+        server.close()
+
+        val upToDate = result as UpdateCheck.UpToDate
+        assertEquals("1.9.17", upToDate.current)
+        // The staged tag still travels, in its own field: it names the gateway
+        // binary the next start runs, not this package.
+        assertEquals("1.9.18-exp.3", upToDate.stagedBinary)
+    }
+
     private fun drainRequest(sock: Socket) {
         val inb = sock.getInputStream()
         val buf = StringBuilder()
