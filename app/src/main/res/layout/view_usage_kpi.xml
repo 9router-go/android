@@ -27,8 +27,7 @@
         android:layout_marginTop="4dp"
         android:fontFamily="@font/jetbrains_mono_regular"
         android:textColor="?attr/colorOnSurface"
-        android:textSize="20sp"
-        android:textStyle="bold" />
+        android:textSize="20sp" />
 
     <TextView
         android:id="@+id/kpi_sub"

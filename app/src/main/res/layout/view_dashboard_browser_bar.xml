@@ -69,5 +69,5 @@
         android:text="@string/dash_app"
         android:textColor="?attr/colorPrimary"
         android:textSize="13sp"
-        android:textStyle="bold" />
+        android:fontFamily="@font/plus_jakarta_sans_semibold" />
 </LinearLayout>
