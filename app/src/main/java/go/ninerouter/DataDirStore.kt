@@ -82,23 +82,7 @@ class DataDirStore(context: Context) {
     /** Every saved location, in the order they were added. */
     fun entries(): List<DataDirEntry> {
         val raw = prefs.getString(KEY_ENTRIES, null) ?: return emptyList()
-        return runCatching {
-            val array = JSONArray(raw)
-            (0 until array.length()).mapNotNull { i ->
-                val obj = array.optJSONObject(i) ?: return@mapNotNull null
-                DataDirEntry(
-                    id = obj.optString("id"),
-                    label = obj.optString("label"),
-                    path = obj.optString("path"),
-                    isContentUri = obj.optBoolean("contentUri"),
-                    active = obj.optBoolean("active"),
-                    // Absent for every entry saved before this field existed, and
-                    // `optLong` reports 0 rather than failing, so an old list
-                    // reads back whole instead of dropping its rows.
-                    lastUsedAt = obj.optLong("lastUsedAt"),
-                )
-            }
-        }.getOrDefault(emptyList())
+        return parse(raw) ?: emptyList()
     }
 
     /** The entry the gateway uses, or null when nothing is saved yet. */
@@ -288,6 +272,15 @@ class DataDirStore(context: Context) {
     }
 
     private fun write(list: List<DataDirEntry>) {
+        // A blob that will not parse at all reads as empty, so this write would
+        // replace the operator's whole stored list with the new one - one
+        // malformed character erasing every saved data directory. Refuse
+        // instead: the bytes stay where they were until something reads them
+        // deliberately, and every write the store would have made is refused
+        // with them. A malformed single row inside a parseable blob is a
+        // different case - it is dropped by [parse], not fatal here.
+        val raw = prefs.getString(KEY_ENTRIES, null)
+        if (raw != null && parse(raw) == null) return
         val array = JSONArray()
         list.forEach { entry ->
             array.put(
@@ -303,6 +296,33 @@ class DataDirStore(context: Context) {
         }
         prefs.edit().putString(KEY_ENTRIES, array.toString()).apply()
     }
+
+    /**
+     * Parses a stored blob, or null when it will not parse at all.
+     *
+     * A malformed single row is dropped here, not fatal: one bad entry must
+     * not take the readable ones with it. A blob that fails the whole-array
+     * parse is a different thing - it is the operator's only copy of their
+     * list, so it is reported as unreadable rather than read as empty, and
+     * [write] refuses to replace it with this read's empty interpretation.
+     */
+    private fun parse(raw: String): List<DataDirEntry>? = runCatching {
+        val array = JSONArray(raw)
+        (0 until array.length()).mapNotNull { i ->
+            val obj = array.optJSONObject(i) ?: return@mapNotNull null
+            DataDirEntry(
+                id = obj.optString("id"),
+                label = obj.optString("label"),
+                path = obj.optString("path"),
+                isContentUri = obj.optBoolean("contentUri"),
+                active = obj.optBoolean("active"),
+                // Absent for every entry saved before this field existed, and
+                // `optLong` reports 0 rather than failing, so an old list
+                // reads back whole instead of dropping its rows.
+                lastUsedAt = obj.optLong("lastUsedAt"),
+            )
+        }
+    }.getOrNull()
 
     internal companion object {
         const val KEY_ENTRIES = "entries"
