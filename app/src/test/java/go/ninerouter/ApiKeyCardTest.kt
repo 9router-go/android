@@ -9,6 +9,7 @@ import android.widget.TextView
 import androidx.appcompat.view.ContextThemeWrapper
 import go.ninerouter.app.R
 import java.io.BufferedReader
+import java.io.File
 import java.io.InputStreamReader
 import java.net.InetAddress
 import java.net.ServerSocket
@@ -425,6 +426,7 @@ class ApiKeyCardTest {
         loopbackGateway(
             mapOf("/api/keys/k1/budget" to (401 to """{"error":"login is required before exposing the gateway"}""")),
         )
+        writeTokenPair()
         try {
             val read = DashboardApi(app).apiKeyBudget("k1")
 
@@ -576,6 +578,27 @@ class ApiKeyCardTest {
      * the test did not name — the shape a gateway older than a route answers.
      * Returns the port, the answers given, and the recorded lines.
      */
+    /**
+     * Writes the CLI token pair the gateway writes while it boots.
+     *
+     * Without it a request presents no credential, so a 401 is the gateway
+     * refusing an anonymous call - not the device token going stale, which is
+     * what the budget read below is about.
+     */
+    private fun writeTokenPair() {
+        val dir = GatewayLaunch.dataDir(app)
+        File(dir, "machine-id").writeText("0123456789abcdef0123456789abcdef")
+        File(dir, "auth").mkdirs()
+        File(dir, "auth/cli-secret").writeText("a1b2c3d4e5f60718293a4b5c6d7e8f90".repeat(2))
+    }
+
+    /** Removes the pair again, so the next test starts from a gateway that has written none. */
+    private fun clearTokenPair() {
+        val dir = GatewayLaunch.dataDir(app)
+        File(dir, "machine-id").delete()
+        File(dir, "auth/cli-secret").delete()
+    }
+
     private fun loopbackGateway(
         answers: Map<String, Pair<Int, String>>,
     ): Int {
@@ -786,6 +809,7 @@ class ApiKeyCardTest {
         acceptLoop = false
         server.close()
         executor.shutdownNow()
+        clearTokenPair()
     }
 
     private val port: Int get() = server.localPort
