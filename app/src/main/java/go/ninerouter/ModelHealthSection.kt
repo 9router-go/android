@@ -45,6 +45,11 @@ class ModelHealthSection(
 
     /** Reads both routes and paints the card. */
     fun start() {
+        // Loading is painted, not assumed, the way the sibling cards
+        // (CacheSection, CompressionSection, RequestDetailsSection) do: while
+        // the two reads are in flight the card says so instead of keeping the
+        // previous rows, or the empty note, with no indication a read runs.
+        summary.text = context.getString(R.string.model_health_loading)
         scope.launch {
             val loaded = withContext(Dispatchers.IO) {
                 api.modelHealth() to api.modelBreakers()

@@ -479,6 +479,7 @@
          what the dashboard's own resilience panel states - this is a read
          surface, not a second implementation. -->
     <string name="model_health_heading">Model Health</string>
+    <string name="model_health_loading">Reading model health…</string>
     <string name="model_health_loop_on">Model health loop: on</string>
     <string name="model_health_loop_off">Model health loop: off</string>
     <string name="model_health_row_format">%1$s — %2$s</string>
