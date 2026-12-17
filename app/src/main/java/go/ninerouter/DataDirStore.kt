@@ -374,24 +374,33 @@ fun DataDirEntry.resolveDir(context: Context): File? {
  * So the entries are ordered by id first - a stable, stored property - and the
  * first claims the plain name, the next gets `#2`, and so on. Two entries with
  * the same name on the same volume can therefore never resolve to one path.
+ *
+ * Path entries take part too: a path entry under the data root resolves to the
+ * directory its last path segment names, which is the same target a content
+ * entry carrying that name resolves to. A path entry never runs this function -
+ * its resolution is fixed at `File(path)` - so it can never yield, and a
+ * content entry sharing its name must shift by one whatever the id order says.
  */
 private fun DataDirEntry.disambiguate(context: Context, name: String): String {
-    val ordered = runCatching {
-        DataDirStore(context).entries()
-            .filter { it.isContentUri }
-            .sortedBy { it.id }
-            .map { other ->
-                other.id to
-                    Uri.decode(other.path).substringAfterLast('/').substringAfterLast(':')
-                        .ifBlank { "data" }
-            }
-    }.getOrDefault(emptyList())
-    if (ordered.isEmpty()) return name
-    var suffix = 0
-    ordered.forEach { (otherId, otherName) ->
-        if (otherName == name) suffix++
-        if (otherId == id) return if (suffix <= 1) name else "$name#$suffix"
+    val entries = runCatching { DataDirStore(context).entries() }.getOrDefault(emptyList())
+    if (entries.isEmpty()) return name
+    val pathClaim = entries.any {
+        !it.isContentUri && it.path.substringAfterLast('/') == name
     }
+    var suffix = 0
+    entries
+        .filter { it.isContentUri }
+        .sortedBy { it.id }
+        .forEach { other ->
+            val otherName =
+                Uri.decode(other.path).substringAfterLast('/').substringAfterLast(':')
+                    .ifBlank { "data" }
+            if (otherName == name) suffix++
+            if (other.id == id) {
+                val effective = suffix + if (pathClaim) 1 else 0
+                return if (effective <= 1) name else "$name#$effective"
+            }
+        }
     return name
 }
 
