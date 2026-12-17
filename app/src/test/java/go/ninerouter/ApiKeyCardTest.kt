@@ -1,5 +1,6 @@
 package go.ninerouter.app
 
+import android.os.Looper
 import android.view.View
 import android.widget.Button
 import android.widget.ImageView
@@ -7,6 +8,13 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.view.ContextThemeWrapper
 import go.ninerouter.app.R
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -496,5 +504,217 @@ class ApiKeyCardTest {
         }
         assertEquals(themedContext().getString(R.string.api_key_copy), description)
         assertFalse(description == themedContext().getString(R.string.api_keys_copied))
+    }
+
+    // ── the toggle verb ────────────────────────────────────────────────
+
+    private val app get() = RuntimeEnvironment.getApplication()
+
+    /** Header/body separator built from codes, not escapes. */
+    private val CRLF = charArrayOf(13.toChar(), 10.toChar()).concatToString()
+
+    private lateinit var listenerExecutor: ExecutorService
+
+    private lateinit var listenerServer: ServerSocket
+
+    private lateinit var recordedLines: MutableList<String>
+
+    /**
+     * A loopback gateway that routes the key card's calls and records every
+     * request line with its body. The module has no mock-web-server dep, so
+     * the listener is a raw [ServerSocket] (the UsageByApiKeyReadTest shape),
+     * answering as many connections as the card makes and 404 for any path
+     * the test did not name — the shape a gateway older than a route answers.
+     * Returns the port, the answers given, and the recorded lines.
+     */
+    private fun loopbackGateway(
+        answers: Map<String, Pair<Int, String>>,
+    ): Int {
+        val server = ServerSocket(0, 8, InetAddress.getByName("127.0.0.1"))
+        listenerServer = server
+        val recorded = mutableListOf<String>()
+        recordedLines = recorded
+        listenerExecutor = Executors.newSingleThreadExecutor { r ->
+            // A name outside the `pool-*` prefix: DnsProxyPoolBoundTest counts
+            // live `pool-*` threads in the same JVM, and a lingering listener
+            // thread would read as its forwarder pool overrunning its bound.
+            Thread(r, "an107-loopback-listener").apply { isDaemon = true }
+        }
+        listenerExecutor.execute {
+            try {
+                while (true) {
+                    val conn = server.accept()
+                    conn.use { c ->
+                        var requestLine = ""
+                        var contentLength = 0
+                        BufferedReader(InputStreamReader(c.getInputStream())).let { reader ->
+                            while (true) {
+                                val line = reader.readLine() ?: break
+                                if (line.isEmpty()) break
+                                if (requestLine.isEmpty()) requestLine = line
+                                if (line.startsWith("Content-Length:", ignoreCase = true)) {
+                                    contentLength = line.substringAfter(':').trim().toInt()
+                                }
+                            }
+                            if (contentLength > 0) {
+                                val body = CharArray(contentLength)
+                                var read = 0
+                                while (read < contentLength) {
+                                    val n = reader.read(body, read, contentLength - read)
+                                    if (n < 0) break
+                                    read += n
+                                }
+                                synchronized(recorded) {
+                                    recorded.add("$requestLine|${String(body, 0, read)}")
+                                }
+                            } else {
+                                synchronized(recorded) { recorded.add("$requestLine|") }
+                            }
+                        }
+                        val path = requestLine.split(" ").getOrNull(1).orEmpty()
+                        val (code, payload) = answers[path] ?: (404 to "404 page not found")
+                        val bytes = payload.toByteArray()
+                        c.getOutputStream().apply {
+                            write(("HTTP/1.1 $code OK" + CRLF + "Content-Type: application/json" + CRLF + "Content-Length: ${bytes.size}" + CRLF + "Connection: close" + CRLF + CRLF).toByteArray())
+                            write(bytes)
+                            flush()
+                        }
+                    }
+                }
+            } catch (_: Exception) {
+                // The test hung up or shut the executor down.
+            }
+        }
+        GatewayConfig(app).apply {
+            host = "127.0.0.1"
+            port = server.localPort.toString()
+        }
+        return server.localPort
+    }
+
+    /** The loopback goes away; the gateway pin returns to the dead port. */
+    private fun stopLoopback() {
+        // Close before shutdown: accept() is not interruptible, so only the
+        // closed socket unblocks the listener thread and lets it exit.
+        listenerServer.close()
+        listenerExecutor.shutdownNow()
+        pinGatewayToDeadLoopbackPort()
+    }
+
+    /**
+     * The toggle call is a statement, not a flip: it carries the state the
+     * row was read in on the gateway's own route, `PUT /api/keys/{id}/toggle`
+     * (`internal/handlers/router_dashboard_routes.go`, `HandleToggleApiKey`).
+     * A body naming the wrong field would leave the handler reading `isActive`
+     * as absent and flipping whatever it finds server-side — an answer that
+     * cannot be asserted from the client's side without pinning the bytes.
+     */
+    @Test
+    fun `the toggle call puts the requested state on the toggle route`(): Unit = runBlocking {
+        loopbackGateway(
+            mapOf(
+                "/api/keys/k1/toggle" to (200 to """{"status":"ok","id":"k1","isActive":false}"""),
+            ),
+        )
+        try {
+            val result = DashboardApi(app).setApiKeyActive("k1", false)
+
+            assertTrue("the toggle call did not answer Ok: $result", result is ApiClient.Result.Ok)
+            val recorded = synchronized(recordedLines) { recordedLines.toList() }
+            val put = recorded.single { it.startsWith("PUT /api/keys/k1/toggle ") }
+            assertEquals("""{"isActive":false}""", put.substringAfter('|'))
+        } finally {
+            stopLoopback()
+        }
+    }
+
+    /**
+     * The verb's answer is the row itself: a key the gateway reports served
+     * is offered the disable verb, a paused one the enable verb — the action
+     * a tap will perform, spelled the way the row's state names it.
+     */
+    @Test
+    fun `the row's toggle verb names the state it will set`() {
+        withHome { root, fragment ->
+            fragment.renderApiKeysForTest(
+                listOf(aKey("live", "reseller-a"), aKey("paused", "reseller-b").copy(isActive = false)),
+                UsageByKey.empty("24h"),
+            )
+            val list = root.findViewById<LinearLayout>(R.id.api_keys_list)
+            assertEquals(
+                themedContext().getString(R.string.api_key_disable),
+                list.getChildAt(0).findViewById<Button>(R.id.api_key_toggle).text.toString(),
+            )
+            assertEquals(
+                themedContext().getString(R.string.api_key_enable),
+                list.getChildAt(1).findViewById<Button>(R.id.api_key_toggle).text.toString(),
+            )
+        }
+    }
+
+    /**
+     * A toggle that never re-reads leaves the row quoting the state the
+     * operator just changed — the one defect this card cannot show. The verb
+     * fires the write, then reads the list again and repaints from it.
+     */
+    @Test
+    fun `the toggle verb re-reads the list after the gateway answers`() {
+        val livePort = loopbackGateway(
+            mapOf(
+                "/api/keys/k1/toggle" to (200 to """{"status":"ok","id":"k1","isActive":false}"""),
+                "/api/keys" to (
+                    200 to
+                        """[{"id":"k1","name":"reseller-a","key":"","keyDisplay":"sk-****…abcd","isActive":0,"usedTokens":0,"tokenQuota":0,"usedCount":0,"createdAt":""}]"""
+                    ),
+            ),
+        )
+        try {
+            withHome { root, fragment ->
+                // The attach pinned the dead port and queued its own load
+                // reads on the main looper; drain them against the dead port
+                // first, so the only traffic the live loopback can record is
+                // the toggle's write and the re-read it triggers.
+                repeat(3) {
+                    shadowOf(Looper.getMainLooper()).idle()
+                    Thread.sleep(20)
+                }
+                GatewayConfig(app).apply {
+                    host = "127.0.0.1"
+                    port = livePort.toString()
+                }
+                fragment.renderApiKeysForTest(
+                    listOf(aKey("k1", "reseller-a")),
+                    UsageByKey.empty("24h"),
+                )
+                val list = root.findViewById<LinearLayout>(R.id.api_keys_list)
+                list.getChildAt(0).findViewById<Button>(R.id.api_key_toggle).performClick()
+                // The write lands on IO and the re-read repaints on the main
+                // looper afterwards; poll with real sleeps between idles — an
+                // idle-only loop finishes before the round trip does.
+                val enabled = themedContext().getString(R.string.api_key_enable)
+                var repainted = false
+                repeat(100) {
+                    shadowOf(Looper.getMainLooper()).idle()
+                    val label = if (list.childCount > 0) {
+                        list.getChildAt(0).findViewById<Button>(R.id.api_key_toggle).text.toString()
+                    } else ""
+                    if (label == enabled) repainted = true else Thread.sleep(50)
+                }
+                assertTrue(
+                    "the row never re-rendered from the re-read list; " +
+                        "recorded=${synchronized(recordedLines) { recordedLines.toList() }}",
+                    repainted,
+                )
+                synchronized(recordedLines) {
+                    assertTrue(
+                        "the row re-rendered without the toggle's PUT: " +
+                            synchronized(recordedLines) { recordedLines.toList() },
+                        recordedLines.any { it.startsWith("PUT /api/keys/k1/toggle ") },
+                    )
+                }
+            }
+        } finally {
+            stopLoopback()
+        }
     }
 }

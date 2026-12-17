@@ -1678,6 +1678,13 @@ class HomeFragment : Fragment() {
         verb(R.string.api_key_budget_action, R.id.api_key_budget_action, false) {
             askSetApiKeyBudget(key)
         }
+        verb(
+            if (key.isActive) R.string.api_key_disable else R.string.api_key_enable,
+            R.id.api_key_toggle,
+            false,
+        ) {
+            toggleApiKey(key)
+        }
         verb(R.string.api_key_rotate, R.id.api_key_rotate, false) {
             askRotateApiKey(key)
         }
@@ -2127,6 +2134,31 @@ class HomeFragment : Fragment() {
                 else -> Toast.makeText(
                     requireContext(),
                     R.string.api_key_budget_save_failed,
+                    Toast.LENGTH_LONG,
+                ).show()
+            }
+        }
+    }
+
+    /**
+     * Sets one key's served state and reads the list again.
+     *
+     * No confirm, unlike rotate and revoke: a toggle is undone by toggling
+     * back, and the row's verb names the state it will set so the tap is
+     * never a surprise. The list is re-read from scratch — the row the
+     * gateway returns after the write is the only authoritative one, the way
+     * every other write on this card repaints.
+     */
+    private fun toggleApiKey(key: ApiKeyEntry) {
+        val api = DashboardApi(requireContext())
+        viewLifecycleOwner.lifecycleScope.launch {
+            val result = api.setApiKeyActive(key.id, !key.isActive)
+            if (view == null) return@launch
+            when (result) {
+                is ApiClient.Result.Ok -> loadApiKeys()
+                else -> Toast.makeText(
+                    requireContext(),
+                    R.string.api_key_toggle_failed,
                     Toast.LENGTH_LONG,
                 ).show()
             }
