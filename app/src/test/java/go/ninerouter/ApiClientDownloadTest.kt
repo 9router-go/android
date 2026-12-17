@@ -2,6 +2,7 @@ package go.ninerouter.app
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import java.io.File
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.util.concurrent.ExecutorService
@@ -42,6 +43,10 @@ class ApiClientDownloadTest {
     @Before
     fun setUp() {
         app = ApplicationProvider.getApplicationContext()
+        // The 401 this class pins is the stale-token one, which only happens
+        // over a credential the gateway actually saw: the fixture writes the
+        // two files the token derives from.
+        writeTokenFiles()
     }
 
     @After
@@ -49,12 +54,23 @@ class ApiClientDownloadTest {
         acceptLoop = false
         if (::server.isInitialized) server.close()
         if (::executor.isInitialized) executor.shutdownNow()
+        val dir = GatewayLaunch.dataDir(app)
+        File(dir, "machine-id").delete()
+        File(dir, "auth").deleteRecursively()
         // Leave the production defaults behind: these preferences are shared
         // with every other test class in this JVM.
         GatewayConfig(app).apply {
             host = GatewayConfig.DEFAULT_HOST
             port = GatewayConfig.DEFAULT_PORT.toString()
         }
+    }
+
+    /** Writes the pair the gateway writes, the way [GatewayService] does. */
+    private fun writeTokenFiles() {
+        val dir = GatewayLaunch.dataDir(app)
+        File(dir, "machine-id").writeText("0123456789abcdef0123456789abcdef")
+        File(dir, "auth").mkdirs()
+        File(dir, "auth/cli-secret").writeText("a1b2c3d4e5f60718293a4b5c6d7e8f90".repeat(2))
     }
 
     /** Answers every request with [code] and [reply]; points the client at it. */
