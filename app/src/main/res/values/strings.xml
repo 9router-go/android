@@ -613,12 +613,15 @@
     <string name="api_key_revoke_message">%1$s is deleted and every caller using it is refused. This cannot be undone.</string>
     <string name="api_key_revoked">Key revoked</string>
     <string name="api_key_revoke_failed">The gateway refused the revoke</string>
-    <!-- The toggle verb names the state it will set, not the route: a served
+<!-- The toggle verb names the state it will set, not the route: a served
          key is offered Disable, a paused one Enable. It carries no confirm —
          unlike rotate and revoke, a toggle is undone by toggling back. -->
     <string name="api_key_enable">Enable</string>
     <string name="api_key_disable">Disable</string>
     <string name="api_key_toggle_failed">The gateway refused the change</string>
+    <string name="api_key_reset_quota">Reset quota</string>
+    <string name="api_key_quota_reset">Quota reset</string>
+    <string name="api_key_quota_reset_failed">The gateway refused the quota reset</string>
     <string name="api_key_budget_set_title">Monthly token budget</string>
     <string name="api_key_budget_form">Tokens per period</string>
     <string name="api_key_budget_form_hint">0 removes the token ceiling</string>

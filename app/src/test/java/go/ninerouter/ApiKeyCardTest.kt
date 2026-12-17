@@ -12,22 +12,26 @@ import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.net.InetAddress
 import java.net.ServerSocket
-import java.util.concurrent.ExecutorService
+import java.net.Socket
 import java.util.concurrent.Executors
+import java.util.concurrent.ExecutorService
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Test
+import org.junit.Before
 import org.junit.runner.RunWith
+import org.junit.Test
+import org.robolectric.android.controller.ActivityController
+import org.robolectric.annotation.Config
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
-import org.robolectric.Shadows.shadowOf
-import org.robolectric.android.controller.ActivityController
-import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowAlertDialog
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowToast
 
 /**
  * The API-key card's finish: the budget read, the key entry, the per-row
@@ -717,4 +721,188 @@ class ApiKeyCardTest {
             stopLoopback()
         }
     }
+
+    // ── the reset-quota verb ───────────────────────────────────────────
+
+    private lateinit var server: ServerSocket
+    private lateinit var executor: java.util.concurrent.ExecutorService
+    private var acceptLoop = true
+    private val requests = mutableListOf<String>()
+
+    @Before
+    fun startServer() {
+        executor = Executors.newSingleThreadExecutor()
+        server = ServerSocket(0, 8, InetAddress.getByName("127.0.0.1"))
+        acceptLoop = true
+    }
+
+    @After
+    fun stopServer() {
+        acceptLoop = false
+        server.close()
+        executor.shutdownNow()
+    }
+
+    private val port: Int get() = server.localPort
+
+    /**
+     * Answers by request line: the reset route with [resetReply], the list
+     * re-read with [keysReply], everything else `{}`. Every request line is
+     * recorded, so the POST path is asserted against what actually
+     * travelled, not against what a builder would produce.
+     */
+    private fun serve(keysReply: String, resetReply: Pair<Int, String>) {
+        executor.execute {
+            while (acceptLoop) {
+                val conn = try {
+                    server.accept()
+                } catch (_: Exception) {
+                    return@execute
+                }
+                conn.use { sock ->
+                    val head = StringBuilder()
+                    val inb = sock.getInputStream()
+                    while (!head.contains("\r\n\r\n")) {
+                        val c = inb.read()
+                        if (c < 0) break
+                        head.append(c.toChar())
+                    }
+                    val line = head.lineSequence().firstOrNull().orEmpty()
+                    synchronized(requests) { requests.add(line) }
+                    val path = line.split(" ").getOrNull(1).orEmpty()
+                    val (code, body) = when {
+                        path.contains("reset-quota") -> resetReply
+                        path.endsWith("/api/keys") -> 200 to keysReply
+                        else -> 200 to "{}"
+                    }
+                    val bytes = body.toByteArray()
+                    sock.getOutputStream().write(
+                        ("HTTP/1.1 $code X\r\n" +
+                            "Content-Type: application/json\r\n" +
+                            "Content-Length: ${bytes.size}\r\n" +
+                            "Connection: close\r\n\r\n").toByteArray() + bytes,
+                    )
+                }
+            }
+        }
+    }
+
+    /** Points the app's gateway config at the loopback server. */
+    private fun pinToServer() {
+        val app = RuntimeEnvironment.getApplication()
+        GatewayConfig(app).host = "127.0.0.1"
+        GatewayConfig(app).port = "$port"
+    }
+
+    /** The first row's name, or "" while a render has emptied the list. */
+    private fun firstRowName(root: View): String {
+        val list = root.findViewById<LinearLayout>(R.id.api_keys_list)
+        if (list.childCount == 0) return ""
+        val row = list.getChildAt(0) as LinearLayout
+        val head = row.getChildAt(0) as LinearLayout
+        return ((head.getChildAt(0) as LinearLayout).getChildAt(0) as TextView)
+            .text.toString()
+    }
+
+    /**
+     * The row carries the reset-quota verb beside its three siblings: a spent
+     * tokenQuota is visible on the card, so the verb that lifts it has to be
+     * visible on the same row — not reachable only from the dashboard.
+     */
+    @Test
+    fun `a key row carries the reset-quota verb`() {
+        withHome { root, fragment ->
+            fragment.renderApiKeysForTest(
+                listOf(aKey("ok", "reseller-a"), aKey("cap", "reseller-b")),
+                UsageByKey.empty("24h"),
+            )
+            val list = root.findViewById<LinearLayout>(R.id.api_keys_list)
+            assertEquals(2, list.childCount)
+            (0 until list.childCount).forEach { index ->
+                val button = checkNotNull(
+                    list.getChildAt(index).findViewById<Button>(R.id.api_key_reset_quota),
+                ) { "row $index is missing its reset-quota affordance" }
+                assertEquals(
+                    themedContext().getString(R.string.api_key_reset_quota),
+                    button.text.toString(),
+                )
+            }
+        }
+    }
+
+    /**
+     * Tapping the verb POSTs the gateway's own reset route and re-renders the
+     * row from the list re-read. The POST path is pinned through a live
+     * loopback gateway: a verb that reached for `/api/keys/{id}` (the revoke
+     * shape) would answer 200 over DELETE and look like a working button.
+     */
+    @Test
+    fun `tapping reset quota posts the reset and re-renders from the re-read`() {
+        serve(
+            keysReply = """[{"id":"k1","name":"after","key":"","keyDisplay":"sk-****…abcd","isActive":1}]""",
+            resetReply = 200 to """{"success":true}""",
+        )
+        withHome { root, fragment ->
+            pinToServer()
+            fragment.renderApiKeysForTest(
+                listOf(aKey("k1", "before")),
+                UsageByKey.empty("24h"),
+            )
+            root.findViewById<LinearLayout>(R.id.api_keys_list).getChildAt(0)
+                .findViewById<Button>(R.id.api_key_reset_quota)
+                .performClick()
+
+            fun saw(line: String) = synchronized(requests) {
+                requests.any { it.startsWith(line) }
+            }
+            repeat(1000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                if (saw("POST /api/keys/k1/reset-quota") && firstRowName(root) == "after") {
+                    return@repeat
+                }
+                Thread.sleep(10)
+            }
+            check(saw("POST /api/keys/k1/reset-quota")) {
+                "the reset POST never travelled (saw ${synchronized(requests) { requests.toList() }})"
+            }
+            assertEquals("after", firstRowName(root))
+        }
+    }
+
+    /**
+     * A refusal paints the gateway's own reason. Resetting a quota is gated
+     * by policy the app cannot see, so a generic "refused" line would leave
+     * the operator guessing which rule fired — the sentence the gateway
+     * wrote is the one worth reading.
+     */
+    @Test
+    fun `a refused reset paints the gateway's reason`() {
+        serve(
+            keysReply = """[]""",
+            resetReply = 403 to """{"error":"quota reset is not allowed for a hashed key"}""",
+        )
+        withHome { root, fragment ->
+            pinToServer()
+            fragment.renderApiKeysForTest(
+                listOf(aKey("k1", "reseller-a")),
+                UsageByKey.empty("24h"),
+            )
+            root.findViewById<LinearLayout>(R.id.api_keys_list).getChildAt(0)
+                .findViewById<Button>(R.id.api_key_reset_quota)
+                .performClick()
+
+            fun reasonShown() = ShadowToast.getTextOfLatestToast()?.toString()
+                ?.contains("not allowed") == true
+            repeat(1000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                if (reasonShown()) return@repeat
+                Thread.sleep(10)
+            }
+            check(reasonShown()) {
+                "the gateway's reason never reached the operator " +
+                    "(latest toast: ${ShadowToast.getTextOfLatestToast()})"
+            }
+        }
+    }
 }
+
