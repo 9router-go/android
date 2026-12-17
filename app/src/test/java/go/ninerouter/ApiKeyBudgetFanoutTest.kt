@@ -2,6 +2,7 @@ package go.ninerouter.app
 
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -38,6 +39,9 @@ class ApiKeyBudgetFanoutTest {
         note = "",
     )
 
+    private fun read(id: String) =
+        ApiKeyBudgetRead(budget(id), ApiClient.Result.Ok(JSONObject()))
+
     @Test
     fun `three keys issue exactly three concurrent reads and one map`() = runBlocking {
         var reads = 0
@@ -52,12 +56,12 @@ class ApiKeyBudgetFanoutTest {
             }
             // A read that answers at the speed of a real round trip.
             delay(150)
-            budget(id)
+            read(id)
         }
 
         assertEquals(3, reads)
         assertEquals(3, result.size)
-        assertEquals(listOf("k1", "k2", "k3"), ids.map { result[it]?.id })
+        assertEquals(listOf("k1", "k2", "k3"), ids.map { result[it]?.budget?.id })
     }
 
     @Test
@@ -66,11 +70,11 @@ class ApiKeyBudgetFanoutTest {
         // Sequentially the three are ~3x the one; fired together they are about
         // 1x. The ratio, not a wall-clock bound, is what keeps this honest on a
         // loaded machine.
-        val one = measure { HomeFragment().loadBudgets(listOf("only")) { delay(100); budget("only") } }
+        val one = measure { HomeFragment().loadBudgets(listOf("only")) { delay(100); read("only") } }
         val three = measure {
             HomeFragment().loadBudgets(listOf("k1", "k2", "k3")) { id ->
                 delay(100)
-                budget(id)
+                read(id)
             }
         }
 
@@ -81,9 +85,12 @@ class ApiKeyBudgetFanoutTest {
     }
 
     @Test
-    fun `an id whose read answers null stays null in the map`() = runBlocking {
-        val result = HomeFragment().loadBudgets(listOf("gone")) { null }
-        assertNull(result["gone"])
+    fun `an id whose read answers no budget carries why it answered none`() = runBlocking {
+        val result = HomeFragment().loadBudgets(listOf("gone")) {
+            ApiKeyBudgetRead(null, ApiClient.Result.Unauthorized)
+        }
+        assertNull(result["gone"]?.budget)
+        assertTrue(result["gone"]?.result is ApiClient.Result.Unauthorized)
     }
 
     private fun measure(body: suspend () -> Unit): Long {

@@ -588,6 +588,13 @@
          the read is still in flight, or it failed. -->
     <string name="api_key_budget_loading">Checking budget…</string>
     <string name="api_key_budget_unreadable">Budget unreadable</string>
+    <!-- The budget line for a read that answered no budget. Two refusals an
+         operator can act on get the gateway's own words: the device's CLI
+         token was refused (the gateway's DATA_DIR changed under the app), and
+         a key the gateway does not know. Every other failure stays plain
+         "Budget unreadable". -->
+    <string name="api_key_budget_unauthorized">Budget unreadable: the gateway rejected this device\'s token</string>
+    <string name="api_key_budget_refused">Budget unreadable: %1$s</string>
     <!-- The per-key spend line when the usage read itself failed. A 404 (a
          gateway older than the route) is the only failure that reads as "no
          spend", so this names an unanswered question rather than a zero. -->
