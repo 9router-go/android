@@ -489,6 +489,7 @@
     </plurals>
     <string name="model_health_retry_in">retry in %1$ds</string>
     <string name="model_health_empty">No breaker has tripped. Every model is serving.</string>
+    <string name="model_health_error">Could not read the breakers: %1$s</string>
     <string name="model_health_reset">Close breaker</string>
     <string name="model_health_reset_all">Close all breakers</string>
     <string name="model_health_reset_done">Breaker closed</string>

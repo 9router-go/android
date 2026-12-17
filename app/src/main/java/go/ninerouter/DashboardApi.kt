@@ -789,12 +789,15 @@ open class DashboardApi(
      * back" — cooling and disabled rows first, which is the order the gateway
      * already sorts by: an operator opening this panel is looking for what is
      * refusing to work now, and a healthy model must not push that off the top.
+     *
+     * The raw [ApiClient.Result] is handed back rather than an `emptyList` on
+     * failure: the two answers are opposites — a gateway with no breakers and
+     * a gateway that refused (a stale token reads exactly like a clean
+     * registry) — so the caller has to be able to tell them apart, and only
+     * the result carries the gateway's own reason.
      */
-    suspend fun modelBreakers(): List<ModelBreakerRow> =
-        when (val r = api.get("/api/model-breakers")) {
-            is ApiClient.Result.Ok -> ModelBreakerRow.listFrom(r.body.optJSONArray("models"))
-            else -> emptyList()
-        }
+    open suspend fun modelBreakers(): ApiClient.Result =
+        api.get("/api/model-breakers")
 
     /**
      * Closes every model breaker.

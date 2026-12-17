@@ -251,6 +251,99 @@ class ModelHealthSectionTest {
     }
 
     /**
+     * A gateway that refuses the breaker read must not read as a clean one.
+     *
+     * [DashboardApi.modelBreakers] used to map every failure to `emptyList`,
+     * so a 500 (a stale token reads the same way) painted the healthy empty
+     * state - "no breaker has tripped" over a gateway that never answered.
+     * The card must show the gateway's refusal instead.
+     */
+    @Test
+    fun `a refused breaker read is not reported as an empty registry`() {
+        serve(
+            mapOf(
+                "/api/models/health" to Pair(200, """{"config":{"enabled":true},"failures":{}}"""),
+                "/api/model-breakers" to Pair(500, """{"error":"token expired"}"""),
+            ),
+        )
+
+        val view = android.view.LayoutInflater.from(themedContext())
+            .inflate(R.layout.fragment_home, null)
+        val card = view.findViewById<View>(R.id.model_health_card)
+        check(card != null) { "the model health card is missing from the home layout" }
+
+        val scope = CoroutineScope(
+            SupervisorJob() + Dispatchers.Unconfined +
+                CoroutineExceptionHandler { _, _ -> },
+        )
+        val section = ModelHealthSection(
+            themedContext(),
+            scope,
+            card,
+            DashboardApi(themedContext()),
+        )
+        section.start()
+
+        // Poll until the read has landed: on the fixed code the error line is
+        // up, and on the old code the healthy empty state is.
+        val empty = card.findViewById<TextView>(R.id.model_health_empty)
+        repeat(100) {
+            if (empty.visibility != View.VISIBLE) return@repeat
+            Thread.sleep(50)
+        }
+        check(empty.visibility != View.VISIBLE) {
+            "a refused read painted the healthy empty state: ${empty.text}"
+        }
+        val resetAll = card.findViewById<View>(R.id.model_health_reset_all)
+        check(resetAll.visibility == View.GONE) { "a refused read offers no reset" }
+        val summary = card.findViewById<TextView>(R.id.model_health_summary)
+        val error = errorTextOf(card)
+        check("token expired" in error) {
+            "the gateway's own reason must be named; error line read \"$error\", summary \"${
+            summary.text
+            }\""
+        }
+    }
+
+    private fun errorTextOf(card: View): String =
+        card.findViewById<TextView>(R.id.model_health_error)?.text?.toString().orEmpty()
+
+    /**
+     * Answers every request from [routes]: a status code per path, with the
+     * health route answered a working loop so only the breaker read's answer
+     * is under test.
+     */
+    private fun serve(routes: Map<String, Pair<Int, String>>) {
+        executor.execute {
+            while (acceptLoop) {
+                val conn = try {
+                    server.accept()
+                } catch (_: Exception) {
+                    return@execute
+                }
+                conn.use { sock ->
+                    val reader = sock.getInputStream().bufferedReader()
+                    val requestLine = reader.readLine() ?: ""
+                    while (true) if (reader.readLine().isNullOrEmpty()) break
+                    val path = requestLine.split(" ").getOrNull(1).orEmpty()
+                    val (code, body) = routes.entries.firstOrNull { path.startsWith(it.key) }
+                        ?.value ?: Pair(200, "{}")
+                    sock.getOutputStream().write(
+                        ("HTTP/1.1 $code X\r\n" +
+                            "Content-Type: application/json\r\n" +
+                            "Content-Length: ${body.toByteArray().size}\r\n" +
+                            "Connection: close\r\n\r\n").toByteArray() + body.toByteArray(),
+                    )
+                }
+            }
+        }
+        GatewayConfig(app).apply {
+            host = "127.0.0.1"
+            port = server.localPort.toString()
+        }
+    }
+
+    /**
      * Answers every request with a stall first, so start()'s read is verifiably
      * in flight when the test looks at the summary. Routes per path: the health
      * read gets an enabled loop, the breakers read an empty list.

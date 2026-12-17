@@ -38,6 +38,7 @@ class ModelHealthSection(
     private val summary: TextView = card.findViewById(R.id.model_health_summary)
     private val list: LinearLayout = card.findViewById(R.id.model_health_list)
     private val empty: TextView = card.findViewById(R.id.model_health_empty)
+    private val error: TextView = card.findViewById(R.id.model_health_error)
     private val resetAll: MaterialButton = card.findViewById(R.id.model_health_reset_all)
 
     /** True while a reset is in flight, so a second tap cannot double-write. */
@@ -54,7 +55,13 @@ class ModelHealthSection(
             val loaded = withContext(Dispatchers.IO) {
                 api.modelHealth() to api.modelBreakers()
             }
-            render(loaded.first, loaded.second)
+            when (val r = loaded.second) {
+                is ApiClient.Result.Ok -> render(
+                    loaded.first,
+                    ModelBreakerRow.listFrom(r.body.optJSONArray("models")),
+                )
+                else -> renderError(reasonOf(r))
+            }
         }
     }
 
@@ -63,9 +70,10 @@ class ModelHealthSection(
      *
      * Internal and synchronous so a test can drive the same rows the network
      * path drives, with a fixture instead of a gateway - the same split
-     * [DashboardSettingsSection.showForTest] exists for.
+     * [ModelAliasSection.render] exists for.
      */
     internal fun render(health: ModelHealth, rows: List<ModelBreakerRow>) {
+        error.visibility = View.GONE
         summary.text = context.getString(
             if (health.enabled) R.string.model_health_loop_on else R.string.model_health_loop_off,
         )
@@ -76,6 +84,24 @@ class ModelHealthSection(
         rows.forEach { row ->
             list.addView(rowView(row, failures = failureCount(health, row)))
         }
+    }
+
+    /**
+     * Shows the gateway's own reason the breaker read did not answer, in place
+     * of the rows.
+     *
+     * The rows are cleared and the empty note hides with them: an empty row
+     * list painted over a gateway that never answered reads as "no model is
+     * held back", which is the opposite of what happened. The
+     * [ModelAliasSection.renderError] pattern - the sibling card that answers
+     * the same question about a different route.
+     */
+    internal fun renderError(reason: String) {
+        error.text = context.getString(R.string.model_health_error, reason)
+        error.visibility = View.VISIBLE
+        list.removeAllViews()
+        empty.visibility = View.GONE
+        resetAll.visibility = View.GONE
     }
 
     companion object {
