@@ -657,7 +657,6 @@
     <item quantity="one">%1$d request</item>
     <item quantity="other">%1$d requests</item>
 </plurals>
-<string name="request_details_ms">%1$s ms</string>
 <string name="request_details_tokens">%1$s in · %2$s out</string>
 <string name="request_details_cost">$%1$s</string>
 <string name="request_details_loop">loop warning</string>
