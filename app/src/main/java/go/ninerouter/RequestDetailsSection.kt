@@ -42,6 +42,9 @@ class RequestDetailsSection(
     private val retry: MaterialButton = card.findViewById(R.id.request_details_retry)
     private val count: TextView = card.findViewById(R.id.request_details_count)
 
+    /** The row set last drawn, so a re-read does not re-inflate identical rows. */
+    private var lastPaintedSignature: String? = null
+
     /** Reads the newest page and paints the card. */
     fun start() {
         loading.visibility = View.VISIBLE
@@ -84,6 +87,15 @@ class RequestDetailsSection(
                     context.resources.getQuantityString(R.plurals.request_details_count_all, page.rows.size, page.rows.size)
                 }
         }
+        // Called from onResume on every return to the tab, so the row set is
+        // compared before rebuilding: removeAllViews on every read would throw
+        // away and re-inflate twenty rows for a page that rarely changes - the
+        // same guard the address card's lastAddressSignature applies. A failed
+        // read always repaints, and resets the signature, so an error state is
+        // never mistaken for a painted page.
+        val signature = page.rows.joinToString("|") { "${it.id}|${meta(it)}" }
+        if (answered && signature == lastPaintedSignature) return
+        lastPaintedSignature = if (answered) signature else null
         list.removeAllViews()
         page.rows.forEach { list.addView(rowView(it)) }
     }
