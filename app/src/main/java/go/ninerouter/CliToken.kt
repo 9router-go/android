@@ -46,9 +46,11 @@ class CliToken(private val context: Context) {
      * Empty means the gateway has not booted far enough to have its files read,
      * which is a state the caller has to be able to represent - a screen that
      * rendered "unauthorized" on a gateway that is still starting would be
-     * blaming the operator for a race. The directory itself always resolves,
-     * including before the operator has picked one, so an empty result is only
-     * ever a missing credential file and never a missing configuration.
+     * blaming the operator for a race. The directory itself always resolves -
+     * to the app-private fallback before the operator has picked one, and to
+     * the chosen entry's own folder even when that folder cannot be created -
+     * so an empty result is only ever a missing credential file and never a
+     * missing configuration.
      */
     fun token(): String = token(DataDirStore(context).effectiveDir(context))
 

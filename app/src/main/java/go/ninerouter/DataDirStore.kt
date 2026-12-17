@@ -108,15 +108,32 @@ class DataDirStore(context: Context) {
      * The directory the gateway is actually using, resolved the same way
      * [GatewayService] resolves it.
      *
-     * The fallback is the app-private folder, not null: on the first launch
-     * nothing is saved yet, the gateway has already created its credential
-     * files under `filesDir/data`, and a caller that resolved to null would
-     * read an empty token from a gateway that is running fine. Every screen
-     * that derives the CLI token needs this answer, so it lives here rather
-     * than being repeated at each call site.
+     * Two states answer differently. When nothing is active - the first launch,
+     * or the operator's explicit return to the app-private folder - the
+     * fallback is the right answer: on the first launch the gateway has already
+     * created its credential files under `filesDir/data`, and a caller that
+     * resolved to null would read an empty token from a gateway that is running
+     * fine. But an entry the store still lists as active is not that state:
+     * answering the fallback for it would silently re-point the gateway, its
+     * token and every screen at a directory the list does not show as active.
+     * So the entry's own folder comes back instead - unresolvable, which is
+     * what makes the callers' existing failure paths (a start that cannot
+     * chdir, a migration that cannot read `from`, an export that finds no
+     * database) report it, the way switchLocation already reports an
+     * unreachable destination. Every screen that derives the CLI token needs
+     * this answer, so it lives here rather than being repeated at each call
+     * site.
      */
-    fun effectiveDir(context: Context): File =
-        active()?.resolveDir(context) ?: fallbackDir(context.filesDir)
+    fun effectiveDir(context: Context): File {
+        val active = active() ?: return fallbackDir(context.filesDir)
+        return active.resolveDir(context)
+            ?: active.intendedDir(context)
+            // The entry names no folder at all (no external storage to resolve
+            // a content-URI entry into): the default is the only representable
+            // answer left, and a fresh directory a gateway could start in is
+            // worse than the old silence.
+            ?: fallbackDir(context.filesDir)
+    }
 
     fun add(
         label: String,
@@ -338,11 +355,20 @@ private fun canonicalPathOf(path: String): String =
  * when nothing usable can be resolved, and the caller shows that rather than
  * starting a gateway that fails on its first database open.
  */
-fun DataDirEntry.resolveDir(context: Context): File? {
-    if (!isContentUri) {
-        val file = File(path)
-        return file.takeIf { it.isDirectory || it.mkdirs() }
-    }
+fun DataDirEntry.resolveDir(context: Context): File? =
+    intendedDir(context)?.takeIf { it.isDirectory || it.mkdirs() }
+
+/**
+ * The folder [resolveDir] would create for this entry, without touching disk.
+ *
+ * Extracted from [resolveDir] so [DataDirStore.effectiveDir] can name the
+ * folder an entry points at even when creating it fails: an entry whose folder
+ * cannot be resolved still names one, and the store answers with that folder
+ * rather than silently substituting the default. Null only when the entry
+ * names nothing - a content-URI entry with no external storage at all.
+ */
+internal fun DataDirEntry.intendedDir(context: Context): File? {
+    if (!isContentUri) return File(path)
     // The picked tree's display name is the last path segment of the document
     // id; keeping it preserves the operator's label in a location the child
     // process can actually reach.
@@ -355,8 +381,7 @@ fun DataDirEntry.resolveDir(context: Context): File? {
         // so the mapping is not a hidden one.
         .let { disambiguate(context, it) }
     val external = context.getExternalFilesDir(null) ?: return null
-    val target = File(external, name)
-    return target.takeIf { it.isDirectory || target.mkdirs() }
+    return File(external, name)
 }
 
 /**

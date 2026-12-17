@@ -2,6 +2,7 @@ package go.ninerouter.app
 
 import android.content.Context
 
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -387,5 +388,35 @@ class DataDirStoreTest {
 
         assertEquals(active.id, store.active()?.id)
         assertEquals("still exactly one active", 1, store.entries().count { it.active })
+    }
+
+    /**
+     * An entry the store cannot resolve is not "nothing chosen yet".
+     *
+     * The fallback to the app-private folder is the right answer only when no
+     * entry holds the active mark. A path sitting under a regular file cannot
+     * be created (`mkdirs` fails), and answering the default there re-points
+     * the gateway, its token and every screen at a folder the list does not
+     * show as active - silently. The entry's own folder is the answer instead,
+     * so the callers' existing failure paths report the unreachability.
+     */
+    @Test
+    fun `an unresolvable active entry reports its own folder rather than the default`() {
+        val context = RuntimeEnvironment.getApplication()
+        // A regular file where the entry's parent directory would be: mkdirs
+        // cannot create a directory under a file, so the entry never resolves.
+        val blocker = File(context.cacheDir, "an098-blocker").apply { writeText("not a directory") }
+        val unreachable = File(blocker, "data")
+        val store = DataDirStore(context)
+        store.add(label = "sd", path = unreachable.absolutePath, isContentUri = false)
+        assertTrue("fixture: the new entry is the active one", store.entries().single().active)
+
+        val resolved = store.effectiveDir(context)
+
+        assertEquals("the unreachable folder is reported, not the default", unreachable, resolved)
+        assertFalse(
+            "the default must not be silently substituted",
+            resolved == DataDirStore.fallbackDir(context.filesDir),
+        )
     }
 }
