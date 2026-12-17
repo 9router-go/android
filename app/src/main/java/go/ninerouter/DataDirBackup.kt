@@ -45,6 +45,12 @@ object DataDirBackup {
     /** The fixed-size header every SQLite database carries in its first page. */
     private const val HEADER_SIZE = 100
 
+    /** The 32-byte header every SQLite write-ahead log opens with. */
+    private const val WAL_HEADER_SIZE = 32
+
+    /** The 24-byte header in front of every frame a WAL carries. */
+    private const val WAL_FRAME_HEADER_SIZE = 24
+
     /**
      * How many bytes an entry that declares no size may write when there is
      * no live database to measure against - and the floor when there is one.
@@ -206,8 +212,17 @@ object DataDirBackup {
             // truncated export, a zero-length entry - has to leave the live
             // one alone, and the name-or-magic checks swapped all three in.
             val restoredDb = File(staging, "data.sqlite")
-            if (moved == 0 || !restoredDb.isFile || !restoredDb.isDatabase()) {
+            val dbPageSize = if (moved > 0 && restoredDb.isFile) restoredDb.databasePageSize() else null
+            if (dbPageSize == null) {
                 throw IOException("that file is not a 9router database backup")
+            }
+            // The -wal rides beside the database and is what the gateway
+            // replays over it on open: a WAL that is not a WAL - another file
+            // renamed in, or one cut mid-frame - would take the live frames
+            // it held with it. The same refusal, before the swap.
+            val restoredWal = File(staging, "data.sqlite-wal")
+            if (restoredWal.isFile && !restoredWal.isPlausibleWal(dbPageSize)) {
+                throw IOException("the archive's -wal is not a write-ahead log for this database")
             }
             // The live database is replaced wholesale, sidecars included: leaving
             // an old WAL behind would apply yesterday's pages on top of the
@@ -249,8 +264,8 @@ object DataDirBackup {
     }
 
     /**
-     * True when this file is a self-consistent SQLite database, not just a
-     * file that opens with the magic.
+     * The page size of the self-consistent SQLite database this file carries,
+     * or null when it is not one.
      *
      * The magic read proved the first 16 bytes and nothing else: a download
      * that stopped after the first page, or a copy truncated on the way out
@@ -260,8 +275,8 @@ object DataDirBackup {
      * page-size × page-count bytes when those counts are valid, and
      * page-aligned when they are not.
      */
-    private fun File.isDatabase(): Boolean {
-        if (!beginsWith(SQLITE_MAGIC)) return false
+    private fun File.databasePageSize(): Int? {
+        if (!beginsWith(SQLITE_MAGIC)) return null
         val header = ByteArray(HEADER_SIZE)
         var read = 0
         inputStream().use { input ->
@@ -271,19 +286,54 @@ object DataDirBackup {
                 read += n
             }
         }
-        if (read < HEADER_SIZE) return false
+        if (read < HEADER_SIZE) return null
         val pageSize = be16(header, 16).let { if (it == 1) 65536 else it }
-        if (pageSize < 512 || pageSize > 65536 || pageSize and (pageSize - 1) != 0) return false
+        if (pageSize < 512 || pageSize > 65536 || pageSize and (pageSize - 1) != 0) return null
         val pageCount = be32(header, 28)
         return if (be32(header, 24) == be32(header, 92) && pageCount > 0) {
             // The change counter matches version-valid-for, so the in-header
             // size is authoritative: a file shorter than it is truncated.
-            length() == pageSize * pageCount
+            if (length() == pageSize * pageCount) pageSize else null
         } else {
             // Legacy header, the count is not maintained: page alignment is
             // all that can be asked of it.
-            length() >= pageSize && length() % pageSize == 0L
+            if (length() >= pageSize && length() % pageSize == 0L) pageSize else null
         }
+    }
+
+    /**
+     * True when this file is a plausible write-ahead log for a database whose
+     * pages are [dbPageSize] bytes.
+     *
+     * [restore] held the archive's `data.sqlite` to a header read while the
+     * `-wal` beside it was copied through unvalidated: any file renamed
+     * `data.sqlite-wal`, or a log cut mid-frame, swapped in with the
+     * database, and the gateway opened the pair against a log it cannot
+     * apply - silently losing every frame the real log held. The checks are
+     * the ones the WAL format guarantees about itself and nothing more: the
+     * magic (0x377f0682/83, a pair that differs only in checksum byte
+     * order), a page size that is a power of two matching the database's
+     * own, and a length that is the header plus a whole number of frames.
+     * An empty WAL is a checkpointed one and has nothing to apply.
+     */
+    private fun File.isPlausibleWal(dbPageSize: Int): Boolean {
+        if (length() == 0L) return true
+        val header = ByteArray(WAL_HEADER_SIZE)
+        var read = 0
+        inputStream().use { input ->
+            while (read < WAL_HEADER_SIZE) {
+                val n = input.read(header, read, WAL_HEADER_SIZE - read)
+                if (n < 0) break
+                read += n
+            }
+        }
+        if (read < WAL_HEADER_SIZE) return false
+        val magic = be32(header, 0)
+        if (magic != 0x377F0682L && magic != 0x377F0683L) return false
+        val pageSize = be32(header, 8)
+        if (pageSize < 512 || pageSize > 65536 || pageSize and (pageSize - 1) != 0L) return false
+        if (pageSize != dbPageSize.toLong()) return false
+        return (length() - WAL_HEADER_SIZE) % (WAL_FRAME_HEADER_SIZE + pageSize) == 0L
     }
 
     /**
