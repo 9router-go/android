@@ -474,6 +474,74 @@ class CacheEntriesTest {
     }
 
     /**
+     * A re-read that throws must not take the card's only verb with it.
+     *
+     * [DashboardApi.cacheEntries] answers a `Result` for every transport
+     * failure, but a client whose read itself throws — the crash path the
+     * api's own doc hands to screens — escapes [CacheSection.start]'s
+     * coroutine: neither [CacheSection.render] nor [CacheSection.renderError]
+     * runs, and the invalidate button the write disabled stays dead for the
+     * rest of the visit. The delete's write answers through the real client
+     * (unreachable, a `Result`), so the throw lands exactly where a live
+     * gateway's re-read crash would.
+     */
+    @Test
+    fun `a throwing re-read leaves the verb usable`() = runBlocking {
+        val view = android.view.LayoutInflater.from(themedContext())
+            .inflate(R.layout.fragment_home, null)
+        val card = view.findViewById<View>(R.id.cache_card)
+        check(card != null) { "the cache card is missing from the home layout" }
+        val section = CacheSection(
+            themedContext(),
+            // Main.immediate, as in the refused re-read above: the write's
+            // toast and the verb's fate land on the looper the poll idles.
+            CoroutineScope(Dispatchers.Main.immediate),
+            card,
+            ThrowingEntriesApi(themedContext()),
+        )
+        val entry = CacheEntry(
+            id = "e1",
+            signature = "sig-1",
+            model = "claude-sonnet-4",
+            hitCount = 7,
+            tokensSaved = 4200,
+            createdAt = "2026-12-01T10:00:00Z",
+            expiresAt = "2026-12-02T10:00:00Z",
+        )
+
+        section.deleteForTest(entry)
+
+        // The write's toast lands before its re-read throws, so the verb's
+        // fate is polled for rather than assumed: only then is the write
+        // coroutine complete and the crash delivered.
+        val invalidate = card.findViewById<MaterialButton>(R.id.cache_invalidate)
+        val deadline = System.currentTimeMillis() + 5_000
+        while (org.robolectric.shadows.ShadowToast.getTextOfLatestToast() == null &&
+            System.currentTimeMillis() < deadline
+        ) {
+            shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(5)
+        }
+        check(org.robolectric.shadows.ShadowToast.getTextOfLatestToast() != null) {
+            "the write itself must have reported before the re-read crashed"
+        }
+        val deadline2 = System.currentTimeMillis() + 5_000
+        while (!invalidate.isEnabled && System.currentTimeMillis() < deadline2) {
+            shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(5)
+        }
+        check(invalidate.isEnabled) {
+            "a throwing re-read must leave the invalidate verb usable"
+        }
+    }
+
+    /** An api whose entries read throws - the crash the write path must survive. */
+    private class ThrowingEntriesApi(context: android.content.Context) : DashboardApi(context) {
+        override suspend fun cacheEntries(page: Int, limit: Int, model: String?): ApiClient.Result =
+            throw IllegalStateException("the re-read blew up")
+    }
+
+    /**
      * A tap of Invalidate with an empty model box is answered, not ignored.
      *
      * The gateway itself refuses a blank invalidate with

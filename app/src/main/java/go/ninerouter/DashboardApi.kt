@@ -29,9 +29,9 @@ internal enum class HeadroomAction { START, STOP, RESTART }
  * the same file, and the screen that uses it. Do not add a method to
  * [ApiClient] — that class is the transport, not the vocabulary.
  *
- * The class and its two reset methods are `open` so a test can hand a screen
- * an api whose reset throws — the crash path the caller's busy flag must
- * survive.
+ * The class and its reset and cache-entries methods are `open` so a test can
+ * hand a screen an api whose read or reset throws — the crash path the
+ * caller's busy flag must survive.
  */
 open class DashboardApi(
     private val api: ApiClient,
@@ -334,7 +334,7 @@ open class DashboardApi(
      * `h.getSemanticCache()` falls back to a disabled cache when the wiring is
      * absent, so an empty answer is the honest render, not an error.
      */
-    suspend fun cacheEntries(
+    open suspend fun cacheEntries(
         page: Int = 1,
         limit: Int = CACHE_ENTRIES_LIMIT,
         model: String? = null,
