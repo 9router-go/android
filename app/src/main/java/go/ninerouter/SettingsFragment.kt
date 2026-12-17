@@ -859,7 +859,15 @@ class SettingsFragment : Fragment() {
             checkUpdateButton.isEnabled = true
             when (result) {
                 is UpdateCheck.UpToDate ->
-                    updateStatus.text = getString(R.string.update_up_to_date, current)
+                    // The row reports the app's version from the check result,
+                    // never the staged gateway's tag: that names a different
+                    // package, and after a binary-only update it is the one
+                    // thing an operator must not read as the app's version.
+                    updateStatus.text = if (result.stagedBinary != null) {
+                        getString(R.string.update_binary_staged, result.stagedBinary)
+                    } else {
+                        getString(R.string.update_up_to_date, result.current)
+                    }
                 is UpdateCheck.NoApkOnThisChannel ->
                     updateStatus.text = if (result.gatewayOnly != null) {
                         getString(

@@ -45,7 +45,8 @@ class BinaryOnlyResolveTest {
                 channel = UpdateConfig.CHANNEL_STABLE,
                 binaryOnly = arm64,
                 newestOnChannel = "1.9.16",
-                running = "1.9.16",
+                current = "1.9.16",
+                staged = null,
                 arch = "arm64",
             ),
         )
@@ -60,7 +61,8 @@ class BinaryOnlyResolveTest {
                 channel = UpdateConfig.CHANNEL_STABLE,
                 binaryOnly = arm64,
                 newestOnChannel = "1.9.16",
-                running = "1.9.17",
+                current = "1.9.17",
+                staged = null,
                 arch = "arm64",
             ),
         )
@@ -73,7 +75,8 @@ class BinaryOnlyResolveTest {
             channel = UpdateConfig.CHANNEL_STABLE,
             binaryOnly = arm64,
             newestOnChannel = "1.9.16",
-            running = "1.9.15",
+            current = "1.9.15",
+            staged = null,
             arch = "arm64",
         )
         assertEquals(
@@ -97,7 +100,8 @@ class BinaryOnlyResolveTest {
             channel = UpdateConfig.CHANNEL_STABLE,
             binaryOnly = amd64Only,
             newestOnChannel = "1.9.16",
-            running = "1.9.15",
+            current = "1.9.15",
+            staged = null,
             arch = "arm64",
         )
         assertTrue(result is UpdateCheck.NoApkOnThisChannel)
@@ -113,7 +117,8 @@ class BinaryOnlyResolveTest {
             channel = UpdateConfig.CHANNEL_STABLE,
             binaryOnly = null,
             newestOnChannel = "1.9.15",
-            running = "1.9.16",
+            current = "1.9.16",
+            staged = null,
             arch = "arm64",
         )
         assertTrue(result is UpdateCheck.NoApkOnThisChannel)
