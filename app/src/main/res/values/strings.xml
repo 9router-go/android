@@ -497,7 +497,10 @@
          aggregate /api/cache, which cannot say which cached prompt is stale.
          hit_count/tokens_saved are snake_case on that route alone. -->
     <string name="cache_heading">Cache Entries</string>
-    <string name="cache_summary_page">%1$d of %2$d entries · %3$d tokens saved</string>
+    <plurals name="cache_summary_page">
+        <item quantity="one">%1$d of %2$d entry · %3$d tokens saved</item>
+        <item quantity="other">%1$d of %2$d entries · %3$d tokens saved</item>
+    </plurals>
     <plurals name="cache_summary">
         <item quantity="one">%1$d entry · %2$d tokens saved</item>
         <item quantity="other">%1$d entries · %2$d tokens saved</item>

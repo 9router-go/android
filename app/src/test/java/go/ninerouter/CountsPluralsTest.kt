@@ -123,4 +123,16 @@ class CountsPluralsTest {
             res.getQuantityString(R.plurals.data_dir_filter_count, 3, 2, 3),
         )
     }
+
+    @Test
+    fun `the cache page counter has both quantities`() {
+        assertEquals(
+            "1 of 5 entry · 42 tokens saved",
+            res.getQuantityString(R.plurals.cache_summary_page, 1, 1, 5, 42),
+        )
+        assertEquals(
+            "2 of 5 entries · 42 tokens saved",
+            res.getQuantityString(R.plurals.cache_summary_page, 2, 2, 5, 42),
+        )
+    }
 }
