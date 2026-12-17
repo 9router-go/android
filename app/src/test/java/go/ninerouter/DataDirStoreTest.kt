@@ -11,7 +11,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
-import java.io.File
 
 /**
  * Pins the two behaviours that decide whether an operator can use one location.
@@ -377,6 +376,22 @@ class DataDirStoreTest {
         // The row is stored against the directory it resolves to, so a later
         // dedupe sees the same spelling the gateway runs against.
         assertEquals(real.canonicalPath, store.entries().single().path)
+    }
+
+    @Test
+    fun `a write over a corrupt entries blob is refused so the blob survives`() {
+        // A read that cannot parse the blob at all answers empty, so the next
+        // write would persist that empty interpretation over the operator's
+        // only copy of their list - one malformed character erasing every
+        // saved data directory. The write is refused instead, and the bytes
+        // stay exactly where they were.
+        val context = RuntimeEnvironment.getApplication()
+        val prefs = context.getSharedPreferences("data_dir_store", Context.MODE_PRIVATE)
+        prefs.edit().putString("entries", "{not json").commit()
+
+        DataDirStore(context).add(label = "after", path = "/tmp/after", isContentUri = false)
+
+        assertEquals("{not json", prefs.getString("entries", null))
     }
 
     @Test
