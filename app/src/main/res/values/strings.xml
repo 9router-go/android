@@ -482,6 +482,7 @@
     <string name="model_health_loading">Reading model health…</string>
     <string name="model_health_loop_on">Model health loop: on</string>
     <string name="model_health_loop_off">Model health loop: off</string>
+    <string name="model_health_error">Could not read model health: %1$s</string>
     <string name="model_health_row_format">%1$s — %2$s</string>
     <plurals name="model_health_failures">
         <item quantity="one">%1$d failure</item>
@@ -489,7 +490,6 @@
     </plurals>
     <string name="model_health_retry_in">retry in %1$ds</string>
     <string name="model_health_empty">No breaker has tripped. Every model is serving.</string>
-    <string name="model_health_error">Could not read the breakers: %1$s</string>
     <string name="model_health_reset">Close breaker</string>
     <string name="model_health_reset_all">Close all breakers</string>
     <string name="model_health_reset_done">Breaker closed</string>

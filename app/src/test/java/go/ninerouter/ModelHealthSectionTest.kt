@@ -398,4 +398,68 @@ class ModelHealthSectionTest {
             throw IllegalStateException("reset exploded")
         }
     }
+
+    /**
+     * A refused health read is not a verdict that the loop is off.
+     *
+     * [DashboardApi.modelHealth] used to answer every failure with
+     * `ModelHealth.empty()` - `enabled = false` - and this card had no branch
+     * for a read that did not answer, so a 401 painted "Model health loop:"
+     * "off" over an empty list that read as "no breaker has tripped": two
+     * claims the gateway never made. The read now carries its own result and
+     * the card paints the gateway's reason instead.
+     */
+    @Test
+    fun `a refused health read is not a verdict that the loop is off`() {
+        serve(
+            mapOf(
+                "/api/models/health" to Pair(401, """{"error":"unauthorized"}"""),
+                "/api/model-breakers" to Pair(200, """{"models":[]}"""),
+            ),
+        )
+
+        val view = android.view.LayoutInflater.from(themedContext())
+            .inflate(R.layout.fragment_home, null)
+        val card = view.findViewById<View>(R.id.model_health_card)
+        check(card != null) { "the model health card is missing from the home layout" }
+        val summary = card.findViewById<TextView>(R.id.model_health_summary)
+        val error = card.findViewById<TextView>(R.id.model_health_error)
+        val empty = card.findViewById<TextView>(R.id.model_health_empty)
+        val resetAll = card.findViewById<View>(R.id.model_health_reset_all)
+
+        // A swallowing handler: the refused read must settle into the error
+        // line rather than throw into a racing uncaught exception.
+        val scope = CoroutineScope(
+            SupervisorJob() + Dispatchers.Unconfined +
+                CoroutineExceptionHandler { _, _ -> },
+        )
+        val section = ModelHealthSection(
+            themedContext(),
+            scope,
+            card,
+            DashboardApi(themedContext()),
+        )
+        section.start()
+
+        var painted = false
+        repeat(100) {
+            if (error.visibility == View.VISIBLE) {
+                painted = true
+                return@repeat
+            }
+            Thread.sleep(50)
+        }
+        assertTrue("a refused read must paint an error line", painted)
+
+        // The gateway's own reason, not this app's guess at one: a 401 arrives
+        // as Result.Unauthorized, which reasonOf names.
+        assertEquals(
+            themedContext().getString(R.string.model_health_error, "unauthorized"),
+            error.text.toString(),
+        )
+        // Both claims are gone: no "loop: off", and no "no breaker has tripped".
+        assertEquals("", summary.text.toString())
+        assertEquals(View.GONE, empty.visibility)
+        assertEquals(View.GONE, resetAll.visibility)
+    }
 }

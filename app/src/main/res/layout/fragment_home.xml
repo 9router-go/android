@@ -1353,9 +1353,10 @@
                     android:textAppearance="?attr/textAppearanceBodySmall"
                     android:textColor="?attr/colorOnSurfaceVariant" />
 
-                <!-- The gateway's own reason the breaker read did not answer.
-                     Shown instead of the rows, because an empty row list over
-                     a gateway that refused reads as "nothing is held back". -->
+                <!-- The gateway's own reason a read did not answer. Shown
+                     instead of the rows, because an empty row list or a blank
+                     card over a gateway that refused reads as "nothing is
+                     held back" or "the loop is off". -->
                 <TextView
                     android:id="@+id/model_health_error"
                     android:layout_width="match_parent"

@@ -36,9 +36,9 @@ class ModelHealthSection(
     private val api: DashboardApi = DashboardApi(context),
 ) {
     private val summary: TextView = card.findViewById(R.id.model_health_summary)
+    private val error: TextView = card.findViewById(R.id.model_health_error)
     private val list: LinearLayout = card.findViewById(R.id.model_health_list)
     private val empty: TextView = card.findViewById(R.id.model_health_empty)
-    private val error: TextView = card.findViewById(R.id.model_health_error)
     private val resetAll: MaterialButton = card.findViewById(R.id.model_health_reset_all)
 
     /** True while a reset is in flight, so a second tap cannot double-write. */
@@ -50,17 +50,25 @@ class ModelHealthSection(
         // (CacheSection, CompressionSection, RequestDetailsSection) do: while
         // the two reads are in flight the card says so instead of keeping the
         // previous rows, or the empty note, with no indication a read runs.
+        error.visibility = View.GONE
         summary.text = context.getString(R.string.model_health_loading)
         scope.launch {
             val loaded = withContext(Dispatchers.IO) {
                 api.modelHealth() to api.modelBreakers()
             }
-            when (val r = loaded.second) {
-                is ApiClient.Result.Ok -> render(
-                    loaded.first,
-                    ModelBreakerRow.listFrom(r.body.optJSONArray("models")),
-                )
-                else -> renderError(reasonOf(r))
+            // Both reads answer as themselves, so a refusal leaves the card
+            // saying so instead of answering "the loop is off, no model is
+            // failing" - two claims a gateway that never answered did not
+            // make.
+            when (val h = loaded.first) {
+                is ApiClient.Result.Ok -> when (val r = loaded.second) {
+                    is ApiClient.Result.Ok -> render(
+                        ModelHealth.from(h.body),
+                        ModelBreakerRow.listFrom(r.body.optJSONArray("models")),
+                    )
+                    else -> renderError(reasonOf(r))
+                }
+                else -> renderError(reasonOf(h))
             }
         }
     }
@@ -87,18 +95,20 @@ class ModelHealthSection(
     }
 
     /**
-     * Shows the gateway's own reason the breaker read did not answer, in place
-     * of the rows.
+     * Shows the gateway's own reason either read did not answer, in place of
+     * the rows.
      *
-     * The rows are cleared and the empty note hides with them: an empty row
-     * list painted over a gateway that never answered reads as "no model is
-     * held back", which is the opposite of what happened. The
-     * [ModelAliasSection.renderError] pattern - the sibling card that answers
-     * the same question about a different route.
+     * The rows, the summary and the empty note all go with it: no row this
+     * card never read is painted, and a blank card beside the reason cannot
+     * read as "the loop is off" or "no breaker has tripped" - claims a
+     * gateway that never answered did not make. This is [ModelAliasSection]'s
+     * renderError pattern, applied to the two claims [render] makes about the
+     * loop and the breakers.
      */
     internal fun renderError(reason: String) {
         error.text = context.getString(R.string.model_health_error, reason)
         error.visibility = View.VISIBLE
+        summary.text = ""
         list.removeAllViews()
         empty.visibility = View.GONE
         resetAll.visibility = View.GONE
