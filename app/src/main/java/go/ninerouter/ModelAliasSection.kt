@@ -102,14 +102,16 @@ class ModelAliasSection(
         rows.forEach { row -> list.addView(rowView(row)) }
     }
 
-    /** Shows the gateway's own reason the read did not answer. */
+    /**
+     * Shows the gateway's own reason the read did not answer, beside the rows
+     * already painted: a write that succeeded and then failed its re-read
+     * leaves the map it just changed on screen, so the operator sees the
+     * state they acted on - and only the summary blanks.
+     */
     internal fun renderError(reason: String) {
         error.text = context.getString(R.string.model_alias_error, reason)
         error.visibility = View.VISIBLE
         summary.text = ""
-        rows = emptyList()
-        list.removeAllViews()
-        empty.visibility = View.GONE
     }
 
     /** One pair: the alias a client sends, the model it resolves to, its remove. */

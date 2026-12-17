@@ -263,6 +263,39 @@ class ModelAliasTest {
         }
     }
 
+    /**
+     * A write that succeeded over a gateway whose re-read then failed must
+     * not blank the card: `add` and `remove` paint the status line and call
+     * `start()`, whose failure branch is [ModelAliasSection.renderError] -
+     * the rows the operator just acted on are the state that must survive
+     * it, with the reason beside them.
+     */
+    @Test
+    fun `a failed re-read keeps the rows the write produced`() {
+        val view = android.view.LayoutInflater.from(themedContext())
+            .inflate(R.layout.fragment_settings, null)
+        val card = view.findViewById<View>(R.id.model_alias_card)
+        check(card != null) { "the model alias card is missing from the settings layout" }
+
+        val section = ModelAliasSection(
+            themedContext(),
+            CoroutineScope(Dispatchers.Unconfined),
+            card,
+            DashboardApi(themedContext()),
+        )
+        section.render(
+            modelAliasRows(
+                JSONObject("""{"aliases":{"fast":"gpt-4o-mini","house":"claude-sonnet-4-5"}}"""),
+            ),
+        )
+        section.renderError("unauthorized")
+
+        val list = card.findViewById<LinearLayout>(R.id.model_alias_list)
+        check(list.childCount == 2) { "a failed re-read keeps the rows; got ${list.childCount}" }
+        val error = card.findViewById<TextView>(R.id.model_alias_error)
+        check(error.visibility == View.VISIBLE) { "a refused re-read must say so" }
+    }
+
     /** Both write controls exist and start enabled: the guard disables them, it does not hide them. */
     @Test
     fun `the add field and button are the card's write pair`() {
