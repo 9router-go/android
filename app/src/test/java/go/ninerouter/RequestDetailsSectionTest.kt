@@ -328,4 +328,27 @@ class RequestDetailsSectionTest {
         check(meta.contains("1,200 in · 300 out")) { "row tokens: $meta" }
         check(meta.contains("40 tokens saved")) { "saved badge: $meta" }
     }
+
+    /**
+     * onResume re-reads on every return to the tab, and a page that has not
+     * changed must not be rebuilt: the rows the card already painted stay the
+     * rows it shows, the way the address card's lastAddressSignature guards
+     * its rows. Proven by identity — a rebuild inflates fresh row views, so
+     * the children after the second render would be new instances.
+     */
+    @Test
+    fun `an unchanged page is not rebuilt`() {
+        val page = RequestDetailsPage.from(envelope())
+        val card = card()
+        val section = section(card, {})
+        section.render(page)
+        val list = card.findViewById<LinearLayout>(R.id.request_details_list)
+        val painted = (0 until list.childCount).map { list.getChildAt(it) }
+        check(painted.isNotEmpty()) { "the first render must paint rows" }
+
+        section.render(page)
+        check((0 until list.childCount).map { list.getChildAt(it) } == painted) {
+            "an unchanged page was rebuilt: the rows on screen are new views"
+        }
+    }
 }
