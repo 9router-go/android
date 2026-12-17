@@ -10,6 +10,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import java.io.File
 
 /**
  * Pins the two behaviours that decide whether an operator can use one location.
@@ -350,6 +351,33 @@ class DataDirStoreTest {
      * filesDir/data, the next start read a different DATA_DIR, and every
      * screen answered 401 against a machine-id the app regenerated.
      */
+    @Test
+    fun `two spellings of one directory through a symlink stay one row`() {
+        // /sdcard/9router and /storage/emulated/0/9router are one directory on
+        // a device - /sdcard is a symlink to /storage/emulated/0 - so the store
+        // must not keep a row per spelling: both resolveDir answers name one
+        // database, and a migration warning between them names a move that
+        // cannot happen. A temp tree with a symlinked alias stands in for the
+        // device's /sdcard -> /storage/emulated/0 link.
+        val root = java.nio.file.Files.createTempDirectory("datadir").toFile()
+        val real = File(root, "storage/emulated/0/9router").apply { mkdirs() }
+        java.nio.file.Files.createSymbolicLink(
+            File(root, "sdcard").toPath(),
+            java.nio.file.Paths.get("storage", "emulated", "0"),
+        )
+
+        val store = store()
+        store.add(label = "via sdcard", path = File(root, "sdcard/9router").path, isContentUri = false)
+
+        val again = store.add(label = "via storage", path = real.path, isContentUri = false)
+
+        assertEquals(1, store.entries().size)
+        assertEquals(store.entries().single().id, again.id)
+        // The row is stored against the directory it resolves to, so a later
+        // dedupe sees the same spelling the gateway runs against.
+        assertEquals(real.canonicalPath, store.entries().single().path)
+    }
+
     @Test
     fun `setActive with an unknown id leaves the active entry active`() {
         val store = store()
