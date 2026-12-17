@@ -144,8 +144,9 @@ class TelemetrySection(
      * The three rows are replaced in place rather than the list being
      * cleared, because the caller adds static rows below them (the binary's
      * own version, the SQLite engine, the ABI) and a `removeAllViews` here
-     * would delete those on every poll. The rows are found by their label,
-     * so a caller that never added them gets three new rows.
+     * would delete those on every poll. The rows are found by their label's
+     * resource id, stored as the row's tag, so a caller that never added
+     * them gets three new rows.
      *
      * A null value is a dash, never a zero - see the class doc.
      */
@@ -166,19 +167,20 @@ class TelemetrySection(
     }
 
     /**
-     * Replaces the row carrying [label]'s text, or appends one.
+     * Replaces the row tagged with [label]'s resource id, or appends one.
      *
-     * The row is identified by its label because it is the only stable part
-     * of it: the value changes every second, and a row identified by index
-     * would silently paint the wrong number the moment a static row is added
-     * or removed above it.
+     * The row is identified by the tag [addRow] stored on it, not by its
+     * text: the value changes every second, a row identified by index would
+     * silently paint the wrong number the moment a static row is added or
+     * removed above it, and a text-prefix match would overwrite a caller's
+     * static row whose text merely begins with a label ("PID file: …").
      */
     private fun upsertRow(list: LinearLayout, label: Int, value: String) {
         val context = list.context
         val text = context.getString(R.string.system_row_format, context.getString(label), value)
         for (i in 0 until list.childCount) {
             val child = list.getChildAt(i)
-            if (child is TextView && child.text?.startsWith(context.getString(label)) == true) {
+            if (child is TextView && child.tag == label) {
                 child.text = text
                 return
             }
@@ -190,6 +192,7 @@ class TelemetrySection(
         val context = list.context
         val row = TextView(context).apply {
             text = context.getString(R.string.system_row_format, context.getString(label), value)
+            tag = label
             setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodyMedium)
             val pad = (12 * context.resources.displayMetrics.density).toInt()
             setPadding(0, pad / 2, 0, pad / 2)
