@@ -2,6 +2,7 @@ package go.ninerouter.app
 
 import android.content.Context
 import java.io.File
+import java.io.InputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -335,6 +336,22 @@ open class DashboardApi(
         (api.get("/api/usage/request-details/${android.net.Uri.encode(id)}")
             as? ApiClient.Result.Ok)?.body?.requestDetailBody()
 
+    /**
+     * Streams the usage ledger itself — the gateway's own CSV or JSON — to
+     * [sink], from `GET /api/usage/export`
+     * (`internal/handlers/router_dashboard_routes.go`: the route the web
+     * dashboard's export button reads).
+     *
+     * The format and the window are the gateway's to resolve: this app sends
+     * the two labels and formats nothing, because a second formatter here
+     * would drift from the ledger the dashboard exports. The bytes ride the
+     * same streaming plumbing the database backup uses ([ApiClient.download],
+     * which defaults to its long budget) so a year of traffic crosses into a
+     * file without ever sitting whole in the heap.
+     */
+    suspend fun exportUsage(format: String, period: String, sink: (InputStream) -> Unit): ApiClient.Result =
+        api.download(usageExportUrl(format, period), sink)
+
 // ── Semantic cache: entries, one delete, invalidate by model ─────────
 
     /**
@@ -641,6 +658,17 @@ open class DashboardApi(
          */
         internal fun usageStatsUrl(period: String): String =
             "/api/usage/stats?period=${urlEnc(period)}&views=model"
+
+        /**
+         * The usage-ledger export route with its `format` and `period` query.
+         *
+         * The gateway registers `GET /api/usage/export`
+         * (internal/handlers/router_dashboard_routes.go: the CSV/JSON stream).
+         * Built here so the test that pins the URL and the read that uses it
+         * cannot drift.
+         */
+        internal fun usageExportUrl(format: String, period: String): String =
+            "/api/usage/export?format=${urlEnc(format)}&period=${urlEnc(period)}"
 
         /**
          * The one-plan route (`GET` to read it, `PUT` to write it), and the
