@@ -100,9 +100,26 @@ class DataDirBackupTest {
         val db = File(dir, "db")
         db.mkdirs()
         File(db, "data.sqlite").writeText(db("database-bytes"))
-        File(db, "data.sqlite-wal").writeText("wal-bytes")
+        File(db, "data.sqlite-wal").writeBytes(wal())
         File(db, "data.sqlite-shm").writeText("shm-bytes")
         return db
+    }
+
+    /**
+     * A write-ahead log the way SQLite writes one beside a 512-byte-page
+     * database: the archive carries it and a restore of the archive has to
+     * accept it - a garbage WAL is what the plausibility read
+     * [DataDirRestoreValidationTest] pins refuses. The salts and checksums
+     * stay zero; the plausibility read does not checksum.
+     */
+    private fun wal(): ByteArray {
+        val wal = ByteArray(32 + 24 + 512)
+        byteArrayOf(0x37, 0x7f, 0x06, 0x82.toByte()).copyInto(wal)
+        wal[5] = 0x2d // file format 3007000, big-endian
+        wal[6] = 0xe2.toByte()
+        wal[7] = 0x18
+        wal[10] = 0x02 // page size 512, big-endian
+        return wal
     }
 
     /**
@@ -179,7 +196,7 @@ class DataDirBackupTest {
 
         assertEquals(DataDirBackup.Result.Restored, result)
         assertEquals(db("database-bytes"), File(target, "data.sqlite").readText())
-        assertEquals("wal-bytes", File(target, "data.sqlite-wal").readText())
+        assertTrue("the restored WAL is not the archive's", File(target, "data.sqlite-wal").readBytes().contentEquals(wal()))
         assertEquals("shm-bytes", File(target, "data.sqlite-shm").readText())
     }
 
@@ -196,7 +213,7 @@ class DataDirBackupTest {
 
         DataDirBackup.restore(ByteArrayInputStream(archive.toByteArray()), target)
 
-        assertEquals("wal-bytes", File(target, "data.sqlite-wal").readText())
+        assertTrue("the restored WAL is not the archive's", File(target, "data.sqlite-wal").readBytes().contentEquals(wal()))
     }
 
     @Test
@@ -336,7 +353,7 @@ class DataDirBackupTest {
             DataDirBackup.restore(ByteArrayInputStream(archive.toByteArray()), target),
         )
         assertEquals(db("database-bytes"), File(target, "data.sqlite").readText())
-        assertEquals("wal-bytes", File(target, "data.sqlite-wal").readText())
+        assertTrue("the restored WAL is not the archive's", File(target, "data.sqlite-wal").readBytes().contentEquals(wal()))
         assertEquals("shm-bytes", File(target, "data.sqlite-shm").readText())
     }
 
@@ -376,7 +393,7 @@ class DataDirBackupTest {
             DataDirBackup.restore(ByteArrayInputStream(archive.toByteArray()), target),
         )
         assertEquals(db("database-bytes"), File(target, "data.sqlite").readText())
-        assertEquals("wal-bytes", File(target, "data.sqlite-wal").readText())
+        assertTrue("the restored WAL is not the archive's", File(target, "data.sqlite-wal").readBytes().contentEquals(wal()))
         assertEquals("shm-bytes", File(target, "data.sqlite-shm").readText())
     }
 

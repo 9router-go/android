@@ -183,6 +183,27 @@ class DataDirRestoreValidationTest {
         return out.toByteArray()
     }
 
+    /**
+     * A write-ahead log the way SQLite writes one: the 32-byte header -
+     * magic, format, page size - plus [frames] whole frames of
+     * [pageSize]-byte pages. The salts and checksums stay zero: the
+     * plausibility read does not checksum, and zero is a value the salt
+     * fields of a fresh WAL do carry.
+     */
+    private fun validWalBytes(pageSize: Int, frames: Int = 0): ByteArray {
+        val wal = ByteArray(32 + frames * (24 + pageSize))
+        byteArrayOf(0x37, 0x7f, 0x06, 0x82.toByte()).copyInto(wal)
+        wal[4] = 0x00
+        wal[5] = 0x2d // file format 3007000, big-endian
+        wal[6] = 0xe2.toByte()
+        wal[7] = 0x18
+        wal[8] = (pageSize shr 24).toByte()
+        wal[9] = (pageSize shr 16).toByte()
+        wal[10] = (pageSize shr 8).toByte()
+        wal[11] = pageSize.toByte()
+        return wal
+    }
+
     @Test
     fun `an archive whose database is a renamed file leaves the live one alone`() {
         val target = liveDb(uniqueDir("renamed"))
@@ -217,15 +238,26 @@ class DataDirRestoreValidationTest {
     fun `a database that opens with the magic is restored`() {
         // The other side of the same check: the read must not refuse a real
         // database, or the fix would trade a destructive restore for one that
-        // never works.
+        // never works. The -wal travels with it, so it is a real WAL too - a
+        // garbage one is what the WAL cases below refuse.
         val target = liveDb(uniqueDir("accepted"))
-        val bytes = archive(validDb("restored-database"))
+        val db = validDbBytes("restored-database", pages = 1, pageSize = 512)
+        val wal = validWalBytes(pageSize = 512, frames = 1)
 
-        val result = DataDirBackup.restore(ByteArrayInputStream(bytes), target)
+        val result = DataDirBackup.restore(
+            ByteArrayInputStream(storedArchive("data.sqlite" to db, "data.sqlite-wal" to wal)),
+            target,
+        )
 
         assertEquals(DataDirBackup.Result.Restored, result)
-        assertEquals(validDb("restored-database"), File(target, "data.sqlite").readText())
-        assertEquals("wal-bytes", File(target, "data.sqlite-wal").readText())
+        assertTrue(
+            "the restored database is not the archive's",
+            File(target, "data.sqlite").readBytes().contentEquals(db),
+        )
+        assertTrue(
+            "the restored WAL is not the archive's",
+            File(target, "data.sqlite-wal").readBytes().contentEquals(wal),
+        )
     }
 
     @Test
@@ -268,6 +300,75 @@ class DataDirRestoreValidationTest {
             "the restored database is not the archive's",
             File(target, "data.sqlite").readBytes().contentEquals(db),
         )
+    }
+
+    @Test
+    fun `an archive whose WAL is not a WAL leaves the live one alone`() {
+        // The -wal entry was copied through unvalidated while the database
+        // beside it was held to a header read: any file renamed
+        // `data.sqlite-wal` swapped in with the database, and the gateway
+        // then opened it against a log it cannot apply - losing every frame
+        // the real log held.
+        val target = liveDb(uniqueDir("wal-not-wal"))
+        val original = target.listFiles()!!.associate { it.name to it.readText() }
+
+        val result = DataDirBackup.restore(
+            ByteArrayInputStream(
+                storedArchive(
+                    "data.sqlite" to validDbBytes("restored-database", pages = 1, pageSize = 512),
+                    "data.sqlite-wal" to "not a write-ahead log".toByteArray(),
+                ),
+            ),
+            target,
+        )
+
+        assertTrue("expected a refusal, got $result", result is DataDirBackup.Result.Failed)
+        assertEquals(original, target.listFiles()!!.associate { it.name to it.readText() })
+        assertEquals(listOf("db"), target.parentFile!!.listFiles()!!.map { it.name }.sorted())
+    }
+
+    @Test
+    fun `an archive whose WAL is cut mid-frame leaves the live one alone`() {
+        // A valid header over a frame that never finished: the magic and the
+        // page size hold, so only the length - the header plus a whole
+        // number of frames - says the log is incomplete.
+        val target = liveDb(uniqueDir("wal-truncated"))
+        val original = target.listFiles()!!.associate { it.name to it.readText() }
+
+        val result = DataDirBackup.restore(
+            ByteArrayInputStream(
+                storedArchive(
+                    "data.sqlite" to validDbBytes("restored-database", pages = 1, pageSize = 512),
+                    "data.sqlite-wal" to validWalBytes(pageSize = 512, frames = 1).copyOf(32 + 24 + 100),
+                ),
+            ),
+            target,
+        )
+
+        assertTrue("expected a refusal, got $result", result is DataDirBackup.Result.Failed)
+        assertEquals(original, target.listFiles()!!.associate { it.name to it.readText() })
+    }
+
+    @Test
+    fun `an archive whose WAL pages do not match the database's leaves the live one alone`() {
+        // A real WAL for a different database: the format holds but its
+        // frames would be laid out for pages of another size than the
+        // database beside it names.
+        val target = liveDb(uniqueDir("wal-pages"))
+        val original = target.listFiles()!!.associate { it.name to it.readText() }
+
+        val result = DataDirBackup.restore(
+            ByteArrayInputStream(
+                storedArchive(
+                    "data.sqlite" to validDbBytes("restored-database", pages = 1, pageSize = 512),
+                    "data.sqlite-wal" to validWalBytes(pageSize = 1024, frames = 1),
+                ),
+            ),
+            target,
+        )
+
+        assertTrue("expected a refusal, got $result", result is DataDirBackup.Result.Failed)
+        assertEquals(original, target.listFiles()!!.associate { it.name to it.readText() })
     }
 
     @After

@@ -71,12 +71,29 @@ class DataDirBackupTargetTest {
     private fun dataDir(dir: File): File {
         dir.mkdirs()
         File(dir, "db").mkdirs()
-        File(dir, "db/data.sqlite-wal").writeText("wal-bytes")
+        File(dir, "db/data.sqlite-wal").writeBytes(wal())
         File(dir, "jwt-secret").writeText("old-secret")
         File(dir, "machine-id").writeText("machine")
         File(dir, "uploads").mkdirs()
         File(dir, "uploads/photo.bin").writeText("photo")
         return dir
+    }
+
+    /**
+     * A write-ahead log the way SQLite writes one beside a 512-byte-page
+     * database: the export in [archiveOf] carries it, and a restore of that
+     * archive has to accept it - a garbage WAL is what
+     * [DataDirRestoreValidationTest]'s plausibility read refuses. The salts
+     * and checksums stay zero; the plausibility read does not checksum.
+     */
+    private fun wal(): ByteArray {
+        val wal = ByteArray(32 + 24 + 512)
+        byteArrayOf(0x37, 0x7f, 0x06, 0x82.toByte()).copyInto(wal)
+        wal[5] = 0x2d // file format 3007000, big-endian
+        wal[6] = 0xe2.toByte()
+        wal[7] = 0x18
+        wal[10] = 0x02 // page size 512, big-endian
+        return wal
     }
 
     /**
