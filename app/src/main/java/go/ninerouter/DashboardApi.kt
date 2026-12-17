@@ -222,6 +222,23 @@ open class DashboardApi(
             budgetBody(limitTokens),
         )
 
+    /**
+     * Sets one key's served state.
+     *
+     * `PUT /api/keys/{id}/toggle` (`internal/handlers/router_dashboard_routes.go`;
+     * the handler is `HandleToggleApiKey`): the body names the state to set,
+     * so the call is a statement about the row it was read from rather than a
+     * flip of whatever the gateway finds server-side — a nil body is what the
+     * handler toggles with, and two readers of a stale list could then fight.
+     * The answer carries the new `isActive`, and the auth cache is dropped
+     * server-side, so a paused key stops authenticating at once.
+     */
+    suspend fun setApiKeyActive(id: String, active: Boolean): ApiClient.Result =
+        api.put(
+            togglePath(id, active),
+            JSONObject().put("isActive", active),
+        )
+
     // ── Providers ───────────────────────────────────────────────────────
 
     /**

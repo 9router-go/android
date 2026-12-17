@@ -12,4 +12,5 @@
     <item name="api_key_budget_action" type="id" />
     <item name="api_key_rotate" type="id" />
     <item name="api_key_revoke" type="id" />
+    <item name="api_key_toggle" type="id" />
 </resources>
