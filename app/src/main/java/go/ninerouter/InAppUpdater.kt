@@ -233,7 +233,14 @@ class InAppUpdater(
                     error(checksumFailure ?: "release carries no checksum; refusing to install")
                 }
                 val apk = download(url, expectedSha256)
-                installApk(apk)
+                try {
+                    installApk(apk)
+                } finally {
+                    // The cache entry was this install's scratch copy: once the
+                    // session has the bytes, the file only collects. Deleting on
+                    // every exit keeps a failed install from leaving its bytes too.
+                    apk.delete()
+                }
             }
         }
 
@@ -269,16 +276,34 @@ class InAppUpdater(
                 val expected = publishedDigestFor(checksums, update.downloadUrl)
                     ?: error("release ${update.version} publishes no checksum; refusing to stage")
                 val binary = download(update.downloadUrl, expected)
-                GatewayBinaryStage.stage(context, binary, update.version)
+                try {
+                    GatewayBinaryStage.stage(context, binary, update.version)
+                } finally {
+                    // stage copies, it does not move: the cache entry's only
+                    // remaining job is to collect, so the stage removes it on
+                    // every exit - a failed stage included.
+                    binary.delete()
+                }
             }
         }
 
-    private fun download(url: String, expectedSha256: String): File {
+    /**
+     * Downloads [url] into this app's cache and returns the verified file.
+     *
+     * Internal as a seam: [InAppUpdaterDownloadTest] drives it directly to
+     * prove two downloads never share one cache file.
+     */
+    internal fun download(url: String, expectedSha256: String): File {
         val request = Request.Builder().url(url).build()
         client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) error("download failed: HTTP ${response.code}")
             val body = response.body ?: error("empty response body")
-            val target = File(context.cacheDir, "gateway-update.bin")
+            // A name per download: two assets downloaded in flight - an APK
+            // and a gateway binary, say - shared one fixed path, and each
+            // verified its digest against whichever bytes landed last. The
+            // caller (install or stage) deletes the file when it is done
+            // with it, so the name is unique for the file's whole life.
+            val target = File(context.cacheDir, "gateway-update-${System.nanoTime()}.bin")
             body.byteStream().use { input ->
                 FileOutputStream(target).use { output ->
                     input.copyTo(output, DEFAULT_BUFFER_SIZE)
