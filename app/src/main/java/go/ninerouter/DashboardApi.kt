@@ -240,6 +240,18 @@ open class DashboardApi(
             JSONObject().put("isActive", active),
         )
 
+    /**
+     * Lifts one key's spent quota counters.
+     *
+     * `POST /api/keys/{id}/reset-quota` — the route the gateway registers
+     * beside the key's own path (`internal/handlers/
+     * router_dashboard_routes.go`). It zeroes the spend the limiter reads, so
+     * a key that exhausted its tokenQuota is served again without minting a
+     * new secret. No body: the route acts on the id in the path alone.
+     */
+    suspend fun resetApiKeyQuota(id: String): ApiClient.Result =
+        api.post(resetQuotaPath(id))
+
     // ── Providers ───────────────────────────────────────────────────────
 
     /**

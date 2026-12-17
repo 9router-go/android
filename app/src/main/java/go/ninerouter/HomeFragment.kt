@@ -1459,7 +1459,7 @@ class HomeFragment : Fragment() {
      * carries nothing — a zero line and a "still loading" line read the same,
      * so neither is drawn.
      *
-     * Under that head row sit the budget line and the three verbs. They hang
+     * Under that head row sit the budget line and the four verbs. They hang
      * below rather than beside the mask because a tap target sharing a line
      * with a monospace secret is a mis-tap that copies a key the operator
      * meant to revoke.
@@ -1640,15 +1640,15 @@ class HomeFragment : Fragment() {
     private fun tokens(count: Long): String = String.format(Locale.US, "%,d", count)
 
     /**
-     * The three verbs of one row, sharing the width.
+     * The four verbs of one row, sharing the width.
      *
      * Built through a wrapper theme rather than an XML `style=`, because the
      * row itself is built in code: a MaterialButton takes its shape from the
      * `materialButtonStyle` of the theme it is constructed with, and
      * [ThemeOverlay.App.KeyAction] points that at the compact styles the
      * card's own buttons use. Revoke wears the error-tinted destructive form
-     * so the one verb that breaks every caller is never confused with the two
-     * beside it.
+     * so the one verb that breaks every caller is never confused with the
+     * three beside it.
      */
     private fun keyActions(key: ApiKeyEntry): LinearLayout = LinearLayout(requireContext()).apply {
         orientation = LinearLayout.HORIZONTAL
@@ -1684,6 +1684,9 @@ class HomeFragment : Fragment() {
             false,
         ) {
             toggleApiKey(key)
+        }
+        verb(R.string.api_key_reset_quota, R.id.api_key_reset_quota, false) {
+            resetApiKeyQuota(key)
         }
         verb(R.string.api_key_rotate, R.id.api_key_rotate, false) {
             askRotateApiKey(key)
@@ -2077,6 +2080,44 @@ class HomeFragment : Fragment() {
                 else -> Toast.makeText(
                     requireContext(),
                     R.string.api_key_revoke_failed,
+                    Toast.LENGTH_LONG,
+                ).show()
+            }
+        }
+    }
+
+    /**
+     * Resets a key's quota counters and re-reads the list.
+     *
+     * The gateway zeroes the spend its limiter reads (`POST
+     * /api/keys/{id}/reset-quota`), so a key that exhausted tokenQuota is
+     * served again without minting a new secret. A refusal carries the
+     * gateway's own reason — which rule fired is a policy the app cannot see
+     * — so that sentence is shown as given, not collapsed into a generic
+     * failure line the operator can only guess at.
+     */
+    private fun resetApiKeyQuota(key: ApiKeyEntry) {
+        val api = DashboardApi(requireContext())
+        viewLifecycleOwner.lifecycleScope.launch {
+            val result = api.resetApiKeyQuota(key.id)
+            if (view == null) return@launch
+            when (result) {
+                is ApiClient.Result.Ok -> {
+                    Toast.makeText(requireContext(), R.string.api_key_quota_reset, Toast.LENGTH_SHORT).show()
+                    // The list is re-read from scratch after every write here:
+                    // a row the operator just acted on has to show the state
+                    // the gateway is actually in, not the state this screen
+                    // predicted it would be.
+                    loadApiKeys()
+                }
+                is ApiClient.Result.Refused -> Toast.makeText(
+                    requireContext(),
+                    result.message,
+                    Toast.LENGTH_LONG,
+                ).show()
+                else -> Toast.makeText(
+                    requireContext(),
+                    R.string.api_key_quota_reset_failed,
                     Toast.LENGTH_LONG,
                 ).show()
             }
