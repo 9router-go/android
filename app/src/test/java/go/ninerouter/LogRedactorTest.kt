@@ -220,6 +220,47 @@ class LogRedactorTest {
     }
 
     @Test
+    fun `a quoted secret value holding spaces is masked to the closing quote`() {
+        // A logged JSON body quotes the value, and a passphrase holds spaces
+        // ("correct horse battery staple"). The value class stopped at the
+        // first whitespace, so only the value's first word was replaced and
+        // the strong half of the credential survived the export and the
+        // share. A quoted separator must mask to the closing quote.
+        val redacted = LogRedactor.redact("\"password\": \"correct horse battery staple\"")
+
+        assertFalse("the value tail survived the mask", redacted.contains("horse battery staple"))
+        assertEquals("\"password\": \"REDACTED\"", redacted)
+    }
+
+    @Test
+    fun `a quoted secret value with no closing quote is masked to end of line`() {
+        // The quoted shape also has to cover the record that ends before a
+        // closing quote is ever written - a truncated line, or the escaped
+        // body a json logger cuts at the entry boundary.
+        val redacted = LogRedactor.redact("\"password\": \"correct horse battery staple")
+
+        assertFalse("the value tail survived the mask", redacted.contains("horse battery staple"))
+        // No closing quote existed in the record, so none is invented: the
+        // mask may remove credential bytes, never add shape to the line.
+        assertEquals("\"password\": \"REDACTED", redacted)
+    }
+
+    @Test
+    fun `a quoted mask stops at its closing quote and the rest of the body survives`() {
+        // The over-redaction half of the contract: the quoted value class
+        // must not swallow the fields after the credential, or the
+        // diagnostic half of the log line is gone.
+        val redacted =
+            LogRedactor.redact("""{"password": "correct horse battery staple", "grant_type": "authorization_code"}""")
+
+        assertFalse(redacted.contains("horse battery staple"))
+        assertEquals(
+            """{"password": "REDACTED", "grant_type": "authorization_code"}""",
+            redacted,
+        )
+    }
+
+    @Test
     fun `a form-encoded token request is redacted without eating the grant type`() {
         val line = "POST /token grant_type=refresh_token&refresh_token=1//0abcdefghij&client_secret=GOCSPX-1234567890abcdef"
         val redacted = LogRedactor.redact(line)
