@@ -46,8 +46,8 @@ object DataDirBackup {
     private const val HEADER_SIZE = 100
 
     /**
-     * How many bytes one archive entry may write when there is no live
-     * database to measure against - and the floor when there is one.
+     * How many bytes an entry that declares no size may write when there is
+     * no live database to measure against - and the floor when there is one.
      *
      * A restore onto a fresh install has nothing to compare the entry to, so
      * refusing it would make a first restore impossible. A live database can
@@ -58,8 +58,8 @@ object DataDirBackup {
     private const val ENTRY_CAP_FLOOR = 1024L * 1024
 
     /**
-     * An entry may write eight times the larger of the live database and the
-     * floor.
+     * An entry that declares no size may write eight times the larger of the
+     * live database and the floor.
      *
      * A real backup restores to about the size of the database it replaces,
      * sidecars included, so a factor this wide costs a legitimate restore
@@ -173,9 +173,6 @@ object DataDirBackup {
         var moved = 0
         try {
             staging.mkdirs()
-            // One bound for every entry, measured once against the database
-            // this restore replaces.
-            val cap = entryCap(dbDir)
             ZipInputStream(NotClosingIn(input)).use { zip ->
                 var entry = zip.nextEntry
                 while (entry != null) {
@@ -193,6 +190,7 @@ object DataDirBackup {
                         // Bounded copy: an archive whose entry inflates past the
                         // bound fails here, before the swap, instead of filling
                         // /data and leaving every app on the phone without space.
+                        val cap = entryCap(dbDir, entry.size)
                         val target = File(staging, entry.name)
                         target.outputStream().use { zip.copyBounded(it, cap, entry.name) }
                         moved++
@@ -306,12 +304,19 @@ object DataDirBackup {
     /**
      * The most bytes one archive entry may write here.
      *
-     * A real backup restores to about the size of the database it replaces, so
-     * the entry is measured against that database rather than against a promise
-     * the filesystem makes. The floor covers a restore onto a fresh install,
-     * where there is no live database to measure against.
+     * An entry that declares its own size is held to exactly that: the
+     * declaration is what the archive promises the entry is, and a first
+     * restore of a database larger than any measured bound is legitimate.
+     * [copyBounded] still fails an entry that writes past its declaration,
+     * so a declaration is a bound, not a license. An entry whose size the
+     * stream does not carry - a data-descriptor entry, which this class's
+     * own export writes - is held to the measured bound: a real backup
+     * restores to about the size of the database it replaces, so the entry
+     * is measured against that database. The floor covers a restore onto a
+     * fresh install, where there is no live database to measure against.
      */
-    private fun entryCap(dbDir: File): Long {
+    private fun entryCap(dbDir: File, declared: Long): Long {
+        if (declared >= 0) return declared
         val live = File(dbDir, "data.sqlite")
         return maxOf(if (live.isFile) live.length() else 0L, ENTRY_CAP_FLOOR) * ENTRY_CAP_FACTOR
     }

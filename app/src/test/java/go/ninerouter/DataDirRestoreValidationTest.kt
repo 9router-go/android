@@ -3,6 +3,7 @@ package go.ninerouter.app
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.util.zip.CRC32
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import org.junit.After
@@ -136,6 +137,52 @@ class DataDirRestoreValidationTest {
         return out.toByteArray()
     }
 
+    /**
+     * A self-consistent database of [pages] pages of [pageSize] bytes, as raw
+     * bytes. The header names a page size the file's length is a multiple of,
+     * so [DataDirBackup.restore]'s header read accepts it only as a whole -
+     * and a page size of 65536 is written the way SQLite writes it, as 1.
+     */
+    private fun validDbBytes(payload: String, pages: Int, pageSize: Int): ByteArray {
+        val head = ByteArray(pageSize * pages)
+        magic.toByteArray(Charsets.ISO_8859_1).copyInto(head)
+        val encoded = if (pageSize == 65536) 1 else pageSize
+        head[16] = (encoded shr 8).toByte()
+        head[17] = encoded.toByte()
+        head[27] = 0x01 // change counter
+        head[28] = (pages shr 24).toByte()
+        head[29] = (pages shr 16).toByte()
+        head[30] = (pages shr 8).toByte()
+        head[31] = pages.toByte() // in-header database size in pages
+        head[95] = 0x01 // version-valid-for, so that size is authoritative
+        payload.toByteArray(Charsets.UTF_8).copyInto(head, 100)
+        return head
+    }
+
+    /**
+     * An archive whose entries carry their size in the entry itself.
+     *
+     * A STORED entry's size is read from the archive's own header, which is
+     * what a backup written by any ordinary tool declares; a DEFLATED entry
+     * written as a stream carries no size until it has been read to the end.
+     */
+    private fun storedArchive(vararg entries: Pair<String, ByteArray>): ByteArray {
+        val out = ByteArrayOutputStream()
+        ZipOutputStream(out).use { zip ->
+            entries.forEach { (name, bytes) ->
+                val entry = ZipEntry(name).apply {
+                    method = ZipEntry.STORED
+                    size = bytes.size.toLong()
+                    crc = CRC32().apply { update(bytes) }.value
+                }
+                zip.putNextEntry(entry)
+                zip.write(bytes)
+                zip.closeEntry()
+            }
+        }
+        return out.toByteArray()
+    }
+
     @Test
     fun `an archive whose database is a renamed file leaves the live one alone`() {
         val target = liveDb(uniqueDir("renamed"))
@@ -199,6 +246,28 @@ class DataDirRestoreValidationTest {
         assertEquals(original, target.listFiles()!!.associate { it.name to it.readText() })
         // Nothing of the staging copy survives a refusal.
         assertEquals(listOf("db"), target.parentFile!!.listFiles()!!.map { it.name }.sorted())
+    }
+
+    @Test
+    fun `a first restore of a large database is not refused by the fresh-install cap`() {
+        // 130 pages of 65536 bytes = 8519680 bytes: bigger than the 8MB a data
+        // directory with no live database allows (the 1MB floor times eight),
+        // so the entry cap measured only against the database this restore
+        // replaces refused a legitimate first restore before the swap. The
+        // entry declares its own size, and that declaration is the bound.
+        val target = File(uniqueDir("fresh-large"), "db") // no live database inside
+        val db = validDbBytes("restored-database", pages = 130, pageSize = 65536)
+
+        val result = DataDirBackup.restore(
+            ByteArrayInputStream(storedArchive("data.sqlite" to db)),
+            target,
+        )
+
+        assertEquals(DataDirBackup.Result.Restored, result)
+        assertTrue(
+            "the restored database is not the archive's",
+            File(target, "data.sqlite").readBytes().contentEquals(db),
+        )
     }
 
     @After
