@@ -14,14 +14,20 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import org.json.JSONObject
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import go.ninerouter.app.R
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 
 /**
  * The model-health card's rows, proven from a fixture response.
@@ -36,6 +42,32 @@ import go.ninerouter.app.R
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class ModelHealthSectionTest {
+    private lateinit var app: android.content.Context
+    private lateinit var server: ServerSocket
+    private lateinit var executor: ExecutorService
+    private var acceptLoop = true
+
+    @Before
+    fun startServer() {
+        app = RuntimeEnvironment.getApplication()
+        executor = Executors.newSingleThreadExecutor()
+        server = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))
+        acceptLoop = true
+    }
+
+    @After
+    fun stopServer() {
+        acceptLoop = false
+        server.close()
+        executor.shutdownNow()
+        // Leave the production defaults behind: these preferences are shared
+        // with every other test class in this JVM.
+        GatewayConfig(app).apply {
+            host = GatewayConfig.DEFAULT_HOST
+            port = GatewayConfig.DEFAULT_PORT.toString()
+        }
+    }
+
     private fun themedContext() = ContextThemeWrapper(
         RuntimeEnvironment.getApplication(),
         R.style.AppTheme,
@@ -164,6 +196,96 @@ class ModelHealthSectionTest {
             api.second.await(2, TimeUnit.SECONDS),
         )
         assertEquals(2, api.resets.get())
+    }
+
+    /**
+     * While the two reads are in flight the card must say so.
+     *
+     * The summary is the only loading surface this card has - the siblings
+     * (CacheSection, CompressionSection, RequestDetailsSection) each paint a
+     * loading line at start - so start() paints it before the read and render
+     * restores the loop's own line. On the old code the summary keeps whatever
+     * it had (here: nothing at all, on a card just opened), and a slow gateway
+     * reads as a dead card.
+     */
+    @Test
+    fun `the card says it is reading`() {
+        serveSlow(400)
+
+        val view = android.view.LayoutInflater.from(themedContext())
+            .inflate(R.layout.fragment_home, null)
+        val card = view.findViewById<View>(R.id.model_health_card)
+        check(card != null) { "the model health card is missing from the home layout" }
+        val summary = card.findViewById<TextView>(R.id.model_health_summary)
+
+        // A swallowing handler: a slow listener answered late or not at all
+        // must not turn into an uncaught crash racing the test's own verdict.
+        val scope = CoroutineScope(
+            SupervisorJob() + Dispatchers.Unconfined +
+                CoroutineExceptionHandler { _, _ -> },
+        )
+        val section = ModelHealthSection(
+            themedContext(),
+            scope,
+            card,
+            DashboardApi(themedContext()),
+        )
+        section.start()
+
+        // The read is still in flight (each route stalls 400 ms): the card
+        // must name the read, not keep its stale or empty summary.
+        assertEquals("Reading model health…", summary.text.toString())
+
+        // The answer lands and render restores the loop's own line.
+        val settled = "Model health loop: on"
+        var seen = false
+        repeat(100) {
+            if (summary.text.toString() == settled) {
+                seen = true
+                return@repeat
+            }
+            Thread.sleep(50)
+        }
+        assertTrue("the read must land and restore the summary", seen)
+        assertEquals(settled, summary.text.toString())
+    }
+
+    /**
+     * Answers every request with a stall first, so start()'s read is verifiably
+     * in flight when the test looks at the summary. Routes per path: the health
+     * read gets an enabled loop, the breakers read an empty list.
+     */
+    private fun serveSlow(delayMs: Long) {
+        executor.execute {
+            while (acceptLoop) {
+                val conn = try {
+                    server.accept()
+                } catch (_: Exception) {
+                    return@execute
+                }
+                conn.use { sock ->
+                    val reader = sock.getInputStream().bufferedReader()
+                    val requestLine = reader.readLine() ?: ""
+                    while (true) if (reader.readLine().isNullOrEmpty()) break
+                    Thread.sleep(delayMs)
+                    val body = if (requestLine.contains("/api/models/health")) {
+                        """{"config":{"enabled":true},"failures":{}}"""
+                    } else {
+                        """{"models":[]}"""
+                    }.toByteArray()
+                    sock.getOutputStream().write(
+                        ("HTTP/1.1 200 X\r\n" +
+                            "Content-Type: application/json\r\n" +
+                            "Content-Length: ${body.size}\r\n" +
+                            "Connection: close\r\n\r\n").toByteArray() + body,
+                    )
+                }
+            }
+        }
+        GatewayConfig(app).apply {
+            host = "127.0.0.1"
+            port = server.localPort.toString()
+        }
     }
 
     /** A gateway whose reset throws — the crash path the busy flag survives. */
