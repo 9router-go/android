@@ -1353,6 +1353,17 @@
                     android:textAppearance="?attr/textAppearanceBodySmall"
                     android:textColor="?attr/colorOnSurfaceVariant" />
 
+                <!-- The gateway's own reason the breaker read did not answer.
+                     Shown instead of the rows, because an empty row list over
+                     a gateway that refused reads as "nothing is held back". -->
+                <TextView
+                    android:id="@+id/model_health_error"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:textAppearance="?attr/textAppearanceBodySmall"
+                    android:visibility="gone" />
+
                 <LinearLayout
                     android:id="@+id/model_health_list"
                     android:layout_width="match_parent"
