@@ -28,8 +28,7 @@
             android:letterSpacing="-0.01"
             android:text="@string/app_name"
             android:textColor="?attr/colorOnSurface"
-            android:textSize="24sp"
-            android:textStyle="bold" />
+            android:textSize="24sp" />
 
         <!-- Versions card. -->
         <LinearLayout
@@ -46,8 +45,7 @@
                 android:letterSpacing="0.08"
                 android:text="@string/section_versions"
                 android:textColor="?attr/colorOnSurfaceVariant"
-                android:textSize="11sp"
-                android:textStyle="bold" />
+                android:textSize="11sp" />
 
             <TextView
                 android:id="@+id/about_app_version"
@@ -96,8 +94,7 @@
             android:letterSpacing="0.08"
             android:text="@string/section_access"
             android:textColor="?attr/colorOnSurfaceVariant"
-            android:textSize="11sp"
-            android:textStyle="bold" />
+            android:textSize="11sp" />
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -138,8 +135,7 @@
             android:letterSpacing="0.08"
             android:text="@string/section_source"
             android:textColor="?attr/colorOnSurfaceVariant"
-            android:textSize="11sp"
-            android:textStyle="bold" />
+            android:textSize="11sp" />
 
         <LinearLayout
             android:layout_width="match_parent"

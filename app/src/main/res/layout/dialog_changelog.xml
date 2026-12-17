@@ -44,8 +44,7 @@
             android:fontFamily="@font/plus_jakarta_sans_semibold"
             android:text="@string/changelog_title"
             android:textColor="?attr/colorOnSurface"
-            android:textSize="18sp"
-            android:textStyle="bold" />
+            android:textSize="18sp" />
         <ImageButton
             android:id="@+id/changelog_close"
             android:layout_width="40dp"
