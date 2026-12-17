@@ -3,7 +3,6 @@ package go.ninerouter.app
 import android.content.Context
 
 import java.io.File
-import java.io.IOException
 
 /**
  * Moves a gateway installation from one data directory to another.
@@ -158,12 +157,17 @@ object DataDirMigrator {
             }
             if (moved.none { it == "db" }) return Result.NothingToMove
             return Result.Moved
-        } catch (e: IOException) {
+        } catch (e: Throwable) {
             AppLog.e(TAG, "migrate $from -> $to failed after $moved", e)
             // Best-effort rollback: remove only the paths this run created.
             // The destination may already hold an installation of its own, and
             // the folder is not ours to delete - so the half-copied files go
             // and what was already there stays.
+            // Any failure — not only IOException: a mount that answers
+            // SecurityException or a walk that dies on a symlink cycle must
+            // roll back the same way, or the caller deletes the source
+            // believing a move happened. The move is a copy, so nothing here
+            // is fatal to the process.
             val targets = rollbackTargets(written)
             targets.forEach { path -> runCatching { path.deleteRecursively() } }
             AppLog.w(

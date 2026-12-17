@@ -239,6 +239,47 @@ class DataDirMigratorTest {
         assertFalse("nothing may be written inside the source", File(nested, "db/data.sqlite").exists())
     }
 
+    /**
+     * A destination whose mount answers with a SecurityException - the
+     * non-IOException failure the move has to survive. The other shape the
+     * issue names, a symlink cycle inside the copied tree, cannot supply a
+     * reproducible Error: path resolution caps a cycle at 40 symlink
+     * components, so the walk ends in the ordinary IOException the copy
+     * already handled, and a stack-depth fixture depends on the test JVM
+     * honouring a thread stack-size hint, which it does not. The injected
+     * refusal is deterministic on every JVM and pins the same contract: a
+     * copy failure that is not an IOException must roll back like any other
+     * and reach the caller as a Failed result, not escape it.
+     */
+    private class GuardedDest(dir: File) : File(dir.parentFile, dir.name) {
+        override fun mkdirs(): Boolean =
+            throw SecurityException("destination mount is not writable by this caller")
+    }
+
+    @Test
+    fun `a non-IO failure from the destination rolls back and reports Failed`() {
+        val from = installation(File(root, "src"))
+        val to = GuardedDest(File(root, "dst"))
+
+        val result = try {
+            DataDirMigrator.migrate(from, to)
+        } catch (escaped: Throwable) {
+            throw AssertionError(
+                "migrate leaked ${escaped.javaClass.simpleName} instead of reporting Failed",
+                escaped,
+            )
+        }
+
+        assertTrue("expected a failure, got $result", result is Result.Failed)
+        // The caller deletes the source after a move it believes happened, so
+        // the move itself must not have touched either side: the rollback
+        // removes what this run created, and the source is the operator's
+        // only copy until a Moved is reported.
+        assertFalse("the destination kept paths from the failed run", File(root, "dst").exists())
+        assertEquals("database", File(from, "db/data.sqlite").readText())
+        assertEquals("secret", File(from, "auth/cli-secret").readText())
+    }
+
     @Test
     fun `a destination that already holds an installation is not silently merged`() {
         val from = installation(File(root, "src"))
