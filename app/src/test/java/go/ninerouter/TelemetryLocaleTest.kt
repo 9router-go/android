@@ -138,4 +138,57 @@ class TelemetryLocaleTest {
             texts[0].endsWith("GB"),
         )
     }
+
+    /**
+     * The rows are found by their label tag, not by a text-prefix scan.
+     *
+     * The poller matched `text.startsWith(label)`, so a caller's static row
+     * whose text merely begins with a telemetry label ("PID file: …") was
+     * silently overwritten by the PID row's own value on the first render.
+     * Rows now carry their label's resource id as a tag and the walk compares
+     * that int instead.
+     */
+    @Test
+    fun `the rows are found by their label tag`() {
+        val context = Robolectric.buildActivity(android.app.Activity::class.java).setup().get()
+        val section = TelemetrySection(context) {}
+        val list = LinearLayout(context)
+
+        // A caller's static row whose text begins with another row's label.
+        val decoy = android.widget.TextView(context)
+        decoy.text = context.getString(R.string.telemetry_pid) + " file: /data/gateway.pid"
+        list.addView(decoy)
+
+        section.render(
+            TelemetrySection.Telemetry(5L * 1024 * 1024, 42.5, 1234, 60_000L),
+            list,
+            R.string.telemetry_rss,
+            R.string.telemetry_cpu,
+            R.string.telemetry_pid,
+        )
+
+        assertEquals(
+            "a row that only begins with the PID label keeps its own value",
+            "PID file: /data/gateway.pid",
+            (list.getChildAt(0) as android.widget.TextView).text.toString(),
+        )
+
+        // The 1 Hz poll: both rows still carry their own values.
+        section.render(
+            TelemetrySection.Telemetry(5L * 1024 * 1024, 42.5, 1235, 120_000L),
+            list,
+            R.string.telemetry_rss,
+            R.string.telemetry_cpu,
+            R.string.telemetry_pid,
+        )
+
+        assertEquals(4, list.childCount)
+        assertEquals(
+            "the static row survives the poll",
+            "PID file: /data/gateway.pid",
+            (list.getChildAt(0) as android.widget.TextView).text.toString(),
+        )
+        val pidRow = (list.getChildAt(3) as android.widget.TextView).text.toString()
+        assertTrue("the PID row paints its own value, got: $pidRow", pidRow.endsWith("1235"))
+    }
 }
