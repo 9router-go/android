@@ -316,6 +316,10 @@ open class DashboardApi(
      */
     suspend fun resetPassword(): ApiClient.Result =
         api.post("/api/auth/reset-password", JSONObject().put("confirm", true))
+            // A successful reset deletes the password hash, so every session
+            // the gateway had is revoked with it: the cookie left in the
+            // shared store is dead, and must not ride the next request.
+            .also { if (it is ApiClient.Result.Ok) WebCookieJar.shared.clear() }
 
     // ── Usage ───────────────────────────────────────────────────────────
 
