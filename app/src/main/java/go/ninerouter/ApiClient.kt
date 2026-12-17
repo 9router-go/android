@@ -34,11 +34,13 @@ import org.json.JSONObject
  *
  *  - **Login is not needed for these calls.** The operator signs into the
  *    dashboard once, for the dashboard; the native screens never ask.
- *  - **A 401 here means the token is stale, not that the operator mistyped a
- *    password.** It happens when the gateway's DATA_DIR changed (the operator
- *    pointed it at another directory), which regenerates `machine-id`. The
- *    client surfaces it as [Result.Unauthorized] so a screen can say that
- *    plainly instead of showing "invalid password".
+ *  - **A 401 over a request that carried a token means the token is stale,
+ *    not that the operator mistyped a password.** It happens when the
+ *    gateway's DATA_DIR changed (the operator pointed it at another
+ *    directory), which regenerates `machine-id`. The client surfaces it as
+ *    [Result.Unauthorized] so a screen can say that plainly instead of
+ *    showing "invalid password". A 401 over a request that carried *no*
+ *    token is a different thing — see [applyAuth].
  *  - **Requests are built per call, not per screen.** One timeout budget for
  *    every call, including the ones that stream a whole database export.
  */
@@ -243,7 +245,9 @@ class ApiClient private constructor(
         timeoutSeconds: Long = downloadTimeoutSeconds(),
     ): Result =
         withContext(Dispatchers.IO) {
-            val request = Request.Builder().url(url(path)).get().applyAuth().build()
+            val builder = Request.Builder().url(url(path)).get()
+            val tokenSent = builder.applyAuth()
+            val request = builder.build()
             try {
                 clientFor(timeoutSeconds).newCall(request).execute().use { resp ->
                     if (!resp.isSuccessful) {
@@ -255,8 +259,9 @@ class ApiClient private constructor(
                         // operator can act on and the reason download reports
                         // Refused otherwise. Dropping the cached entry here
                         // means the next call re-derives instead of presenting
-                        // the credential the gateway just refused.
-                        if (resp.code == 401) {
+                        // the credential the gateway just refused - which is
+                        // only worth doing when one was presented.
+                        if (resp.code == 401 && tokenSent) {
                             CliToken(appContext).invalidate(dataDir)
                             return@withContext Result.Unauthorized
                         }
@@ -299,16 +304,21 @@ class ApiClient private constructor(
      * a gateway with nothing stored.
      */
     suspend fun getArray(path: String): ArrayResult = withContext(Dispatchers.IO) {
-        val request = Request.Builder().url(url(path)).get().applyAuth().build()
+        val builder = Request.Builder().url(url(path)).get()
+        val tokenSent = builder.applyAuth()
+        val request = builder.build()
         try {
             client.newCall(request).execute().use { resp ->
                 val text = resp.body?.string().orEmpty()
                 when {
                     resp.isSuccessful -> parseArray(text, resp.code)
-                    resp.code == 401 -> {
+                    // See [call]: only a token the gateway saw can be stale.
+                    resp.code == 401 && tokenSent -> {
                         CliToken(appContext).invalidate(dataDir)
                         ArrayResult.Unauthorized
                     }
+                    resp.code == 401 ->
+                        ArrayResult.Refused(401, errorText(text, resp.code))
                     resp.code in 300..399 ->
                         ArrayResult.Refused(resp.code, redirectReason(resp.header("Location")))
                     else -> ArrayResult.Refused(resp.code, errorText(text, resp.code))
@@ -350,7 +360,8 @@ class ApiClient private constructor(
         builder: Request.Builder,
         timeoutSeconds: Long = DEFAULT_TIMEOUT_SECONDS,
     ): Result = withContext(Dispatchers.IO) {
-        val request = builder.applyAuth().build()
+        val tokenSent = builder.applyAuth()
+        val request = builder.build()
         val callClient = clientFor(timeoutSeconds)
         try {
             callClient.newCall(request).execute().use { resp ->
@@ -363,10 +374,16 @@ class ApiClient private constructor(
                 val text = resp.body?.string().orEmpty()
                 when {
                     resp.isSuccessful -> parseBody(text, resp.code)
-                    resp.code == 401 -> {
+                    // Only a credential the gateway actually saw can be stale.
+                    // With no token on the wire the gateway is refusing a
+                    // request that presented nothing - a gateway still writing
+                    // the files the token derives from - and that is not a
+                    // moved DATA_DIR.
+                    resp.code == 401 && tokenSent -> {
                         CliToken(appContext).invalidate(dataDir)
                         Result.Unauthorized
                     }
+                    resp.code == 401 -> Result.Refused(401, errorText(text, resp.code))
                     // The app never follows a redirect, so a 3xx is a refusal
                     // that names where it pointed.
                     resp.code in 300..399 ->
@@ -384,11 +401,23 @@ class ApiClient private constructor(
         }
     }
 
-    private fun Request.Builder.applyAuth(): Request.Builder {
-        val token = CliToken(appContext).token(dataDir)
-        if (token.isNotEmpty()) header(CLI_TOKEN_HEADER, token)
-        return this
-    }
+    /**
+     * Attaches the CLI token when one can be derived, and reports whether it was.
+     *
+     * The report is the point. The token is derived from `machine-id` and
+     * `auth/cli-secret`, which the gateway writes while it boots: until it has,
+     * [CliToken] derives nothing and this attaches no header, so the gateway
+     * answers 401 to a request that presented no credential. A 401 can therefore
+     * only mean "the token is stale" when this returned true - callers that
+     * answer [Result.Unauthorized] for every 401 blame a moved DATA_DIR for a
+     * gateway that has not finished starting. See [ApiClientUnauthorizedTest].
+     */
+    private fun Request.Builder.applyAuth(): Boolean {
+    val token = CliToken(appContext).token(dataDir)
+    if (token.isEmpty()) return false
+    header(CLI_TOKEN_HEADER, token)
+    return true
+}
 
     private fun url(path: String): String = baseUrl() + path.removePrefix("/")
 
@@ -477,11 +506,16 @@ class ApiClient private constructor(
         data class Unreadable(val reason: String) : Result()
 
         /**
-         * The CLI token is no longer accepted.
+         * The CLI token this app presented is no longer accepted.
          *
          * This is not a password problem and must never be reported as one. It
          * means the gateway's DATA_DIR changed under the app - a different
          * `machine-id` was generated, so the derived token no longer matches.
+         *
+         * Only a call that actually carried a token can answer this: a gateway
+         * that has not written its credential files yet refuses a request that
+         * presented nothing, and that is [Refused] with the gateway's own
+         * reason instead.
          */
         data object Unauthorized : Result()
 
