@@ -182,19 +182,26 @@ class CacheSection(
         busy = true
         invalidate.isEnabled = false
         scope.launch {
-            val result = withContext(Dispatchers.IO) { api.deleteCacheEntry(entry.deleteKey) }
-            busy = false
-            // Defaulted to false: `{"success":false}` is a 200 about a row that
-            // is already gone, not a failed write, and a body that omits the
-            // key says nothing about the row — the re-read below repaints the
-            // authoritative state either way, so the missing flag must not
-            // report a deletion over a row that is still cached.
-            report(
-                result is ApiClient.Result.Ok && result.body.optBoolean("success", false),
-                R.string.cache_deleted,
-                R.string.cache_delete_failed,
-            )
-            start()
+            try {
+                val result = withContext(Dispatchers.IO) { api.deleteCacheEntry(entry.deleteKey) }
+                // Defaulted to false: `{"success":false}` is a 200 about a row that
+                // is already gone, not a failed write, and a body that omits the
+                // key says nothing about the row — the re-read below repaints the
+                // authoritative state either way, so the missing flag must not
+                // report a deletion over a row that is still cached.
+                report(
+                    result is ApiClient.Result.Ok && result.body.optBoolean("success", false),
+                    R.string.cache_deleted,
+                    R.string.cache_delete_failed,
+                )
+                start()
+            } finally {
+                // A write or re-read that throws must not take the card's only
+                // verb with it: the write is done either way, and the next read
+                // is offered again by the same button the operator just used.
+                busy = false
+                invalidate.isEnabled = true
+            }
         }
     }
 
@@ -217,14 +224,20 @@ class CacheSection(
         busy = true
         invalidate.isEnabled = false
         scope.launch {
-            val result = withContext(Dispatchers.IO) { api.invalidateCacheEntries(model = model) }
-            busy = false
-            report(
-                result is ApiClient.Result.Ok,
-                R.string.cache_invalidate_done,
-                R.string.cache_invalidate_failed,
-            )
-            start()
+            try {
+                val result = withContext(Dispatchers.IO) { api.invalidateCacheEntries(model = model) }
+                report(
+                    result is ApiClient.Result.Ok,
+                    R.string.cache_invalidate_done,
+                    R.string.cache_invalidate_failed,
+                )
+                start()
+            } finally {
+                // The same contract the delete keeps: a write or re-read that
+                // throws must not leave the verb dead with no reason shown.
+                busy = false
+                invalidate.isEnabled = true
+            }
         }
     }
 
