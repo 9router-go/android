@@ -679,6 +679,85 @@ class UpdateLogicTest {
         }
     }
 
+    @Test
+    fun `an installable release one feed page back is still found`() {
+        // The failure this pins: the feed was read once — twenty entries, no
+        // page parameter — so a channel whose twenty newest releases all lack
+        // an APK reported "no Android asset" forever while an installable
+        // release sat one page back. fetchReleases has to follow the feed's
+        // own Link rel=next, and check's sorted-by-compare ordering then picks
+        // the newest installable release across every page read.
+        val app = org.robolectric.RuntimeEnvironment.getApplication()
+        val server = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
+        val port = server.localPort
+
+        /** A release carrying only desktop assets — no APK, no gateway binary. */
+        fun apkless(tag: String) =
+            """{"tag_name":"$tag","assets":[{"name":"9router-go-linux-amd64","browser_download_url":"https://x/linux","size":10}]}"""
+
+        // Feed order is newest first: twenty APK-less releases on page 1, the
+        // installable one at the head of page 2.
+        val page1 = (21 downTo 2).joinToString(",", prefix = "[", postfix = "]") { apkless("v1.0.$it") }
+        val page2 =
+            """[{"tag_name":"v1.0.1","assets":[{"name":"9router-go.apk","browser_download_url":"https://x/apk","size":67179034}]}]"""
+
+        val serving = Thread {
+            server.use { listener ->
+                while (true) {
+                    val conn = try {
+                        listener.accept()
+                    } catch (_: Exception) {
+                        return@use
+                    }
+                    try {
+                        conn.use { sock ->
+                            val head = StringBuilder()
+                            val inb = sock.getInputStream()
+                            while (!head.contains("\r\n\r\n")) {
+                                val c = inb.read()
+                                if (c < 0) return@use
+                                head.append(c.toChar())
+                            }
+                            val path = head.toString().substringAfter(' ').substringBefore(' ')
+                            val (body, link) = when {
+                                // "&page=2", not "page=2": the first request's
+                                // per_page=20 contains the bare substring too.
+                                path.contains("&page=2") -> page2 to null
+                                path.contains("/releases") ->
+                                    page1 to """<http://127.0.0.1:$port/releases?per_page=20&page=2>; rel="next""""
+                                // The SHA256SUMS.txt probe: the release publishes none.
+                                else -> "not found" to null
+                            }
+                            val bytes = body.toByteArray()
+                            val linkHeader = link?.let { "Link: $it\r\n" } ?: ""
+                            val status = if (body == "not found") "404 Not Found" else "200 OK"
+                            sock.getOutputStream().write((
+                                "HTTP/1.1 $status\r\n" +
+                                    "Content-Type: application/json\r\n" +
+                                    linkHeader +
+                                    "Content-Length: ${bytes.size}\r\n" +
+                                    "Connection: close\r\n\r\n"
+                                ).toByteArray() + bytes)
+                        }
+                    } catch (_: Exception) {
+                    }
+                }
+            }
+        }
+        serving.isDaemon = true
+        serving.start()
+
+        val updater = InAppUpdater(app, "http://127.0.0.1:$port/releases?per_page=20")
+        updater.checksumsBaseUrl = "http://127.0.0.1:$port"
+        val result = runBlocking(Dispatchers.IO) { updater.check("0.9.0") }
+        server.close()
+
+        val available = result as? UpdateCheck.Available
+        assertTrue("the page-2 APK must be found, got: $result", available != null)
+        assertEquals("v1.0.1", available?.version)
+        assertEquals("https://x/apk", available?.downloadUrl)
+    }
+
     private fun drainRequest(sock: Socket) {
         val inb = sock.getInputStream()
         val buf = StringBuilder()
