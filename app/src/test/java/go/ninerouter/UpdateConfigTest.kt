@@ -53,4 +53,17 @@ class UpdateConfigTest {
             UpdateConfig.accepts("typo", "1.9.15-exp.16"),
         )
     }
+
+    /**
+     * The stored auto_check toggle must not exist: nothing ever read it, so a
+     * switch the operator could set changed no behaviour anywhere. The fix is
+     * removal, and this pins the removal - the surface offers no way to store
+     * the flag, so it cannot silently grow a second dead key later.
+     */
+    @Test
+    fun `the stored autoCheck toggle is gone from the config surface`() {
+        val methodNames = UpdateConfig::class.java.methods.map { it.name }
+        assertFalse("autoCheck is still storable but no code reads it", methodNames.contains("setAutoCheck"))
+        assertFalse(methodNames.contains("getAutoCheck"))
+    }
 }
