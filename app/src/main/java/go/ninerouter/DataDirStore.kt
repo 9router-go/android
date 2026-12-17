@@ -129,11 +129,22 @@ class DataDirStore(context: Context) {
         // [resolveDir] to the same directory, so the list would show two
         // locations that are one database, and tapping either would move the
         // same data - a screen that cannot tell the operator which is real.
+        // The comparison is by resolved directory, not by spelling: /sdcard/9router
+        // and /storage/emulated/0/9router are one directory through /sdcard's
+        // symlink, and deduping on the raw strings would keep a row per spelling
+        // while [resolveDir] points both at one database. A content URI is not a
+        // filesystem path, so its entries keep the raw comparison.
         // The returned entry is also made active: a re-pick is the operator
         // saying "use this one", and returning the stored row with its old
         // active flag would make tapping an already-listed folder do nothing
         // at all - which is how it read when the row was de-selected before.
-        entries().firstOrNull { it.path == path }?.let { existing ->
+        entries().firstOrNull { existing ->
+            if (existing.isContentUri || isContentUri) {
+                existing.path == path
+            } else {
+                canonicalPathOf(existing.path) == canonicalPathOf(path)
+            }
+        }?.let { existing ->
             // `activate=false` is the one caller that must not re-point the
             // gateway: restoring a saved location re-reads the row that is
             // already there, and taking the active mark off the operator's
@@ -168,7 +179,11 @@ class DataDirStore(context: Context) {
             // by name would then have to share one directory.
             id = java.util.UUID.randomUUID().toString(),
             label = distinctLabel,
-            path = path,
+            // The canonical form, so the row is stored against the directory it
+            // resolves to rather than the spelling it was picked by: the gateway
+            // opens this path, and a later re-pick through the symlinked alias
+            // then compares identical spellings on both sides.
+            path = if (isContentUri) path else canonicalPathOf(path),
             isContentUri = isContentUri,
             active = activate,
         )
@@ -289,6 +304,18 @@ class DataDirStore(context: Context) {
             File(filesDir, "data").apply { mkdirs() }
     }
 }
+
+/**
+ * The path resolved to the directory it names, or the raw string when
+ * resolution fails.
+ *
+ * [File.getCanonicalFile] follows symlinked parents (/sdcard is one link to
+ * /storage/emulated/0) and normalises spelling, so two strings that name one
+ * directory compare equal; the fallback keeps a path the filesystem refuses
+ * to resolve comparable as itself instead of crashing [add].
+ */
+private fun canonicalPathOf(path: String): String =
+    runCatching { File(path).canonicalFile.path }.getOrDefault(path)
 
 /**
  * Resolves a stored entry to a directory the gateway process can open.
