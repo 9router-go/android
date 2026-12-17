@@ -118,6 +118,21 @@ object LogRedactor {
     )
 
     /**
+     * A quoted separator must mask to its closing quote (or end of line,
+     * for the truncated record a json logger cuts at the entry boundary):
+     * a passphrase holds spaces, and the single-word value class above
+     * left the credential's tail in the exported and shared log. The
+     * separator's trailing quote is required here - without it the class
+     * would swallow the rest of an unquoted line. `\\.` keeps an escaped
+     * quote inside the value, and the lookahead leaves the closing quote
+     * in the line so the shape the operator reads is preserved.
+     */
+    private val QUOTED_PARAM_PATTERN = Regex(
+        "(?i)\\b(" + SECRET_PARAMS.joinToString("|") { Regex.escape(it) } +
+            ")(\\\\?[\"']?\\s*[:=]\\s*\\\\?[\"'])((?:\\\\.|[^\"\\\\])*)(?=\"|$)",
+    )
+
+    /**
      * `Authorization: Basic ***` and friends, in a logged header dump.
      *
      * The scheme is not always `bearer`: a provider answers with Basic
@@ -177,6 +192,9 @@ object LogRedactor {
         // PEM first: the label match below would eat the BEGIN delimiter and
         // leave the base64 body behind.
         var out = PEM_KEY.replace(line, "REDACTED")
+        out = QUOTED_PARAM_PATTERN.replace(out) { m ->
+            "${m.groupValues[1]}${m.groupValues[2]}REDACTED"
+        }
         out = PARAM_PATTERN.replace(out) { m ->
             "${m.groupValues[1]}${m.groupValues[2]}REDACTED"
         }
