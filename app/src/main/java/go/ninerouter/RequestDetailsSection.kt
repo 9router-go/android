@@ -116,7 +116,7 @@ class RequestDetailsSection(
         val status = row.statusLabel()
         if (status.isNotEmpty()) parts.add(status)
         if (row.durationMs > 0) {
-            parts.add(context.getString(R.string.request_details_ms, usGroup(row.durationMs)))
+            parts.add(RequestDetailSheet.formatDuration(row.durationMs))
         }
         if (row.promptTokens > 0 || row.completionTokens > 0) {
             parts.add(

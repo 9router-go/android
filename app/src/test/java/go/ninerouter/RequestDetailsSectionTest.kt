@@ -111,7 +111,7 @@ class RequestDetailsSectionTest {
         check(title == "claude-sonnet-4") { "row title: $title" }
         // Tokens are the snake_case counts the gateway sent, not zeroes.
         check(meta.contains("1,200 in · 300 out")) { "row tokens: $meta" }
-        check(meta.contains("4,820 ms")) { "row duration: $meta" }
+        check(meta.contains("4.8 s")) { "row duration: $meta" }
         check(meta.contains("$0.0123")) { "row cost: $meta" }
         check(meta.contains("loop warning")) { "loop badge: $meta" }
         check(meta.contains("40 tokens saved")) { "saved badge: $meta" }
@@ -121,6 +121,33 @@ class RequestDetailsSectionTest {
         // A tap reports the request the operator chose.
         first.performClick()
         check(opened == listOf("req-1")) { "tap opened $opened" }
+    }
+
+    /** The list row and the sheet spell one request's duration the same way. */
+    @Test
+    fun `the row and its sheet state one duration`() {
+        val envelope = JSONObject(
+            """
+            {
+              "details": [
+                {
+                  "id": "req-3",
+                  "model": "claude-sonnet-4",
+                  "status": "success",
+                  "latency": {"total": 1500}
+                }
+              ],
+              "total": 1,
+              "offset": 0
+            }
+            """.trimIndent(),
+        )
+        val card = card()
+        section(card, {}).render(RequestDetailsPage.from(envelope))
+        val list = card.findViewById<LinearLayout>(R.id.request_details_list)
+        val meta = ((list.getChildAt(0) as LinearLayout).getChildAt(1) as TextView).text.toString()
+        check(meta.contains("1.5 s")) { "row duration: $meta" }
+        check(!meta.contains("1,500 ms")) { "row duration: $meta" }
     }
 
     /** A row with no tokens, no cost and no badges carries only what it has. */
@@ -297,7 +324,7 @@ class RequestDetailsSectionTest {
         val first = list.getChildAt(0) as LinearLayout
         val meta = (first.getChildAt(1) as TextView).text.toString()
 
-        check(meta.contains("4,820 ms")) { "row duration: $meta" }
+        check(meta.contains("4.8 s")) { "row duration: $meta" }
         check(meta.contains("1,200 in · 300 out")) { "row tokens: $meta" }
         check(meta.contains("40 tokens saved")) { "saved badge: $meta" }
     }
