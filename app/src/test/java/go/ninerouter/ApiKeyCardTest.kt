@@ -20,6 +20,7 @@ import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.runner.RunWith
@@ -73,6 +74,10 @@ class ApiKeyCardTest {
         }
         """.trimIndent(),
     )
+
+    /** A read the gateway answered: the budget parsed, beside the body it gave. */
+    private fun budgetRead(body: JSONObject) =
+        ApiKeyBudgetRead(ApiKeyBudget.from(body), ApiClient.Result.Ok(body))
 
     @Test
     fun `an armed budget read parses the limits spend and headroom`() {
@@ -331,11 +336,10 @@ class ApiKeyCardTest {
                 keys,
                 UsageByKey.empty("24h"),
                 mapOf(
-                    "ok" to ApiKeyBudget.from(okBudget().put("id", "ok")),
-                    "cap" to ApiKeyBudget.from(
+                    "ok" to budgetRead(okBudget().put("id", "ok")),
+                    "cap" to budgetRead(
                         JSONObject(
-                            """
-                            {
+                            """{
                               "id": "cap",
                               "limitMicros": 50000, "limitTokens": 0, "period": "monthly",
                               "armed": true, "spentMicros": 50000, "spentTokens": 0,
@@ -398,7 +402,7 @@ class ApiKeyCardTest {
             fragment.renderApiKeysForTest(
                 listOf(aKey("k1", "reseller-a")),
                 UsageByKey.empty("24h"),
-                budgets = mapOf("k1" to null),
+                budgets = mapOf("k1" to ApiKeyBudgetRead(null, ApiClient.Result.Unreadable("broken body"))),
             )
             root.findViewById<LinearLayout>(R.id.api_keys_list)
                 .getChildAt(0)
@@ -407,6 +411,47 @@ class ApiKeyCardTest {
                 .toString()
         }
         assertEquals("Budget unreadable", unreadable)
+    }
+
+    /**
+     * A budget read the gateway refused used to arrive back as null, which the
+     * row painted as "Budget unreadable" — one sentence for a 401 from a
+     * device token the gateway rotated away and a 404 for a credential it no
+     * longer knows. The read now carries the transport's own answer beside the
+     * parsed budget, so the row can name the two.
+     */
+    @Test
+    fun `a stale token budget read reports unauthorized rather than a null budget`(): Unit = runBlocking {
+        loopbackGateway(
+            mapOf("/api/keys/k1/budget" to (401 to """{"error":"login is required before exposing the gateway"}""")),
+        )
+        try {
+            val read = DashboardApi(app).apiKeyBudget("k1")
+
+            assertNull("a 401 parsed a budget out of the gateway's refusal", read.budget)
+            assertTrue(
+                "the budget read did not report the device token stale: ${read.result}",
+                read.result is ApiClient.Result.Unauthorized,
+            )
+        } finally {
+            stopLoopback()
+        }
+    }
+
+    /** The gateway's own words for a key it does not know travel with it. */
+    @Test
+    fun `an unknown key budget read keeps the reason the gateway wrote`(): Unit = runBlocking {
+        loopbackGateway(
+            mapOf("/api/keys/k1/budget" to (404 to """{"error":"unknown key"}""")),
+        )
+        try {
+            val read = DashboardApi(app).apiKeyBudget("k1")
+
+            assertNull(read.budget)
+            assertEquals(ApiClient.Result.Refused(404, "unknown key"), read.result)
+        } finally {
+            stopLoopback()
+        }
     }
 
     /**

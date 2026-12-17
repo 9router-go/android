@@ -201,7 +201,7 @@ class HomeFragment : Fragment() {
      * the other is a row whose spend nobody can state — so the map keeps
      * them apart rather than folding both into "no budget".
      */
-    private val rowBudgets = mutableMapOf<String, ApiKeyBudget?>()
+    private val rowBudgets = mutableMapOf<String, ApiKeyBudgetRead>()
 
     /** The combo rows as the gateway last answered them, for the saving repaint. */
     private var comboRows: List<ComboEntry> = emptyList()
@@ -1097,14 +1097,14 @@ class HomeFragment : Fragment() {
      * answers, with no looper to pump.
      *
      * [budgets] is the same map [loadApiKeys] fills: an id absent from it is a
-     * row whose budget read is in flight, and an id mapped to null is a row
-     * whose read failed. Both are states the production card really draws, so
-     * both are reachable from a test rather than only by timing.
+     * row whose budget read is in flight, and an id present with a null budget
+     * is a row whose read failed — with the transport's answer beside it, so
+     * each failure state the production card draws is reachable directly.
      */
     internal fun renderApiKeysForTest(
         keys: List<ApiKeyEntry>,
         usage: UsageByKey?,
-        budgets: Map<String, ApiKeyBudget?> = emptyMap(),
+        budgets: Map<String, ApiKeyBudgetRead> = emptyMap(),
     ) {
         rowBudgets.clear()
         rowBudgets.putAll(budgets)
@@ -1210,13 +1210,13 @@ class HomeFragment : Fragment() {
      * spent/armed — but they were issued one at a time on the card's
      * coroutine, so a stale token made each read wait out the refusal before
      * the next started, and each answer repainted the whole list. The caller
-     * paints once from this map. An id whose read answers null stays null: the
-     * row draws "unreadable" rather than a zero.
+     * paints once from this map. Every read carries its [ApiClient.Result],
+     * so a null budget still says why it is null.
      */
     internal suspend fun loadBudgets(
         ids: List<String>,
-        read: suspend (String) -> ApiKeyBudget?,
-    ): Map<String, ApiKeyBudget?> = coroutineScope {
+        read: suspend (String) -> ApiKeyBudgetRead,
+    ): Map<String, ApiKeyBudgetRead> = coroutineScope {
         ids.map { id -> async { id to read(id) } }.awaitAll().toMap()
     }
     /**
@@ -1602,10 +1602,26 @@ class HomeFragment : Fragment() {
         )
     }
 
+    /**
+     * The budget line for a read that answered no budget.
+     *
+     * The two refusals an operator can act on get the gateway's own words: a
+     * 401 is a device token the gateway no longer accepts (its DATA_DIR
+     * changed under the app), and a 404 on this route is a credential the
+     * gateway has already rotated away — "unknown key", which the old single
+     * null printed as the same "Budget unreadable" as a broken read.
+     */
+    private fun budgetFailureText(result: ApiClient.Result): String = when (result) {
+        is ApiClient.Result.Unauthorized -> getString(R.string.api_key_budget_unauthorized)
+        is ApiClient.Result.Refused -> getString(R.string.api_key_budget_refused, result.message)
+        else -> getString(R.string.api_key_budget_unreadable)
+    }
+
     /** The budget sentence of one row, for the state its read is in. */
     private fun budgetText(key: ApiKeyEntry): String {
         if (!rowBudgets.containsKey(key.id)) return getString(R.string.api_key_budget_loading)
-        val budget = rowBudgets[key.id] ?: return getString(R.string.api_key_budget_unreadable)
+        val read = rowBudgets.getValue(key.id)
+        val budget = read.budget ?: return budgetFailureText(read.result)
         val period = budget.period.ifEmpty { getString(R.string.api_key_budget_period_default) }
         return when (budget.state) {
             BudgetState.NO_LIMITS -> getString(R.string.api_key_budget_none)

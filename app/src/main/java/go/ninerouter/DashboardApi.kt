@@ -203,11 +203,21 @@ open class DashboardApi(
      * number this row shows and the number that triggers a 402 are the same
      * one. A hashed key row answers 200 with a `note` instead of a spend: its
      * secret cannot be attributed in the ledger, and reporting zero would read
-     * as a fresh key. The refusal shapes (404 unknown key, 400 missing id)
-     * collapse to null, which the caller draws as an unreadable budget.
+     * as a fresh key.
+     *
+     * The [ApiClient.Result] rides beside the parsed budget because the three
+     * refusals this read can draw are three different facts the row used to
+     * collapse into one null: a 401 says the device's CLI token is stale (the
+     * gateway's DATA_DIR changed under the app), a 404 says the gateway does
+     * not know this key — the credential was rotated away — and a 500 says the
+     * read broke. Only an unanswered question is null; the caller draws each
+     * refusal with the reason the gateway wrote.
      */
-    suspend fun apiKeyBudget(id: String): ApiKeyBudget? =
-        (api.get(budgetPath(id)) as? ApiClient.Result.Ok)?.let { ApiKeyBudget.from(it.body) }
+    suspend fun apiKeyBudget(id: String): ApiKeyBudgetRead =
+        when (val r = api.get(budgetPath(id))) {
+            is ApiClient.Result.Ok -> ApiKeyBudgetRead(ApiKeyBudget.from(r.body), r)
+            else -> ApiKeyBudgetRead(null, r)
+        }
 
     /**
      * Writes one key's token ceiling.
@@ -1234,6 +1244,20 @@ data class ApiKeyEntry(
 
 /** The four answers the budget read can give a key's row. */
 enum class BudgetState { OK, EXHAUSTED, HASHED, NO_LIMITS }
+
+/**
+ * One budget read: the parsed budget, and the [ApiClient.Result] it came from.
+ *
+ * The budget is null exactly when the gateway did not answer one, and the
+ * result is what says why — the shape [RequestDetailsRead] already uses, for
+ * the same reason: a null budget alone paints one "unreadable" line over a
+ * stale device token, a key the gateway rotated away and a broken read,
+ * which are three different things for an operator to do next.
+ */
+data class ApiKeyBudgetRead(
+    val budget: ApiKeyBudget?,
+    val result: ApiClient.Result,
+)
 
 /**
  * One key's period budget, as `GET /api/keys/{id}/budget` answers it
