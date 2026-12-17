@@ -83,6 +83,10 @@ class InAppUpdater(
         // `.9` first — which would offer a downgrade as an update.
         val onChannel = releases
             .filter { config.accepts(it.tagName) }
+            // The tag the operator dismissed is not offered again, on either
+            // path: filtering here keeps the newest-on-channel bookkeeping and
+            // both selection lists downstream of the same decision.
+            .filter { it.tagName != config.dismissedVersion }
             .sortedWith { a, b -> compare(b.tagName, a.tagName) }
 
         // An operator on the experimental channel follows the experimental

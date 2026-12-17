@@ -698,4 +698,88 @@ class UpdateLogicTest {
         assertThrows(JSONException::class.java) { parseReleases("[{\"tag_name\": \"v1.9.18\"") }
         assertThrows(JSONException::class.java) { parseReleases("not json at all") }
     }
+
+    // ---- dismissed releases ----
+    //
+    // UpdateConfig stores the last tag the operator dismissed, and check() is
+    // the reader that has to honour it: a tag the operator declined is not
+    // handed back as Available on the next check.
+
+    @Test
+    fun `the dismissed version round-trips through prefs`() {
+        val app = org.robolectric.RuntimeEnvironment.getApplication()
+        UpdateConfig(app).dismissedVersion = "v1.9.18"
+        assertEquals("v1.9.18", UpdateConfig(app).dismissedVersion)
+    }
+
+    @Test
+    fun `a release the operator dismissed is not offered again`() {
+        // The scenario the issue names: the feed's newest release is the one
+        // the operator dismissed. The check must fall through to the next
+        // release the channel still offers.
+        val app = org.robolectric.RuntimeEnvironment.getApplication()
+        UpdateConfig(app).dismissedVersion = "v1.9.18"
+        val feed = """
+            [
+              {"tag_name":"v1.9.18","body":"newest","assets":[{"name":"9router-go.apk","browser_download_url":"https://x/new","size":123}]},
+              {"tag_name":"v1.9.17","body":"older","assets":[{"name":"9router-go.apk","browser_download_url":"https://x/old","size":100}]}
+            ]
+        """.trimIndent()
+        val server = ServerSocket(0, 4, InetAddress.getByName("127.0.0.1"))
+        val port = server.localPort
+        val serving = Thread {
+            server.use { listener ->
+                while (true) {
+                    val conn = try { listener.accept() } catch (_: Exception) { return@use }
+                    try {
+                        // The digest file is answered 404 — the release simply
+                        // publishes no checksum, which check() reports as an
+                        // offer without a digest, never an error.
+                        val requestLine = readRequestLine(conn)
+                        val body = if (requestLine.contains("SHA256SUMS.txt")) "" else feed
+                        val status = if (body.isEmpty()) "404 Not Found" else "200 OK"
+                        conn.getOutputStream().apply {
+                            write(
+                                ("HTTP/1.1 $status\r\n" +
+                                    "Content-Type: application/json\r\n" +
+                                    "Content-Length: ${body.toByteArray().size}\r\n\r\n" +
+                                    body).toByteArray(),
+                            )
+                            flush()
+                        }
+                    } catch (_: Exception) {
+                    } finally {
+                        conn.close()
+                    }
+                }
+            }
+        }
+        serving.isDaemon = true
+        serving.start()
+        try {
+            val updater = InAppUpdater(app, "http://127.0.0.1:$port/releases?per_page=20")
+            updater.checksumsBaseUrl = "http://127.0.0.1:$port"
+            val result = runBlocking { updater.check("1.0.0") }
+            assertEquals(
+                "the dismissed release must be skipped for the next one on the channel: $result",
+                "v1.9.17",
+                (result as? UpdateCheck.Available)?.version,
+            )
+        } finally {
+            server.close()
+            serving.join(5_000)
+        }
+    }
+
+    /** The first line of the request [sock] carries, headers drained. */
+    private fun readRequestLine(sock: Socket): String {
+        val inb = sock.getInputStream()
+        val buf = StringBuilder()
+        while (!buf.contains("\r\n\r\n")) {
+            val c = inb.read()
+            if (c < 0) break
+            buf.append(c.toChar())
+        }
+        return buf.toString().lineSequence().firstOrNull()?.trim() ?: ""
+    }
 }
