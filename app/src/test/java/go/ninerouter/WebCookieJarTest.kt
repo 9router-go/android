@@ -11,7 +11,16 @@ private const val NOW = 1_700_000_000_000L
 
 /**
  * How [WebCookieJar.renderCookie] turns an OkHttp cookie into the string
- * `CookieManager.setCookie` accepts.
+ * `CookieManager.setCookie` accepts, and how [WebCookieJar.rebuild] turns the
+ * string the store hands back into those cookies again.
+ *
+ * The scope a server set is part of that round trip: the store returns each
+ * cookie with the attributes it was written with, so reading the `Path` back
+ * is what keeps a `/dashboard`-scoped session off every other path on the
+ * host. The read side is tested as its own function — renderCookie takes the
+ * clock as an argument and rebuild takes the store's string — because those
+ * are the parts worth testing, while the store read and write stay with the
+ * device-side caller.
  *
  * OkHttp's [Cookie.expiresAt] is an absolute epoch time in **millis**; the
  * WebView store reads Max-Age as seconds **from now**. Rendering
@@ -123,5 +132,30 @@ class WebCookieJarTest {
             "dashboard_session=s3cret; Path=/dashboard; Domain=localhost; Max-Age=86400; Secure; HttpOnly",
             rendered,
         )
+    }
+
+    @Test
+    fun `a cookie survives the store round trip with the scope the server set`() {
+        // The WebView store hands the rendered cookie back, Path included.
+        // Reading it back is what keeps a /dashboard-scoped session off every
+        // other path on the host; skipping the rest of the attribute pairs is
+        // what keeps them from being rebuilt as cookies of their own.
+        val raw = WebCookieJar.renderCookie(
+            cookie {
+                path("/dashboard")
+                expiresAt(NOW + 24L * 60 * 60 * 1000)
+                secure()
+                httpOnly()
+            },
+            NOW,
+        )
+
+        val loaded = WebCookieJar.rebuild(raw, "localhost")
+
+        assertEquals("attribute pairs must not become cookies: $raw", 1, loaded.size)
+        val reloaded = loaded.single()
+        assertEquals("dashboard_session", reloaded.name)
+        assertEquals("s3cret", reloaded.value)
+        assertEquals("/dashboard", reloaded.path)
     }
 }

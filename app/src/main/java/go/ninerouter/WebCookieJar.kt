@@ -39,17 +39,7 @@ class WebCookieJar : okhttp3.CookieJar {
 
     override fun loadForRequest(url: HttpUrl): List<okhttp3.Cookie> {
         val raw = web.getCookie(url.toString()) ?: return emptyList()
-        return raw.split(';').mapNotNull { piece ->
-            val parts = piece.trim().split('=', limit = 2)
-            if (parts.size != 2) return@mapNotNull null
-            // A Cookie.Builder that cannot name a domain is a cookie that
-            // would not be sent back, so the host of the URL is used.
-            val builder = okhttp3.Cookie.Builder()
-                .name(parts[0])
-                .value(parts[1])
-                .domain(url.host)
-            runCatching { builder.build() }.getOrNull()
-        }
+        return rebuild(raw, url.host)
     }
 
     /**
@@ -68,6 +58,56 @@ class WebCookieJar : okhttp3.CookieJar {
     }
 
     companion object {
+
+        /**
+         * The value-bearing attributes a rendered cookie carries, so a pair
+         * named for one is never rebuilt as a cookie of its own.
+         */
+        private val ATTRIBUTE_NAMES = setOf("path", "domain", "max-age", "expires", "samesite")
+
+        /**
+         * Rebuilds the cookies [raw] — the `name=value; Attr=…` string
+         * [CookieManager.getCookie] hands back — against [host], the host of
+         * the URL they were read for.
+         *
+         * The store returns each cookie with the attributes it was written
+         * with, and an attribute pair names its own attribute, so the pairs
+         * after a cookie's `name=value` describe that cookie: reading `Path`
+         * back is what keeps the scope the server set, and skipping the rest
+         * is what stops them being rebuilt as cookies of their own. A
+         * `Cookie.Builder` that cannot name a domain is a cookie that would
+         * not be sent back, so pairs that fail to build are dropped.
+         */
+        internal fun rebuild(raw: String, host: String): List<okhttp3.Cookie> {
+            val loaded = mutableListOf<okhttp3.Cookie>()
+            var building: okhttp3.Cookie.Builder? = null
+            fun flush() {
+                building?.let { builder ->
+                    runCatching { builder.build() }.getOrNull()?.let { cookie -> loaded.add(cookie) }
+                }
+                building = null
+            }
+            for (piece in raw.split(';')) {
+                val parts = piece.trim().split('=', limit = 2)
+                if (parts.size != 2) continue
+                val (name, value) = parts
+                val pending = building
+                if (pending != null && name.lowercase() in ATTRIBUTE_NAMES) {
+                    // OkHttp requires a leading slash, so a store that emits a
+                    // bare Path= leaves the builder on its default.
+                    if (name.lowercase() == "path" && value.startsWith("/")) pending.path(value)
+                    continue
+                }
+                flush()
+                building = okhttp3.Cookie.Builder()
+                    .name(name)
+                    .value(value)
+                    .domain(host)
+            }
+            flush()
+            return loaded
+        }
+
         /**
          * Renders one cookie as the `name=value; Attr=…` string
          * [CookieManager.setCookie] accepts, with [now] the epoch millis
