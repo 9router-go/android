@@ -775,12 +775,14 @@ open class DashboardApi(
      * to being disabled. Splitting it would mean two requests per panel and a
      * moment where the audit and the counters disagree about which loop run
      * they belong to.
+     *
+     * The raw [ApiClient.Result] is returned, not a parsed fallback: a refused
+     * read must stay a read that did not answer, so the caller can show the
+     * gateway's reason. Answering `ModelHealth.empty()` as the failure case
+     * instead turned a 401 into "the model-health loop is off and no model is
+     * failing" - a verdict the gateway never returned.
      */
-    suspend fun modelHealth(): ModelHealth =
-        when (val r = api.get("/api/models/health")) {
-            is ApiClient.Result.Ok -> ModelHealth.from(r.body)
-            else -> ModelHealth.empty()
-        }
+    suspend fun modelHealth(): ApiClient.Result = api.get("/api/models/health")
 
 // ── Resilience: model breakers ──────────────────────────────────────
 
@@ -2103,8 +2105,6 @@ data class ModelHealth(
                 failures = failures,
             )
         }
-
-        fun empty() = ModelHealth(false, emptyList(), emptyMap())
     }
 }
 
