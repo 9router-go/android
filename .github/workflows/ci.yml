@@ -298,6 +298,17 @@ jobs:
             exit 1
           fi
 
+      # The resolve step's already-published probe answered 000 on a transport
+      # failure and read it as "unpublished", so the run published, `gh release
+      # create` answered HTTP 422 already_exists, and the daily release reddened
+      # after the whole build and sign had already run. The step runs the resolve
+      # step release.yml actually ships - extracted from the workflow with the
+      # runner's own substitutions applied - against a stub curl, so the four
+      # probe shapes (404 publishes, 200 does not, 000 and 403 fail the resolve)
+      # are held by a pull request rather than by the next morning's cron.
+      - name: Test the already-published probe
+        run: bash scripts/test-release-published-probe.sh
+
       # One invocation, one configuration phase. Five separate ./gradlew runs -
       # compile, tests, lint, both APK assembles - each paid the whole
       # configuration phase again (gateway-version.txt, the versionCode
