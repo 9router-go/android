@@ -57,6 +57,27 @@ class WebCookieJar : okhttp3.CookieJar {
         web.flush()
     }
 
+    /**
+     * Drops every cookie this jar holds, for good.
+     *
+     * Every password write the gateway takes — a rotation through
+     * [DashboardAuthClient.changePassword] or a reset through
+     * [DashboardApi.resetPassword] — revokes the sessions it had issued, so
+     * the cookie this jar still carries is dead server-side the moment the
+     * gateway answers. Leaving it in the store is what kept it on the wire:
+     * both HTTP clients and the WebView re-sent a revoked session until the
+     * app process died.
+     *
+     * `removeAllCookie`, not `removeSessionCookie`: the store is not this
+     * jar's alone — it is the WebView's process-wide store, and a persistent
+     * cookie left by a gateway that sets one is just as revoked. This jar is
+     * the app's only cookie store, so clearing all of it clears this jar.
+     */
+    fun clear() {
+        web.removeAllCookie()
+        web.flush()
+    }
+
     companion object {
 
         /**

@@ -123,7 +123,12 @@ class DashboardAuthClient(private val context: Context) {
                     val text = resp.body?.string().orEmpty()
                     val message = message(text)
                     when {
-                        resp.isSuccessful -> Result.Done
+                        // The rotation revoked every token the gateway had
+                        // issued — this client's session included — so the
+                        // cookie it holds is dead on the wire from here. Clear
+                        // it with the store rather than leaving it for the
+                        // next call to re-send.
+                        resp.isSuccessful -> Result.Done.also { WebCookieJar.shared.clear() }
                         // 401 is the ordinary "wrong password" answer; anything
                         // else (403 for SSO or tunnel-gated, 429 for lockout) is
                         // a state the operator has to act on differently, so it

@@ -1,13 +1,24 @@
 package go.ninerouter.app
 
+import android.webkit.CookieManager
 import okhttp3.Cookie
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowCookieManager
 
 /** A fixed epoch millis, so no test here touches a clock. */
 private const val NOW = 1_700_000_000_000L
+
+/** The dashboard URL the store is written through, as the app builds it. */
+private val BASE = "http://localhost:8080/api/auth/login".toHttpUrlOrNull()!!
 
 /**
  * How [WebCookieJar.renderCookie] turns an OkHttp cookie into the string
@@ -31,7 +42,21 @@ private const val NOW = 1_700_000_000_000L
  * for a session cookie — is the part worth testing, while the store write and
  * the clock read stay with the device-side caller.
  */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
 class WebCookieJarTest {
+
+    @Before
+    fun freshStore() {
+        // The WebView store is a process-wide singleton: reset it so one
+        // test's cookie cannot answer another's assertion.
+        ShadowCookieManager.resetCookies()
+    }
+
+    @After
+    fun dropStore() {
+        ShadowCookieManager.resetCookies()
+    }
 
     private fun cookie(build: Cookie.Builder.() -> Unit): Cookie =
         Cookie.Builder()
@@ -157,5 +182,50 @@ class WebCookieJarTest {
         assertEquals("dashboard_session", reloaded.name)
         assertEquals("s3cret", reloaded.value)
         assertEquals("/dashboard", reloaded.path)
+    }
+
+    /**
+     * The half of the jar [renderCookie] cannot reach: the store it writes
+     * into, and what a rotation owes it afterwards.
+     *
+     * Every password write bumps the gateway's session epoch and revokes
+     * every token, so the cookie this jar holds is dead the moment the
+     * gateway answers. Nothing called `CookieManager.removeSessionCookie` or
+     * `removeAllCookie` anywhere in the app, so the dead cookie stayed in the
+     * shared store and both HTTP clients and the WebView re-sent it on every
+     * call. [WebCookieJar.clear] is the missing path: this pins that a saved
+     * session cookie stops being in the store once it runs.
+     *
+     * The store is asserted with `hasCookies` and a direct `getCookie` read
+     * because those are the observables the shadow answers honestly, while
+     * `loadForRequest` reads through a URL the store's host filter does not
+     * match — the jar contract (nothing on the wire) closes the test.
+     */
+    @Test
+    fun `clear drops the session cookie the gateway has already revoked`() {
+        val jar = WebCookieJar()
+        jar.saveFromResponse(BASE, listOf(cookie { }))
+
+        assertTrue(
+            "the saved session cookie must be in the store before clear",
+            CookieManager.getInstance().hasCookies(),
+        )
+        assertTrue(
+            "the saved session cookie must be readable before clear, got " +
+                "${CookieManager.getInstance().getCookie("localhost")}",
+            CookieManager.getInstance().getCookie("localhost")
+                ?.contains("dashboard_session") == true,
+        )
+
+        jar.clear()
+
+        assertFalse(
+            "clear must drop the revoked session cookie from the store",
+            CookieManager.getInstance().hasCookies(),
+        )
+        assertTrue(
+            "a revoked session must not ride the wire after clear",
+            jar.loadForRequest(BASE).isEmpty(),
+        )
     }
 }
