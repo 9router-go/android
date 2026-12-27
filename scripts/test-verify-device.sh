@@ -132,6 +132,10 @@ if [ -z "$FGS" ]; then
   echo "no # >>> foreground-service block in $VERIFY" >&2
   exit 1
 fi
+# PKG is read by the predicate the `eval` below defines: shellcheck cannot
+# trace a variable through eval, so it reads as unused. The value is the
+# package the notification dump must name — the assertion the predicate makes.
+# shellcheck disable=SC2034
 PKG="go.ninerouter.app"
 eval "$FGS"
 

@@ -101,7 +101,12 @@ chmod +x "$WORK/curl"
 # The shape the API answers with: a release is its tag plus its asset names, and
 # only one named 9router-go-android-arm64 makes it a candidate. One stable tag
 # keeps the matrix a single entry, so the assertion reads one publish flag.
+# The quotes in the fixture are literal JSON content, not shell syntax, and the
+# stub reads the variable only through a quoted expansion — SC2089/SC2090 warn
+# about re-evaluation that cannot happen here.
+# shellcheck disable=SC2089
 FIXTURE='[{"tag_name":"v2.0.0","assets":[{"name":"9router-go-android-arm64"}]}]'
+# shellcheck disable=SC2090
 export FIXTURE
 
 PROBE_LOG="$WORK/probe.log"
