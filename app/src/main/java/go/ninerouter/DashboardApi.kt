@@ -768,6 +768,20 @@ open class DashboardApi(
             else -> false
         }
 
+    /**
+     * Tails the gateway's console log stream, one line at a time.
+     *
+     * The route is the gateway's own SSE feed (`GET
+     * /api/translator/console-logs/stream`, router.go) — the same words the
+     * dashboard's log panel renders, pushed as they happen. The lines go to
+     * [onLine] as they arrive and the stream ends when the gateway closes it;
+     * a refusal or an unreachable gateway comes back as the [ApiClient.Result]
+     * [ApiClient.stream] answers with, so the caller reads one vocabulary for
+     * both the lines and the failure.
+     */
+    suspend fun consoleLogStream(onLine: (String) -> Unit): ApiClient.Result =
+        api.stream("/api/translator/console-logs/stream", onLine)
+
     // ── Model health ────────────────────────────────────────────────────
 
     /**
