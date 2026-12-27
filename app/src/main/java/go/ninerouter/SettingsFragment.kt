@@ -1997,6 +1997,15 @@ class SettingsFragment : Fragment() {
                 is DataDirBackup.Result.Exported -> {
                     dataDirStatus.text = getString(R.string.data_dir_exported)
                     Toast.makeText(context, R.string.data_dir_exported, Toast.LENGTH_SHORT).show()
+                    // The archive exists: record it so the operator can list
+                    // and prune it from inside the app. record() refuses
+                    // anything but Exported, so the success-branch gate holds
+                    // even if this call ever moves.
+                    BackupRegistry(context).record(
+                        result,
+                        name = uri.lastPathSegment ?: uri.toString(),
+                        uri = uri.toString(),
+                    )
                     // The row "export, then remove" was waiting on is dropped
                     // here, not when the picker answered: the archive has to
                     // exist first, because that is what the operator was paying
