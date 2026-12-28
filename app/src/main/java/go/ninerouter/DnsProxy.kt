@@ -48,12 +48,28 @@ class DnsProxy(
     private var upstreams: List<InetSocketAddress> = upstreams
 
     /**
+     * One unconnected socket per upstream, bought on first use and held for
+     * the life of the resolver set. [ask] used to bind and close a socket per
+     * lookup — a port bind on the tunnel's critical path for a
+     * process-single forwarder that dials the same nameservers for hours
+     * (issue #549). [setUpstreams] prunes the sockets of resolvers the phone
+     * has left; [stop] closes the rest.
+     */
+    private val upstreamSockets =
+        java.util.concurrent.ConcurrentHashMap<InetSocketAddress, DatagramSocket>()
+
+    /**
      * Points the forwarder at a new resolver set, keeping the socket and the
      * port the consumer was already handed. Rebinding instead would take the
-     * port from under a `cloudflared` that is mid-lookup.
+     * port from under a `cloudflared` that is mid-lookup. The forward sockets
+     * of resolvers the new set dropped are closed here.
      */
     fun setUpstreams(next: List<InetSocketAddress>) {
         upstreams = next
+        val keep = next.toSet()
+        upstreamSockets.keys.filter { it !in keep }.forEach { stale ->
+            runCatching { upstreamSockets.remove(stale)?.close() }
+        }
     }
 
     private var socket: DatagramSocket? = null
@@ -106,6 +122,8 @@ class DnsProxy(
         runCatching { socket?.close() }
         socket = null
         port = 0
+        upstreamSockets.values.forEach { runCatching { it.close() } }
+        upstreamSockets.clear()
     }
 
     private fun serve(server: DatagramSocket) {
@@ -145,12 +163,11 @@ class DnsProxy(
     /**
      * Asks each upstream in turn, returning the first usable answer.
      *
-     * Tried in order and not in parallel, because a parallel attempt would
-     * open a socket per nameserver on every query and the cost of a lookup is
-     * paid by a process that is already trying to connect. The first nameserver
-     * is the one the framework prefers, and the rest are only reached when it
-     * is unreachable — the case a phone on a captive network or a dead link
-     * actually hits.
+     * Tried in order and not in parallel, because the cost of a lookup is
+     * paid by a process that is already trying to connect, and the first
+     * nameserver is the one the framework prefers — the rest are only reached
+     * when it is unreachable, the case a phone on a captive network or a dead
+     * link actually hits.
      *
      * When every upstream fails, one warning is written naming the last one
      * tried and its throwable. The class doc promises exactly this diagnostic:
@@ -183,32 +200,64 @@ class DnsProxy(
     private class Attempt(val answer: ByteArray?, val failure: Throwable?)
 
     private fun ask(upstream: InetSocketAddress, query: ByteArray): Attempt {
-        val socket = DatagramSocket().apply {
-            soTimeout = timeoutMs
+        // One socket per upstream, held for the resolver set's life: the bind
+        // used to be paid per lookup, on the tunnel's critical path, for a
+        // forwarder that dials the same nameservers for hours (#549). The
+        // socket stays unconnected, so the transaction-id check below remains
+        // the only thing standing between a lookup and a spoofed answer.
+        val socket = upstreamSockets.computeIfAbsent(upstream) {
+            DatagramSocket().apply { soTimeout = timeoutMs }
         }
         return try {
-            socket.send(
-                DatagramPacket(query, query.size, upstream),
-            )
-            val buffer = ByteArray(UDP_LIMIT)
-            val packet = DatagramPacket(buffer, buffer.size)
-            socket.receive(packet)
-            val answer = ByteArray(packet.length).also {
-                System.arraycopy(packet.data, 0, it, 0, packet.length)
+            // The socket is shared by every forward to this upstream, and an
+            // unconnected socket hands whichever reply arrives first to
+            // whichever thread is listening: two concurrent queries would
+            // trade answers and both fail the transaction-id check below.
+            // One query at a time per socket.
+            synchronized(socket) {
+                socket.send(
+                    DatagramPacket(query, query.size, upstream),
+                )
+                val buffer = ByteArray(UDP_LIMIT)
+                val packet = DatagramPacket(buffer, buffer.size)
+                socket.receive(packet)
+                val answer = ByteArray(packet.length).also {
+                    System.arraycopy(packet.data, 0, it, 0, packet.length)
+                }
+                // The socket is unconnected and bound to an ephemeral port, so any
+                // process that guesses the port can answer for the name this
+                // forwarder resolves — and cloudflared would then dial an address
+                // an attacker chose. A valid resolver echoes the transaction id
+                // and the question; anything else is not an answer to this query.
+                if (!dnsAnswerMatches(query, answer)) {
+                    discard(upstream, socket)
+                    return@synchronized Attempt(null, null)
+                }
+                Attempt(answer, null)
             }
-            // The socket is unconnected and bound to an ephemeral port, so any
-            // process that guesses the port can answer for the name this
-            // forwarder resolves — and cloudflared would then dial an address
-            // an attacker chose. A valid resolver echoes the transaction id
-            // and the question; anything else is not an answer to this query.
-            if (!dnsAnswerMatches(query, answer)) return Attempt(null, null)
-            Attempt(answer, null)
         } catch (e: SocketTimeoutException) {
+            // A reply that arrives after the timeout stays buffered in the
+            // reused socket and would be consumed as a mismatch by the *next*
+            // query — losing two lookups per slow resolver where the old
+            // per-lookup bind lost one. Drop the socket so the next query
+            // rebuilds a clean one; the resolver that timed out is retried.
+            discard(upstream, socket)
             Attempt(null, e)
         } catch (e: IOException) {
+            discard(upstream, socket)
             Attempt(null, e)
-        } finally {
-            socket.close()
+        }
+    }
+
+    /**
+     * Drops [socket] from the resolver's entry so the next [ask] rebuilds one,
+     * unless a concurrent query already replaced it. Closing a socket another
+     * thread is mid-query on surfaces there as an IOException, which that query
+     * already treats as a failed attempt — self-healing, no crash.
+     */
+    private fun discard(upstream: InetSocketAddress, socket: DatagramSocket) {
+        if (upstreamSockets.remove(upstream, socket)) {
+            runCatching { socket.close() }
         }
     }
 
