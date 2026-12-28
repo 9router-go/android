@@ -12,4 +12,13 @@
     <cache-path
         name="log-export"
         path="log-export/" />
+    <!--
+      The usage ledger export (issue #695). Same narrowing rule as the log
+      export above: a provider rooted at the cache would let a receiver read
+      the gateway's database through a path it guessed, so the grant names
+      the one directory UsageShare writes into.
+    -->
+    <cache-path
+        name="usage-export"
+        path="usage-export/" />
 </paths>

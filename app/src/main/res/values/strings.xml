@@ -654,6 +654,9 @@
     <string name="usage_providers_heading">By provider</string>
     <string name="usage_provider_column">Provider</string>
     <string name="usage_empty">No usage in the last 24 hours.</string>
+    <string name="usage_share">Share usage export</string>
+    <string name="usage_share_subject">9router-go usage ledger</string>
+    <string name="usage_share_failed">Could not export the usage ledger.</string>
 <!--
       The Request Details card: one page of the gateway\'s own Request
       Details table, at the web\'s page size. The count says whether the

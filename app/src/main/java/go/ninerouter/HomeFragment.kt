@@ -1,4 +1,5 @@
 package go.ninerouter.app
+import android.content.Intent
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.LayoutInflater
@@ -420,6 +421,33 @@ class HomeFragment : Fragment() {
         requireView().findViewById<com.google.android.material.button.MaterialButton>(
             R.id.combos_create,
         ).setOnClickListener { askCreateCombo() }
+        requireView().findViewById<View>(R.id.usage_share).setOnClickListener {
+            shareUsage()
+        }
+    }
+
+    /**
+     * Exports the usage ledger and hands it to the share sheet (issue #695).
+     *
+     * The card's window is fixed at 24 hours and the ledger goes out as the
+     * gateway's own csv, so the share needs no picker: one tap, one file.
+     * A refused export toasts and shares nothing — an error body presented
+     * as the ledger would be a lie the receiver cannot tell.
+     */
+    private fun shareUsage() {
+        val context = requireContext()
+        viewLifecycleOwner.lifecycleScope.launch {
+            val file = UsageShare.exportToCache(context, "csv", "24h")
+            if (view == null) return@launch
+            if (file == null) {
+                Toast.makeText(context, R.string.usage_share_failed, Toast.LENGTH_LONG).show()
+                return@launch
+            }
+            val send = UsageShare.sendIntent(UsageShare.uriFor(context, file), "csv").apply {
+                putExtra(Intent.EXTRA_SUBJECT, getString(R.string.usage_share_subject))
+            }
+            startActivity(Intent.createChooser(send, getString(R.string.usage_share)))
+        }
     }
 
     /** One label/value pair, both plain text - no row here is actionable. */

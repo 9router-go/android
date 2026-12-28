@@ -576,6 +576,23 @@
                         android:text="@string/usage_period"
                         android:textAppearance="?attr/textAppearanceLabelSmall"
                         android:textColor="?attr/colorOnSurfaceVariant" />
+
+                    <!--
+                      The share entry point #695 named and #693 deferred: the
+                      ledger leaves the phone as a file through the share
+                      sheet, not as text into a chat message.
+                    -->
+                    <ImageButton
+                        android:id="@+id/usage_share"
+                        android:layout_width="48dp"
+                        android:layout_height="48dp"
+                        android:layout_marginStart="8dp"
+                        android:background="?attr/selectableItemBackgroundBorderless"
+                        android:clickable="true"
+                        android:contentDescription="@string/usage_share"
+                        android:focusable="true"
+                        android:src="@drawable/ic_share_node"
+                        app:tint="?attr/colorOnSurfaceVariant" />
                 </LinearLayout>
 
                 <!--
