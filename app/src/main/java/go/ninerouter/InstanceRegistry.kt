@@ -54,6 +54,40 @@ object InstanceRegistry {
     @Volatile
     private var launchedPort: Int = 0
 
+    /**
+     * The last exit the recorded child made: its code and when, in
+     * `elapsedRealtime` terms.
+     *
+     * The waiter thread already sees the code and used to drop it after one
+     * log line, so nothing on the device could answer "why did the gateway
+     * stop". Every process supervisor (supervisord, systemd) keeps the child's
+     * last exit status for exactly this question.
+     */
+    @Volatile
+    private var lastExitRecord: ExitInfo? = null
+
+    /** One recorded child exit: [code] and the [at] it happened, monotonic. */
+    data class ExitInfo(val code: Int, val at: Long)
+
+    /**
+     * Records [exited]'s exit code, and reports whether it did.
+     *
+     * Current-guarded like [removeIfCurrent]: a restart leaves the previous
+     * child's waiter parked in `waitFor()`, and when it finally wakes the
+     * replaced child's code must not overwrite the record of the child that
+     * is now the live one. The record survives [remove]/[removeIfCurrent] —
+     * it is history, the same way a supervisor keeps the last exit status
+     * across restarts until the next exit replaces it.
+     */
+    fun putExit(exited: Process, code: Int): Boolean = synchronized(this) {
+        if (child !== exited) return@synchronized false
+        lastExitRecord = ExitInfo(code, android.os.SystemClock.elapsedRealtime())
+        true
+    }
+
+    /** The last recorded child exit, or null when the app has seen none. */
+    fun lastExit(): ExitInfo? = lastExitRecord
+
     /** Records a freshly started child, replacing any dead one. */
     fun put(started: Process, host: String, port: Int) {
         synchronized(this) {

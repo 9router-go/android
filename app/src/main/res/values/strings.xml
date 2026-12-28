@@ -55,6 +55,7 @@
     <string name="bind_address_set">Address set.</string>
     <string name="bind_set_restarting">Applying the new address. Tunnels reconnecting…</string>
     <string name="gateway_stopped">Gateway stopped</string>
+    <string name="gateway_stopped_with_code">Gateway stopped (exit code %1$d)</string>
     <string name="gateway_failed">Gateway failed to start</string>
     <string name="stop">Stop</string>
     <string name="retry">Retry</string>

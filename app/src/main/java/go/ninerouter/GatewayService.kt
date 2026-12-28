@@ -367,6 +367,10 @@ class GatewayService : Service() {
             Thread {
                 try {
                     val code = started.waitFor()
+                    // Record the exit while the claim still stands: this thread
+                    // is the only place the code exists, and the notification
+                    // below reads it back out of the registry.
+                    InstanceRegistry.putExit(started, code)
                     // Only the current child may report its exit. A restart
                     // leaves this thread parked on the replaced process; when
                     // it finally wakes it must not clear or stop a child that
@@ -374,7 +378,14 @@ class GatewayService : Service() {
                     if (!InstanceRegistry.removeIfCurrent(started)) {
                         AppLog.w("GatewayService", "replaced gateway exited with code $code")
                     } else {
-                        updateNotification(getString(R.string.gateway_stopped))
+                        val stopped = InstanceRegistry.lastExit()
+                        updateNotification(
+                            if (stopped != null) {
+                                getString(R.string.gateway_stopped_with_code, stopped.code)
+                            } else {
+                                getString(R.string.gateway_stopped)
+                            },
+                        )
                         AppLog.w("GatewayService", "gateway exited with code $code")
                         stopSelf()
                     }
