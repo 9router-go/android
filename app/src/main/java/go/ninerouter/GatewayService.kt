@@ -282,6 +282,12 @@ class GatewayService : Service() {
         when (command) {
             ServiceCommand.START -> startGateway()
             ServiceCommand.RESTART -> {
+                // The restart is a transition of its own: the child is about to
+                // be replaced, and a surface following the broadcast should see
+                // "restarting" rather than infer it from a stop it knows is not
+                // final. The stop and the new registration announce themselves
+                // from their own points.
+                GatewayStateBroadcast.announce(GatewayStateBroadcast.GatewayState.RESTARTING)
                 updateNotification(getString(R.string.gateway_restarting))
                 restartGateway()
             }
@@ -359,6 +365,10 @@ class GatewayService : Service() {
                 env["HOST"] ?: GatewayConfig(this).host,
                 env["PORT"]?.toIntOrNull() ?: GatewayConfig(this).portOrDefault(),
             )
+            // The registration IS the transition: a tile or widget following
+            // [GatewayStateBroadcast] learns the gateway is up at the instant
+            // it is, not a poll interval later.
+            GatewayStateBroadcast.announce(GatewayStateBroadcast.GatewayState.RUNNING)
             // A child whose stdin were the inherited pipe would read EOF on the
             // menu; closing it is what makes the bare invocation boot the
             // server. See the class doc.
@@ -377,7 +387,16 @@ class GatewayService : Service() {
                     // is now the live one.
                     if (!InstanceRegistry.removeIfCurrent(started)) {
                         AppLog.w("GatewayService", "replaced gateway exited with code $code")
+                        // The replacement owns the registry now: this child's
+                        // exit is not the gateway stopping, so nothing is
+                        // announced — a surface following the broadcast must
+                        // not hear "stopped" about a gateway that is up.
                     } else {
+                        // The child's own exit is a transition like any other:
+                        // the registry just went from running to not, and a
+                        // surface following [GatewayStateBroadcast] hears it
+                        // here rather than discovering it a poll later.
+                        GatewayStateBroadcast.announce(GatewayStateBroadcast.GatewayState.STOPPED)
                         val stopped = InstanceRegistry.lastExit()
                         updateNotification(
                             if (stopped != null) {
@@ -479,7 +498,13 @@ class GatewayService : Service() {
         // replacement. A claim released afterwards let that waiter win the
         // race and stopSelf(), so the restart ended with no service to run the
         // new child.
-        InstanceRegistry.removeIfCurrent(current)
+        //
+        // The release is also the announcement: from here on the registry says
+        // "not running", and a surface following [GatewayStateBroadcast] must
+        // hear it at the same moment, not a poll interval later.
+        if (InstanceRegistry.removeIfCurrent(current)) {
+            GatewayStateBroadcast.announce(GatewayStateBroadcast.GatewayState.STOPPED)
+        }
 
         // A wildcard bind is not a dialable address: the child listens on every
         // interface and loopback is the one this process can reach. Measured on
