@@ -294,6 +294,74 @@ class ApiClient private constructor(
         }
 
     /**
+     * GETs [path] and hands the response body to [onLine], one line at a
+     * time, as the bytes arrive.
+     *
+     * For the gateway's streaming routes (`/api/translator/console-logs/stream`,
+     * `/api/usage/stream`), which push Server-Sent Events for as long as the
+     * caller listens. Every other read here ends in `body.string()` — one
+     * buffered answer — and a route that never finishes buffering would hold
+     * the whole tail in the heap on a phone. The lines are yielded inside the
+     * request's scope, like [download]'s sink: the response is closed when
+     * this returns, so [onLine] must not stash the stream.
+     *
+     * The auth and refusal handling is [call]'s: a 401 over a token the
+     * gateway saw is [Result.Unauthorized], a 3xx names its target, every
+     * other non-2xx carries the gateway's reason.
+     *
+     * The timeout is a read budget, not a total one: `callTimeout` is lifted
+     * so a tail that stays alive for minutes is not cut off mid-stream, while
+     * [timeoutSeconds] without a byte from the gateway is a dead gateway and
+     * ends the stream as [Result.Unreachable].
+     */
+    suspend fun stream(
+        path: String,
+        onLine: (String) -> Unit,
+        timeoutSeconds: Long = LONG_TIMEOUT_SECONDS,
+    ): Result = withContext(Dispatchers.IO) {
+        val builder = Request.Builder().url(url(path)).get()
+        val tokenSent = builder.applyAuth()
+        val request = builder.build()
+        try {
+            streamClient(timeoutSeconds).newCall(request).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    if (resp.code == 401 && tokenSent) {
+                        CliToken(appContext).invalidate(dataDir)
+                        return@withContext Result.Unauthorized
+                    }
+                    if (resp.code in 300..399) return@withContext Result.Refused(
+                        resp.code,
+                        redirectReason(resp.header("Location")),
+                    )
+                    return@withContext Result.Refused(
+                        resp.code,
+                        errorText(resp.body?.string().orEmpty(), resp.code),
+                    )
+                }
+                val body = resp.body
+                if (body == null) {
+                    return@withContext Result.Refused(resp.code, "HTTP ${resp.code}")
+                }
+                body.byteStream().bufferedReader().forEachLine { line -> onLine(line) }
+                Result.Ok(JSONObject())
+            }
+        } catch (e: IOException) {
+            AppLog.w(TAG, "stream unreachable", e)
+            Result.Unreachable(e.message ?: e.javaClass.simpleName)
+        }
+    }
+
+    /**
+     * The client a [stream] runs on: the shared one's pool and dispatchers,
+     * with the total-call deadline lifted and the read budget kept.
+     */
+    private fun streamClient(timeoutSeconds: Long): OkHttpClient =
+        client.newBuilder()
+            .callTimeout(0, java.util.concurrent.TimeUnit.MILLISECONDS)
+            .readTimeout(timeoutSeconds, java.util.concurrent.TimeUnit.SECONDS)
+            .build()
+
+    /**
      * GETs [path] and parses the body as a JSON array.
      *
      * Separate from [get] because the gateway's list endpoints are arrays and
