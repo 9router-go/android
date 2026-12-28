@@ -55,7 +55,16 @@ object GatewayBinary {
     /** The staged copy, or null when none has been downloaded. */
     fun staged(context: Context): File? {
         val file = stagedFile(context)
-        return if (file.isFile && file.length() > 0) file else null
+        // The execute bit is part of "usable": a staged copy whose chmod failed
+        // (an interrupted staging, a filesystem that refused the mode) would
+        // otherwise be the one [resolve] hands the start, and the EACCES is
+        // only discovered at exec — where the fallback deletes the copy and
+        // loses an update that may have been fine. Treating it as absent runs
+        // the bundled copy and leaves the file for the next attempt to
+        // diagnose. Whether exec() is *permitted* is still SELinux's call and
+        // cannot be predicted from the mode; this only refuses a file the mode
+        // already says is inert.
+        return if (file.isFile && file.length() > 0 && file.canExecute()) file else null
     }
 
     /**
