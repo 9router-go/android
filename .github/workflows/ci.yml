@@ -233,6 +233,19 @@ jobs:
       - name: Build the bundled cloudflared
         run: bash scripts/build-cloudflared.sh
 
+      # shellcheck ships on the ubuntu-latest image, so this gate costs no
+      # install step, and it runs before the expensive steps for the same
+      # reason the string check does: a quoting defect in a device-verification
+      # or release script is a one-second red answer, and `bash -n` — the only
+      # parse gate today — proves a script parses, never that it behaves.
+      # -x follows `source`d files, -S warning keeps the gate on findings that
+      # change behaviour rather than on style opinions.
+      - name: Shellcheck the scripts
+        run: |
+          set -euo pipefail
+          shellcheck --version
+          shellcheck -x -S warning scripts/*.sh
+
       # A declaration nobody reads is dead weight the app ships. It runs before
       # the expensive steps because it is one file and a Python walk, and a red
       # answer there saves a compile nobody needed.

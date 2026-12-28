@@ -15,14 +15,14 @@ set -e
 # tree below it is absent.
 self=$0
 while [ -L "$self" ]; do
-    dir=$(CDPATH= cd -P "$(dirname "$self")" && pwd)
+    dir=$(CDPATH='' cd -P "$(dirname "$self")" && pwd)
     target=$(readlink "$self")
     case $target in
         /*) self=$target ;;
         *) self=$dir/$target ;;
     esac
 done
-root=$(CDPATH= cd -P "$(dirname "$self")/.." && pwd || echo "")
+root=$(CDPATH='' cd -P "$(dirname "$self")/.." && pwd || echo "")
 [ -f "$root/app/src/main/res/values/strings.xml" ] || {
     echo "check-strings.sh: app/src/main/res/values/strings.xml not found under $root" >&2
     exit 1
