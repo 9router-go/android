@@ -16,7 +16,8 @@ import org.robolectric.annotation.Config
  * The Logs screen's action bar ships its three verbs - Export, Share and
  * the destructive Clear - under that floor, and the dashboard's browser
  * bar ships Back, Forward and the App-exit button at 44dp - both scans
- * name them until they meet it.
+ * name them until they meet it. The dialog headers ship their close
+ * buttons at 40dp - the dialog scan names them until they meet it too.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -69,6 +70,42 @@ class TouchTargetScanTest {
                 }
             }
             .toList()
+
+        assertTrue(
+            "under the ${MIN_TARGET_DP}dp touch floor: ${offenders.sorted()}",
+            offenders.isEmpty(),
+        )
+    }
+
+    @Test
+    fun `the dialog headers meet the 48dp floor`() {
+        val layoutDir = File(moduleDir(), "src/main/res/layout")
+        val dialogs = layoutDir.listFiles { f: File ->
+            f.name.startsWith("dialog_") && f.name.endsWith(".xml")
+        }?.sorted() ?: emptyList()
+        check(dialogs.isNotEmpty()) { "no dialog layouts found under ${layoutDir.path}" }
+
+        val offenders = mutableListOf<String>()
+        for (layout in dialogs) {
+            val text = Regex("(?s)<!--.*?-->").replace(layout.readText(), "")
+            Regex("""<[A-Za-z][^>]*>""").findAll(text).forEach { match ->
+                val tag = match.value
+                val clickable = tag.contains("?attr/selectableItemBackground") ||
+                    Regex("""android:clickable="true"""").containsMatchIn(tag)
+                if (!clickable) return@forEach
+                val id = Regex("""android:id="@\+?id/([A-Za-z_][A-Za-z0-9_]*)"""")
+                    .find(tag)?.groupValues?.get(1) ?: "unnamed"
+                listOf("layout_width", "layout_height").forEach { attr ->
+                    val value = Regex("""android:$attr="([^"]*)"""").find(tag)?.groupValues?.get(1)
+                    // 0dp rides a layout_weight: the row fills what is left,
+                    // so it is not a fixed target under the floor.
+                    val dp = Regex("""^([1-9]\d*)dp$""").find(value ?: "")?.groupValues?.get(1)?.toIntOrNull()
+                    if (dp != null && dp < MIN_TARGET_DP) {
+                        offenders += "${layout.name} $id $attr=${value}"
+                    }
+                }
+            }
+        }
 
         assertTrue(
             "under the ${MIN_TARGET_DP}dp touch floor: ${offenders.sorted()}",
