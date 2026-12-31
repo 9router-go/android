@@ -351,4 +351,59 @@ class RequestDetailsSectionTest {
             "an unchanged page was rebuilt: the rows on screen are new views"
         }
     }
+
+    /**
+     * The preview is the last message sent, then the answer — and the answer
+     * is capped, because a stored request body is unbounded and a TextView
+     * holding 400 KB of markdown is a scroll the operator cannot get through.
+     *
+     * The cap is the only thing between the sheet and the whole payload: a
+     * 5 KB last message must render as exactly PREVIEW_CHARS characters plus
+     * the ellipsis, and a messages array must contribute its LAST message,
+     * not its first.
+     */
+    @Test
+    fun `the preview caps the body and takes the last message`() {
+        // Five thousand characters of one message: over the 2_000 cap.
+        val huge = "x".repeat(5_000)
+        val detail = JSONObject(
+            """
+            {
+              "request": {"messages": [
+                {"role": "user", "content": "first message"},
+                {"role": "user", "content": "$huge"}
+              ]},
+              "response": {"content": "done"}
+            }
+            """.trimIndent(),
+        )
+        val fields = RequestDetailSheet.detailFields(detail).toMap()
+        val preview = fields[R.string.request_detail_preview] ?: error("no preview row")
+
+        check(preview.length == 2_001) {
+            "the cap must render 2_000 chars plus the ellipsis, got ${preview.length}"
+        }
+        check(preview.endsWith("…")) { "the cap must end with the ellipsis: …${preview.takeLast(4)}" }
+        check(preview.startsWith("x")) { "the preview must carry the LAST message, not the first: ${preview.take(20)}" }
+        check(!preview.contains("first message")) {
+            "the preview must take the last message of the array: ${preview.take(40)}"
+        }
+
+        // Under the cap the body passes through whole: last message, then the
+        // answer, joined by a blank line.
+        val small = JSONObject(
+            """
+            {
+              "request": {"messages": [
+                {"role": "user", "content": "aaa"},
+                {"role": "user", "content": "bbb"}
+              ]},
+              "response": {"content": "ccc"}
+            }
+            """.trimIndent(),
+        )
+        val smallPreview = RequestDetailSheet.detailFields(small).toMap()[R.string.request_detail_preview]
+            ?: error("no preview row")
+        check(smallPreview == "bbb\n\nccc") { "uncapped body is last message then answer: $smallPreview" }
+    }
 }
